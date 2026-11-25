@@ -42,6 +42,18 @@ pub(crate) fn site_compatibility_default(address: &str, native: &str) -> Option<
     ))
 }
 
+/// The engine's own identity as a phone's (Android platform, `Mobile` token), so sites send
+/// their mobile pages: `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/… Mobile Safari/…`.
+pub(crate) fn phone_default(native: &str) -> String {
+    let engine = native.split_once(')').map_or(native, |(_, rest)| rest);
+    let engine = if engine.contains("Mobile") {
+        engine.to_owned()
+    } else {
+        engine.replacen("Safari/", "Mobile Safari/", 1)
+    };
+    format!("Mozilla/5.0 (Linux; Android 14; K){engine}")
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Change {
     Browser(usize),

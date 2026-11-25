@@ -87,6 +87,7 @@ impl Privacy {
         if !matches!(
             key,
             "ads" | "trackers" | "javascript" | "webgl" | "webrtc" | "autoplay" | "drm" | "links"
+                | "desktop"
         ) {
             return self.value(key);
         }
@@ -109,6 +110,7 @@ impl Privacy {
         if !matches!(
             key,
             "ads" | "trackers" | "javascript" | "webgl" | "webrtc" | "autoplay" | "drm" | "links"
+                | "desktop"
         ) {
             return;
         }
@@ -138,11 +140,15 @@ impl Privacy {
         native_default_agent: &str,
     ) {
         let mut policy = self.for_site(address);
-        if self.user_agent.is_empty()
-            && let Some(agent) =
+        if self.user_agent.is_empty() {
+            if enzui_widgets::phone::is_phone() && !self.value_for("desktop", address) {
+                // a phone asks for the mobile site, unless this site is set to its desktop one
+                policy.user_agent = crate::user_agent::phone_default(native_default_agent);
+            } else if let Some(agent) =
                 crate::user_agent::site_compatibility_default(address, native_default_agent)
-        {
-            policy.user_agent = agent;
+            {
+                policy.user_agent = agent;
+            }
         }
         policy.apply_with_developer_tools(session, developer_tools);
     }
