@@ -548,6 +548,9 @@ impl App {
                     .frame_pixel_scale(frame_pixel_scale)
                     .page_cursor(page_cursor.as_deref())
                     .on_input(Message::WebViewInput)
+                    .on_long_press(|window, at| {
+                        Message::Chrome(crate::browser::Command::PageLongPress(window, at.x, at.y))
+                    })
                     .on_viewport_resize(Message::WebViewViewportResize)
                     .on_input_method(Message::WebViewImeEvent);
                 let wv = if let Some(scale) = self.window_scale {
@@ -583,6 +586,9 @@ impl App {
                     .scale_factor(svc.scale_factor)
                     .page_cursor(page_cursor.as_deref())
                     .on_input(Message::WebViewInput)
+                    .on_long_press(|window, at| {
+                        Message::Chrome(crate::browser::Command::PageLongPress(window, at.x, at.y))
+                    })
                     .on_viewport_resize(Message::WebViewViewportResize)
                     .on_input_method(Message::WebViewImeEvent);
                 let wv = if let Some(scale) = self.window_scale {
@@ -608,6 +614,16 @@ impl App {
                 }
                 .into()
             }
+        };
+        // a phone: two fingers zoom the page (one still scrolls and taps it)
+        let surface = if self.browser_mode && enzui_widgets::phone::is_phone() {
+            enzui_widgets::pinch::enz_pinch_area_with_view(
+                surface,
+                |event| Message::Chrome(crate::browser::Command::Pinch(event)),
+                self.browser.pinch_view,
+            )
+        } else {
+            surface
         };
         if self.browser_mode {
             let mut layers = iced::widget::Stack::new().push(surface);

@@ -19,6 +19,11 @@ impl Cache {
         let url = url::Url::parse(address).ok()?;
         matches!(url.scheme(), "https" | "http").then(|| url.origin().ascii_serialization())
     }
+    /// The site's icon as saved on disk, if it is (a Home-screen shortcut is drawn with it)
+    pub(crate) fn saved_file(&self, address: &str) -> Option<PathBuf> {
+        let file = self.file(&Self::origin(address)?)?;
+        file.is_file().then_some(file)
+    }
     fn file(&self, origin: &str) -> Option<PathBuf> {
         self.directory
             .as_ref()

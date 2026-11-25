@@ -49,6 +49,17 @@ pub(crate) fn apply(saved: &mut Saved, private: bool) {
 }
 
 pub(crate) fn open_launch(saved: &mut Saved, url: &str) {
+    // a phone opening a page its restored session already has (a Home-screen shortcut) shows that
+    // tab rather than adding the same page again
+    if enzui_widgets::phone::is_phone()
+        && let Some(index) = saved
+            .tabs
+            .iter()
+            .position(|tab| tab.url.trim_end_matches('/') == url.trim_end_matches('/'))
+    {
+        saved.active = index;
+        return;
+    }
     let tab = TabInfo {
         key: next_tab_key(),
         favicon: None,

@@ -576,7 +576,14 @@ impl App {
             }
             let metrics = self.chrome_metrics();
             container(strip)
-                .width(if icons { metrics.rail } else { metrics.sidebar })
+                // on a phone the list fills the tabs sheet it is shown in
+                .width(if icons {
+                    Length::Fixed(metrics.rail)
+                } else if enzui_widgets::phone::is_phone() && self.effective_tab_layout().is_none() {
+                    Length::Fill
+                } else {
+                    Length::Fixed(metrics.sidebar)
+                })
                 .height(Length::Fill)
                 .padding(if icons {
                     iced::Padding::from([4, 2])
@@ -980,12 +987,13 @@ impl App {
                         })
                         .into()
                     } else {
+                        let phone = enzui_widgets::phone::is_phone();
                         ink_icon(
                             "x",
                             &format!("Close {}", tab.title),
                             c(Command::Close(i)),
-                            24.0,
-                            12.0,
+                            if phone { 40.0 } else { 24.0 },
+                            if phone { 16.0 } else { 12.0 },
                         )
                     }
                 } else {
@@ -1364,6 +1372,42 @@ pub(super) fn tab_collection(tab: &TabInfo) -> String {
     }
 }
 impl Browser {
+    /// The drop a drag would make to move tab `index` one place up or down in its own list
+    /// (the tab strip, the pinned tabs or its group): the phone's menu stands in for the drag.
+    pub(super) fn tab_step(&self, index: usize, up: bool) -> Option<enzui_core::drag::DropRequest> {
+        use enzui_core::drag::{CollectionId, DragOperation, DropRequest, InsertionSlot, ItemId};
+        let tab = self.saved.tabs.get(index)?;
+        let collection = tab_collection(tab);
+        let pos;
+        let len;
+        if collection == "main" {
+            let order = self.strip_order();
+            pos = order.iter().position(|e| *e == TabStripEntry::Tab(tab.key))?;
+            len = order.len();
+        } else {
+            let list: Vec<u64> = self
+                .saved
+                .tabs
+                .iter()
+                .filter(|t| tab_collection(t) == collection)
+                .map(|t| t.key)
+                .collect();
+            pos = list.iter().position(|k| *k == tab.key)?;
+            len = list.len();
+        }
+        let slot = if up {
+            pos.checked_sub(1)?
+        } else {
+            (pos + 1 < len).then_some(pos + 2)?
+        };
+        Some(DropRequest {
+            source: CollectionId(collection.clone()),
+            destination: CollectionId(collection),
+            items: vec![ItemId(format!("tab:{}", tab.key))],
+            slot: InsertionSlot(slot),
+            operation: DragOperation::Move,
+        })
+    }
     pub(super) fn strip_order(&self) -> Vec<TabStripEntry> {
         let mut valid = Vec::new();
         for tab in &self.saved.tabs {

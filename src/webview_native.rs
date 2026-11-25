@@ -107,6 +107,10 @@ pub(crate) enum BrowserAction {
     Forward,
     Reload,
     Zoom(f64),
+    /// The window's device pixels per logical pixel: the page renders at that density
+    DeviceScale(f64),
+    /// A small picture of the page's top, for the phone's tab switcher card
+    Thumbnail(crate::native_jobs::Job),
     Find(String, bool),
     FindFinish,
     FindNext(bool),
@@ -2032,8 +2036,17 @@ mod real {
             if let Some(display) = current {
                 return Ok(display);
             }
+            // a phone's pages are told its pointer is a finger: `(hover: none)` and
+            // `(pointer: coarse)`, as phone browsers say, so sites leave out hover-only UI (link
+            // previews popping up under a tapped link) and size their targets for touch
+            let devices = if enzui_widgets::phone::is_phone() {
+                enzui_webkit::ffi::runtime::DisplayInputDevices { mouse: false, keyboard: true, touchscreen: true }
+            } else {
+                enzui_webkit::ffi::runtime::DisplayInputDevices::default()
+            };
             let display = std::rc::Rc::new(
-                HeadlessDisplay::new().map_err(|error| format!("headless display: {error}"))?,
+                HeadlessDisplay::new_with_input_devices(devices)
+                    .map_err(|error| format!("headless display: {error}"))?,
             );
             *slot.borrow_mut() = std::rc::Rc::downgrade(&display);
             Ok(display)
@@ -2135,14 +2148,30 @@ mod real {
             let _ = session.register_message_handler("enzimTabEdits", &edit_world);
             let _ = session.register_message_handler("enzimExternalLink", &edit_world);
             let _ = session.register_message_handler("enzimDateField", &edit_world);
+            let phone = enzui_widgets::phone::is_phone();
+            if phone {
+                let _ = session.register_message_handler("enzimPullRefresh", &edit_world);
+            }
             for source in [
                 include_str!("tab_edits.js"),
                 include_str!("external_links.js"),
                 include_str!("date_fields.js"),
-            ] {
+            ]
+            .into_iter()
+            .chain(phone.then_some(include_str!("pull_refresh.js")))
+            {
                 let _ = session.add_user_script(&enzui_webkit::page::UserScript {
                     source: source.into(),
                     world: edit_world.clone(),
+                    timing: enzui_webkit::page::ScriptTiming::DocumentStart,
+                    frames: enzui_webkit::page::ScriptFrames::AllFrames,
+                });
+            }
+            if phone {
+                // YouTube in H.264 at most 30 fps: software decoding is what a phone can afford
+                let _ = session.add_user_script(&enzui_webkit::page::UserScript {
+                    source: include_str!("youtube_h264.js").into(),
+                    world: enzui_webkit::page::ScriptWorld::Page,
                     timing: enzui_webkit::page::ScriptTiming::DocumentStart,
                     frames: enzui_webkit::page::ScriptFrames::AllFrames,
                 });
@@ -3047,6 +3076,13 @@ mod real {
                     .resize_viewport(&router, view, size)
                     .map_err(|e| format!("initial viewport resize: {e}"))?;
             }
+            // at the window's density from its first frame: a tab opened at the size the
+            // window already has (reader view, a link opened in a new tab) sees no later resize
+            // that would bring it (it showed at a third of its size on a 3x phone)
+            let scale = super::device_scale();
+            if (session.view_scale() - scale).abs() > 0.01 {
+                session.set_device_scale(scale);
+            }
             session
                 .enable_input_method()
                 .map_err(|e| format!("enable_input_method: {e}"))?;
@@ -3270,10 +3306,15 @@ mod real {
 
         fn resize(&mut self, view: ViewId, size: enzui_webkit::ViewportSize) -> NativeUpdate {
             let outcome = self.session.resize_viewport(&self.router, view, size);
-            let changed = matches!(
-                outcome,
-                Ok(enzui_webkit::ffi::runtime::ViewportResize::Requested)
-            );
+            // every page (a new tab's too) renders at the window's density
+            let scale = super::device_scale();
+            let rescaled = (self.session.view_scale() - scale).abs() > 0.01
+                && self.session.set_device_scale(scale);
+            let changed = rescaled
+                || matches!(
+                    outcome,
+                    Ok(enzui_webkit::ffi::runtime::ViewportResize::Requested)
+                );
             if changed {
                 self.settle(300);
             }
@@ -4979,6 +5020,23 @@ mod real {
                                 worker.session.set_page_zoom(zoom);
                                 Ok(())
                             }
+                            super::BrowserAction::Thumbnail(job) => {
+                                let reply = worker.snapshot().map(|frame| {
+                                    crate::native_jobs::Payload::Bytes(std::sync::Arc::new(
+                                        super::thumbnail_bytes(
+                                            frame.width(),
+                                            frame.height(),
+                                            frame.pixels(),
+                                        ),
+                                    ))
+                                });
+                                job.complete(reply);
+                                Ok(())
+                            }
+                            super::BrowserAction::DeviceScale(scale) => {
+                                worker.session.set_device_scale(scale);
+                                Ok(())
+                            }
                             super::BrowserAction::FindFinish => {
                                 worker.session.find_finish();
                                 Ok(())
@@ -5708,4 +5766,51 @@ mod load_failure_tests {
             NativeWorkerError::Http { status: 404 }
         ));
     }
+}
+
+/// The window's device pixels per logical pixel, for every page session (f32 bits; 1.0 until
+/// the window reports its scale).
+static DEVICE_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+pub(crate) fn set_device_scale(scale: f32) -> bool {
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    DEVICE_SCALE.swap(scale.to_bits(), std::sync::atomic::Ordering::Relaxed) != scale.to_bits()
+}
+
+pub(crate) fn device_scale() -> f64 {
+    f64::from(f32::from_bits(DEVICE_SCALE.load(std::sync::atomic::Ordering::Relaxed)))
+}
+
+/// Width of a tab card's picture, in pixels (a phone card is ~170 dp at 2.5x).
+const THUMBNAIL_WIDTH: u32 = 420;
+
+/// The page's top as a card picture: at most `THUMBNAIL_WIDTH` wide, 4:5, box-averaged down.
+/// Encoded as width and height (u32 little-endian) then RGBA rows.
+pub(crate) fn thumbnail_bytes(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let factor = width.div_ceil(THUMBNAIL_WIDTH).max(1);
+    let crop = height.min(width * 5 / 4);
+    let (out_w, out_h) = ((width / factor).max(1), (crop / factor).max(1));
+    let mut out = Vec::with_capacity(8 + (out_w * out_h * 4) as usize);
+    out.extend_from_slice(&out_w.to_le_bytes());
+    out.extend_from_slice(&out_h.to_le_bytes());
+    let stride = width as usize * 4;
+    for oy in 0..out_h {
+        for ox in 0..out_w {
+            let mut sum = [0u32; 4];
+            for dy in 0..factor {
+                let row = (oy * factor + dy) as usize * stride;
+                for dx in 0..factor {
+                    let at = row + (ox * factor + dx) as usize * 4;
+                    if let Some(px) = rgba.get(at..at + 4) {
+                        for c in 0..4 {
+                            sum[c] += u32::from(px[c]);
+                        }
+                    }
+                }
+            }
+            let n = factor * factor;
+            out.extend(sum.iter().map(|v| (v / n) as u8));
+        }
+    }
+    out
 }

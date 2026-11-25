@@ -74,6 +74,8 @@ impl App {
             return;
         }
         self.close_library();
+        // Back from it returns to the page it was opened from (phone Back, `tab_openers`)
+        let from = self.browser.saved.tabs[self.browser.saved.active].key;
         if let Some(i) = self
             .browser
             .saved
@@ -81,9 +83,16 @@ impl App {
             .iter()
             .position(|t| InternalPage::from_url(&t.url) == Some(page))
         {
+            let key = self.browser.saved.tabs[i].key;
+            if key != from {
+                self.browser.tab_openers.insert(key, from);
+            }
             self.select_tab(i);
         } else {
             self.new_tab_in_container(page.url().into(), None);
+            if let Some(tab) = self.browser.saved.tabs.last() {
+                self.browser.tab_openers.insert(tab.key, from);
+            }
         }
         self.browser.panel = Panel::None;
         self.browser.tabs_open = false;
@@ -144,7 +153,7 @@ impl App {
     }
     pub(crate) fn refresh_library_menu(&mut self) {
         let enabled = self.browser.library.is_none();
-        let entries = menu_model(&self.browser.saved.containers)
+        let entries = menu_model(&self.browser.saved.containers, self.desktop_site_state())
             .entries()
             .iter()
             .cloned()
@@ -174,18 +183,25 @@ impl App {
             return page;
         }
         let accent = self.look().palette.accent;
+        // A phone's line is thicker, starts with a visible share (Chrome / Safari: the load reads as
+        // started at once) and runs along the page card's straight top edge, between its rounded
+        // corners, with rounded ends — at 2 px from the corner it reads as a stray mark.
+        let phone = enzui_widgets::phone::is_phone();
+        let (thickness, floor, inset) = if phone { (3.0, 0.08, 16.0) } else { (2.0, 0.0, 0.0) };
         // In thousandths, so that a share of the width is a whole number.
-        let done = (progress * 1000.0).round().clamp(1.0, 999.0) as u16;
+        let done = (progress.max(floor) * 1000.0).round().clamp(1.0, 999.0) as u16;
         let line = row![
             container(Space::new())
                 .width(Length::FillPortion(done))
-                .height(2)
+                .height(thickness)
                 .style(move |_| container::Style {
                     background: Some(accent.into()),
+                    border: iced::Border { radius: (thickness / 2.0).into(), ..Default::default() },
                     ..Default::default()
                 }),
             Space::new().width(Length::FillPortion(1000 - done)),
         ];
+        let line = container(line).padding(iced::Padding { left: inset, right: inset, top: if phone { 3.0 } else { 0.0 }, bottom: 0.0 });
         iced::widget::stack![page, line].into()
     }
     pub(super) fn content_width(&self) -> f32 {
@@ -533,7 +549,10 @@ impl App {
             row![
                 self.container_selector(),
                 Space::new().width(Length::Fill),
-                text(if sites.is_empty() {
+                // keyboard hints: a phone's keyboard has no arrows to choose with
+                text(if enzui_widgets::phone::is_phone() {
+                    ""
+                } else if sites.is_empty() {
                     "Enter to open"
                 } else {
                     "↑ ↓ to choose · Enter to open"

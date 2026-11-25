@@ -284,7 +284,9 @@ impl crate::App {
         let mut list = column![].spacing(2).padding(Padding { top: 2.0, right: 10.0, bottom: 8.0, left: 4.0 });
         for saved in chats {
             let open = chat.id.as_deref() == Some(saved.id.as_str());
-            let hovered = self.assistant.hovered_chat.as_deref() == Some(saved.id.as_str());
+            // a finger never hovers: on a phone the delete button is always there
+            let hovered = self.assistant.hovered_chat.as_deref() == Some(saved.id.as_str())
+                || enzui_widgets::phone::is_phone();
             let mut line = row![enz_text(saved.title.clone()).size_px(BODY).single_line_elided().full_width().into_element()]
                 .spacing(6)
                 .align_y(Alignment::Center);

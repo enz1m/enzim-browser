@@ -10,6 +10,8 @@ pub(crate) enum Message {
     BrowserGo,
     BrowserBack,
     BrowserForward,
+    /// The phone's system Back (Alt+Left from the compositor), see `update_webview`
+    PhoneBack,
     BrowserReload,
     BrowserFocusAddress,
     WebViewNavigateHttps,

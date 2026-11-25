@@ -210,6 +210,11 @@ pub(crate) struct WebViewService {
     snapshot_scale: Option<(MediaGeneration, u64, f32)>,
     pub(crate) gpu_frame: Option<enzui_webview::gpu::GpuFrame>,
     pub(crate) gpu_source: Option<enzui_webview::gpu::GpuFrameSource>,
+    /// New GPU frames are kept from the screen (the source keeps showing the one it has):
+    /// a pinch's scaled picture stays until the page has drawn itself at the new zoom
+    pub(crate) hold_frames: bool,
+    /// GPU frames received so far
+    pub(crate) frames_in: u64,
     // Frames offered while HIDDEN: the quiescence counter. Correct routes hold it
     // at 0; non-zero is a wakeup that should not have happened.
     pub(crate) hidden_offer_attempts: u64,
@@ -375,6 +380,8 @@ impl WebViewService {
             snapshot_scale: None,
             gpu_frame: None,
             gpu_source: None,
+            hold_frames: false,
+            frames_in: 0,
             hidden_offer_attempts: 0,
         }
     }
@@ -1062,7 +1069,12 @@ impl WebViewService {
                 && frame.view() == view
             {
                 visual_changed |= self.initial_paint.frame_received();
-                if crate::webview_native::live_gpu_source_enabled() {
+                self.frames_in += 1;
+                if crate::webview_native::live_gpu_source_enabled() && self.hold_frames && self.gpu_source.is_some() {
+                    // kept back, but acknowledged at once (WPE draws the next frame only after
+                    // that; the buffer stays leased while the frame is kept)
+                    frame.discard();
+                } else if crate::webview_native::live_gpu_source_enabled() {
                     visual_changed |= self.gpu_source.is_none()
                         || self
                             .gpu_frame
@@ -1127,6 +1139,16 @@ impl WebViewService {
             self.refresh_sandbox();
         }
         traversal.map(convert::core_traversal)
+    }
+
+    /// Show the newest frame again after `hold_frames`
+    pub(crate) fn release_frames(&mut self) {
+        if !std::mem::take(&mut self.hold_frames) {
+            return;
+        }
+        if let (Some(source), Some(frame)) = (&self.gpu_source, &self.gpu_frame) {
+            let _ = source.publish(frame, &self.router);
+        }
     }
 
     pub(crate) fn detach_gpu_source(&mut self) {
@@ -1691,6 +1713,7 @@ impl WebViewService {
             .native
             .as_ref()
             .is_some_and(|page| page.forward_input(&self.router, event));
+
         if !forwarded && self.native.is_some() {
             self.last_input = Some(format!("native binding refused widget input: {event:?}"));
         }

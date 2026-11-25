@@ -53,6 +53,9 @@ pub(crate) struct DateChoosing {
     area: [f32; 4],
     months: MonthController,
     selected: Option<Date>,
+    /// A field in a frame: its token (the top frame passes the choice on to the frame holding
+    /// it); the picker is centred, the field's place in the window being unknown
+    frame_token: Option<String>,
 }
 
 fn date(text: &str) -> Option<Date> {
@@ -112,12 +115,23 @@ pub(crate) fn time_value(minutes: u32) -> String {
 }
 
 /// The script that sets the field last clicked, with `value` passed as a
-/// string the page cannot break out of.
-fn set_script(value: &str) -> String {
-    format!(
-        "globalThis.enzimSetDateField && globalThis.enzimSetDateField({})",
-        serde_json::Value::String(value.to_owned())
-    )
+/// string the page cannot break out of; for a field in a frame, with that
+/// frame's token.
+fn set_script(value: &str, frame_token: Option<&str>) -> String {
+    let value = serde_json::Value::String(value.to_owned());
+    match frame_token {
+        Some(token) => format!(
+            "globalThis.enzimSetDateField && globalThis.enzimSetDateField({value}, {})",
+            serde_json::Value::String(token.to_owned())
+        ),
+        None => format!("globalThis.enzimSetDateField && globalThis.enzimSetDateField({value})"),
+    }
+}
+
+/// A frame's token as its script makes them: 32 lowercase hex digits
+fn frame_token(text: Option<&str>) -> Option<String> {
+    text.filter(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .map(str::to_owned)
 }
 
 /// Where a picker of `size` goes for a field at `field` (in the window):
@@ -169,6 +183,14 @@ impl App {
             return;
         };
         let value = text("value").unwrap_or_default().to_owned();
+        let frame_token = if message.get("frame").and_then(serde_json::Value::as_bool) == Some(true) {
+            match frame_token(text("token")) {
+                Some(token) => Some(token),
+                None => return,
+            }
+        } else {
+            None
+        };
         let bound = |key: &str| text(key).and_then(|bound| field_date(kind, bound));
         let bounds =
             DateBounds::new(bound("min"), bound("max")).unwrap_or_else(DateBounds::unbounded);
@@ -188,6 +210,7 @@ impl App {
             area,
             months: MonthController::new(start, Weekday::Monday, bounds),
             selected,
+            frame_token,
         });
         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
     }
@@ -224,11 +247,12 @@ impl App {
         };
         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
         if let Some(value) = chosen.filter(|value| !value.is_empty()) {
+            let token = choosing.frame_token.clone();
             self.browser.date = None;
             // In the world the field's script lives in, where its setter is.
             let (job, receiver) = crate::native_jobs::Job::new();
             self.submit_browser_action(BrowserAction::Evaluate {
-                source: set_script(&value),
+                source: set_script(&value, token.as_deref()),
                 world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
                 job,
             });
@@ -318,7 +342,15 @@ impl App {
                 iced::Size::new(7.0 * cell + 18.0, 8.0 * cell + 26.0),
             )
         };
-        let place = picker_place(field, size, self.browser.viewport);
+        let place = if choosing.frame_token.is_some() {
+            // a field in a frame: where it is in the window isn't known; the middle of the page
+            iced::Point::new(
+                surface.x + ((surface.width - size.width) / 2.0).max(8.0),
+                surface.y + ((surface.height - size.height) / 2.0).max(8.0),
+            )
+        } else {
+            picker_place(field, size, self.browser.viewport)
+        };
         let (ground, edge) = (p.surface_elevated, p.border);
         // A list of times scrolls in the height given it; a calendar is as
         // tall as its month.
@@ -396,11 +428,33 @@ mod tests {
     #[test]
     fn what_is_chosen_reaches_the_page_as_a_string_and_nothing_else() {
         assert_eq!(
-            set_script("2026-03-05"),
+            set_script("2026-03-05", None),
             "globalThis.enzimSetDateField && globalThis.enzimSetDateField(\"2026-03-05\")"
         );
         // Whatever a value held, it stays inside its quotes.
-        assert!(set_script("\");alert(1);(\"").ends_with("(\"\\\");alert(1);(\\\"\")"));
+        assert!(set_script("\");alert(1);(\"", None).ends_with("(\"\\\");alert(1);(\\\"\")"));
+        let token = "0123456789abcdef0123456789abcdef";
+        assert!(set_script("2026-03-05", Some(token)).ends_with(&format!("(\"2026-03-05\", \"{token}\")")));
+    }
+
+    #[test]
+    fn a_field_in_a_frame_gets_a_centred_picker_only_with_a_well_formed_token() {
+        let mut app = browser_tests::app();
+        app.browser_mode = true;
+        let tab = app.browser.saved.tabs[0].key;
+        let open = |token: &str| {
+            format!(r#"{{"kind":"open","type":"date","value":"","min":"","max":"","rect":[1,2,3,4],"frame":true,"token":"{token}"}}"#)
+        };
+        app.date_field_message(tab, &open("0123456789abcdef0123456789abcdef"));
+        assert_eq!(
+            app.browser.date.as_ref().and_then(|d| d.frame_token.as_deref()),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        app.browser.date = None;
+        for bad in ["", "xyz", "0123456789ABCDEF0123456789ABCDEF", "\"); alert(1); (\""] {
+            app.date_field_message(tab, &open(bad));
+            assert!(app.browser.date.is_none(), "{bad}");
+        }
     }
 
     #[test]

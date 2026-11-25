@@ -31,6 +31,14 @@ pub(crate) enum PromptCommand {
 const CHOICE: f32 = 30.0;
 const LIST: f32 = 330.0;
 
+/// A phone's choices are finger-sized (Android's dropdown rows are 48 dp), its list taller
+fn choice() -> f32 {
+    if enzui_widgets::phone::is_phone() { 46.0 } else { CHOICE }
+}
+fn list_max() -> f32 {
+    if enzui_widgets::phone::is_phone() { 460.0 } else { LIST }
+}
+
 /// The choice a list opens on: the page's current one.
 pub(super) fn list_start(options: &enzui_webkit::page::OptionMenuRequest) -> Option<usize> {
     options
@@ -86,18 +94,20 @@ fn list_letter(
 /// control at least, and inside the window.
 fn list_place(control: iced::Rectangle, rows: usize, window: iced::Size) -> iced::Rectangle {
     let margin = 8.0;
-    let wanted = (rows as f32 * CHOICE + 8.0).min(LIST);
+    let wanted = (rows as f32 * choice() + 8.0).min(list_max());
     let below = window.height - control.y - control.height - margin;
     let above = control.y - margin;
     let (y, height) = if below >= wanted || below >= above {
-        (control.y + control.height, wanted.min(below.max(CHOICE)))
+        (control.y + control.height, wanted.min(below.max(choice())))
     } else {
-        let height = wanted.min(above.max(CHOICE));
+        let height = wanted.min(above.max(choice()));
         (control.y - height, height)
     };
+    // a phone's list is wider than a small control, so its larger text isn't cut
+    let least = if enzui_widgets::phone::is_phone() { 260.0 } else { 160.0 };
     let width = control
         .width
-        .clamp(160.0, (window.width - 2.0 * margin).max(160.0));
+        .clamp(least, (window.width - 2.0 * margin).max(least));
     let x = control
         .x
         .clamp(margin, (window.width - width - margin).max(margin));
@@ -294,7 +304,7 @@ impl App {
                 iced::advanced::widget::Id::new("option-list"),
                 iced::widget::scrollable::AbsoluteOffset {
                     x: Some(0.0),
-                    y: Some((index as f32 * CHOICE - LIST / 2.0).max(0.0)),
+                    y: Some((index as f32 * choice() - list_max() / 2.0).max(0.0)),
                 },
                 iced::advanced::widget::operation::Animation::Instant,
             ),
@@ -327,12 +337,12 @@ impl App {
         for (index, item) in options.items.iter().enumerate() {
             let inset = if item.group_child { 22.0 } else { 10.0 };
             let label = text(item.label.clone())
-                .size(13)
+                .size(if enzui_widgets::phone::is_phone() { 16 } else { 13 })
                 .wrapping(iced::widget::text::Wrapping::None);
             if item.group_label || !item.enabled {
                 list = list.push(
                     container(label.color(p.text_muted))
-                        .height(CHOICE)
+                        .height(choice())
                         .padding(iced::Padding::default().left(inset))
                         .align_y(iced::Alignment::Center),
                 );
@@ -348,7 +358,7 @@ impl App {
                 )
                 .on_press(c(Command::AnswerOption(index)))
                 .width(Length::Fill)
-                .height(CHOICE)
+                .height(choice())
                 .padding(iced::Padding::default().left(inset).right(10.0))
                 .style(move |_, status| iced::widget::button::Style {
                     background: (chosen

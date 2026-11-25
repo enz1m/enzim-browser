@@ -50,6 +50,8 @@ use privacy_settings::PrivacyCommand;
 pub(crate) mod download_panel;
 #[path = "browser_tabs.rs"]
 mod tabs;
+#[path = "browser_tab_grid.rs"]
+mod tab_grid;
 #[path = "browser_zoom.rs"]
 mod zoom;
 use download_panel::DownloadCommand;
@@ -169,6 +171,26 @@ pub(crate) enum Command {
         enzui_core::portal::PortalOutcome<enzui_core::portal::op::FileResult>,
     ),
     TabContext(usize, iced::Point),
+    /// The window's scale factor (device pixels per logical pixel)
+    DeviceScale(f32),
+    /// The window's scale changed: ask for the one it is laid out at
+    RefreshScale,
+    /// A page went into or out of full screen and the view has been resized since: tell it
+    PageResized,
+    /// Phone: a swipe along the bottom bar goes to the next (`true`) or previous tab
+    SwipeTab(bool),
+    /// A tab's card picture arrived (tab key, encoded picture)
+    Thumbnail(u64, Option<std::sync::Arc<Vec<u8>>>),
+    /// Card pictures read back from the cache (tab key, width, height, RGBA)
+    ThumbnailsLoaded(std::sync::Arc<Vec<(u64, u32, u32, Vec<u8>)>>),
+    /// Touch: a finger held on the page at (window point, page x, page y in view pixels)
+    PageLongPress(iced::Point, f32, f32),
+    /// What the page has under that finger (the long-press script's answer)
+    PageLongPressTarget(iced::Point, Option<serde_json::Value>),
+    /// Phone: widen the long-pressed selection to its sentence / paragraph (WebKit granularity)
+    GrowSelection(&'static str),
+    /// Phone: ask the shell to put this site on the Home screen
+    AddToHome,
     ChromeContext(iced::Point),
     GroupContext(usize, iced::Point),
     Context(enzui_widgets::context_menu_host::ContextMenuEvent),
@@ -188,6 +210,8 @@ pub(crate) enum Command {
     CloseActive,
     Cycle(bool),
     ToggleTabs,
+    /// Phone: show or hide the row of page tools under the address bar
+    PhoneSiteTools,
     Immersive(immersive::ImmersiveCommand),
     DropTabs(enzui_core::drag::DropRequest),
     DropVisibleTabs(enzui_core::drag::DropRequest, Vec<u64>),
@@ -235,6 +259,17 @@ pub(crate) enum Command {
     Pdf(crate::browser_pdf::PdfCommand),
     Zoom(i32),
     ZoomTo(i32),
+    /// Two fingers on the page (phone)
+    Pinch(enzui_widgets::pinch::PinchEvent),
+    /// A pinch's zoom and scroll reached the page: wait for a frame drawn with them
+    PinchApplied,
+    /// Still showing the pinch's scaled picture: has a new frame come (frames counted at the
+    /// end of the pinch, checks so far)?
+    PinchSettle(u64, u32),
+    /// The page's scroll position as a pinch began
+    PinchScrolled(Option<(f64, f64)>),
+    /// A script sent with `page_script` finished (nothing to do with its result)
+    ScriptDone,
     MenuZoom(i32),
     MenuZoomHover,
     ZoomMenu(enzui_widgets::menu_button::MenuButtonEvent),
@@ -590,12 +625,33 @@ pub(crate) struct Browser {
     pub(crate) bookmark_query: String,
     pub(crate) bookmarks_limit: usize,
     pub(crate) tabs_open: bool,
+    /// Phone: the page tools (copy, passwords, privacy, site permissions) are out, in a row
+    /// under the address bar (the bar keeps the site's identity and the bookmark star)
+    pub(crate) phone_site_tools: bool,
+    /// Phone: the page is pulled down far enough that letting go reloads it
+    pub(crate) pull_refresh: bool,
+    /// Where the last long press on the page opened its menu (a widened selection reopens it there)
+    pub(crate) long_press_at: Option<iced::Point>,
+    /// Phone: each tab's card picture in the tab switcher, by tab key
+    pub(crate) thumbnails: std::collections::HashMap<u64, iced::widget::image::Handle>,
     /// The immersive bars: whether each is out and where the pointer is.
     pub(crate) immersive: immersive::ImmersiveState,
     /// Tabs just opened, by key, with when: their row makes an entrance.
     pub(crate) tab_entrances: std::collections::HashMap<u64, std::time::Instant>,
     pub(crate) closed: Vec<TabInfo>,
     pub(crate) zoom: i32,
+    /// A two-finger pinch on the page (phone): the zoom it started at, and whether the page has
+    /// been told the point under the fingers yet
+    pub(crate) pinch: Option<(i32, bool)>,
+    /// Where the pinching fingers last were (the page view's logical pixels) and the zoom they ask for
+    pub(crate) pinch_at: Option<(f64, f64, i32)>,
+    /// The page's scroll position (CSS pixels) when the pinch began
+    pub(crate) pinch_scroll: Option<(f64, f64)>,
+    /// The pinch as drawn (the page's last frame scaled): during the pinch, and after it until
+    /// the page has drawn itself at the new zoom
+    pub(crate) pinch_view: Option<enzui_widgets::pinch::PinchView>,
+    /// When the first frame after a pinch's zoom came (it may still be one drawn before it)
+    pub(crate) pinch_first_frame: Option<std::time::Instant>,
     /// Operation results and failures, shown bottom-right.
     pub(crate) toasts: toasts::Toasts,
     pub(crate) options: Option<enzui_webkit::page::OptionMenuRequest>,
@@ -614,6 +670,9 @@ pub(crate) struct Browser {
     /// The tabs made around windows pages opened, each with the tab that
     /// opened it.
     pub(crate) popup_openers: std::collections::BTreeMap<u64, u64>,
+    /// Tabs a page opened (a link in a new tab, reader view, search for a selection …) → the
+    /// tab that opened them: Back with no history closes such a tab, back to its opener (Chrome)
+    pub(crate) tab_openers: std::collections::BTreeMap<u64, u64>,
     /// The colour field being answered, and the colour chosen so far.
     pub(crate) color: Option<color::Choosing>,
     /// The date or time field whose picker is open.
@@ -780,7 +839,7 @@ impl Browser {
             private_profiles: Default::default(),
             chooser: enzui_widgets::file_chooser::ChooserSession::new().with_fallback(),
             context: Default::default(),
-            menu_model: menu_model(&saved.containers),
+            menu_model: menu_model(&saved.containers, None),
             menu_state: enzui_core::menu_model::MenuState::closed(),
             zoom_menu_model: zoom::preset_model(100, false),
             zoom_menu_state: enzui_core::menu_model::MenuState::closed(),
@@ -795,10 +854,19 @@ impl Browser {
             bookmark_query: String::new(),
             bookmarks_limit: 200,
             tabs_open: false,
+            phone_site_tools: false,
+            pull_refresh: false,
+            long_press_at: None,
+            thumbnails: std::collections::HashMap::new(),
             immersive: immersive::ImmersiveState::default(),
             tab_entrances: std::collections::HashMap::new(),
             closed: vec![],
             zoom: 100,
+            pinch: None,
+            pinch_at: None,
+            pinch_scroll: None,
+            pinch_view: None,
+            pinch_first_frame: None,
             toasts,
             downloads,
             download_hosts: Vec::new(),
@@ -815,6 +883,7 @@ impl Browser {
             bar_open: None,
             download_ask: None,
             popup_openers: std::collections::BTreeMap::new(),
+            tab_openers: std::collections::BTreeMap::new(),
             color: None,
             date: None,
             sound_beat: 0,
@@ -832,6 +901,20 @@ impl Browser {
         }
         self.normalize_tab_order();
         self.saved.downloads = self.downloads.archive();
+        // A tab that only ever held a download (opened on the file's own address, no page shown)
+        // is saved as a new tab: restoring it would fetch the file again (Chrome leaves no such tab)
+        let fetched: Vec<&str> = self.downloads.entries.iter().map(|e| e.url.as_str()).collect();
+        let live = self.saved.tabs.clone();
+        for tab in &mut self.saved.tabs {
+            if download_only_tab(tab, &fetched) {
+                tab.url.clear();
+                tab.title.clear();
+            }
+        }
+        self.persist_session();
+        self.saved.tabs = live;
+    }
+    fn persist_session(&mut self) {
         if self.private || !self.history_ready {
             return;
         }
@@ -884,8 +967,31 @@ impl App {
         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
     }
 
+    /// Run `source` in the page and forget its result. The receiver is kept until the script ran:
+    /// the page skips a job nobody waits for any more (`evaluate_job`), so a script sent with
+    /// its receiver dropped would run only when the page happened to take it at once.
+    pub(crate) fn page_script(
+        &mut self,
+        source: String,
+        world: enzui_webkit::page::ScriptWorld,
+    ) -> Task<Message> {
+        let (job, reply) = crate::native_jobs::Job::new();
+        self.submit_browser_action(BrowserAction::Evaluate { source, world, job });
+        Task::perform(crate::native_jobs::receive(reply), |_| c(Command::ScriptDone))
+    }
     pub(crate) fn browser_command(&mut self, cmd: Command) -> Task<Message> {
         use Command::*;
+        // The phone's tab list stands in the page's place: going to a tab, a new one or a
+        // library page leaves it (closing or moving a tab keeps it)
+        if self.browser.tabs_open
+            && enzui_widgets::phone::is_phone()
+            && matches!(
+                &cmd,
+                Select(_) | New | Panel(_) | Container(ContainerCommand::Open)
+            )
+        {
+            self.browser.tabs_open = false;
+        }
         if self.browser.library.is_some()
             && matches!(
                 &cmd,
@@ -1108,7 +1214,40 @@ impl App {
                     }
                 }
             }
+            Pinch(event) => {
+                return self.page_pinch(event);
+            }
+            PinchApplied => {
+                return self.pinch_settle(self.page_frames(), 0);
+            }
+            PinchSettle(mark, checks) => {
+                return self.pinch_settle(mark, checks);
+            }
+            ScriptDone => {}
+            PinchScrolled(at) => {
+                if self.browser.pinch.is_some() {
+                    self.browser.pinch_scroll = at;
+                }
+            }
+            PageResized => {
+                // A page that lays its player out with script (YouTube) can measure the view while
+                // the browser is still resizing it for full screen and keep the video at the
+                // top at its inline size; a resize event once the view has its size fixes that
+                return self.page_script(
+                    "window.dispatchEvent(new Event('resize'))".into(),
+                    enzui_webkit::page::ScriptWorld::Page,
+                );
+            }
+            RefreshScale => {
+                task = iced::window::latest()
+                    .and_then(iced::window::scale_factor)
+                    .map(|scale| c(DeviceScale(scale)));
+            }
             Viewport(size) => {
+                // the window's density, for sharp pages (asked again on each resize: cheap)
+                task = iced::window::latest()
+                    .and_then(iced::window::scale_factor)
+                    .map(|scale| c(DeviceScale(scale)));
                 if self.browser.viewport != size {
                     self.browser.tabs_open = false;
                 }
@@ -1142,8 +1281,14 @@ impl App {
                 self.submit_browser_action(BrowserAction::Stop);
             }
             Reload => self.submit_browser_action(BrowserAction::Reload),
-            CopyText(text) => task = iced::clipboard::write(text).map(|_| c(Command::Dismiss)),
-            CopySelection => return self.update(Message::WebViewNativeCopy),
+            CopyText(text) => {
+                self.phone_copied();
+                task = iced::clipboard::write(text).map(|_| c(Command::Dismiss));
+            }
+            CopySelection => {
+                self.phone_copied();
+                return self.update(Message::WebViewNativeCopy);
+            }
             Paste => {
                 task = self.request_web_paste(false);
             }
@@ -1152,7 +1297,8 @@ impl App {
             ))),
             Menu(event) => {
                 if matches!(event, enzui_widgets::menu_button::MenuButtonEvent::Open(_)) {
-                    self.browser.menu_model = menu_model(&self.browser.saved.containers);
+                    self.browser.menu_model =
+                        menu_model(&self.browser.saved.containers, self.desktop_site_state());
                     self.refresh_library_menu();
                     self.browser.panel = crate::browser::Panel::None;
                 }
@@ -1193,6 +1339,120 @@ impl App {
                 }
                 return focus;
             }
+            SwipeTab(next) => {
+                let order = self.phone_tab_order();
+                if let Some(at) = order.iter().position(|&i| i == self.browser.saved.active) {
+                    let to = if next { at.checked_add(1) } else { at.checked_sub(1) };
+                    if let Some(&i) = to.and_then(|to| order.get(to)) {
+                        // the swipe's finger landed on the address field: it is no edit
+                        let blur = iced::advanced::widget::operate(
+                            iced::advanced::widget::operation::focusable::unfocus(),
+                        );
+                        self.browser.address_suggestions_open = false;
+                        // the tab left keeps its picture for the switcher
+                        let picture = self.capture_tab_thumbnail();
+                        return Task::batch([picture, self.browser_command(Select(i)), blur]);
+                    }
+                }
+            }
+            Thumbnail(key, bytes) => {
+                if let Some(bytes) = bytes {
+                    self.keep_tab_thumbnail(key, &bytes);
+                }
+            }
+            ThumbnailsLoaded(pictures) => {
+                for (key, w, h, rgba) in pictures.iter() {
+                    if self.browser.saved.tabs.iter().any(|t| t.key == *key) {
+                        self.browser.thumbnails.entry(*key).or_insert_with(|| {
+                            iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone())
+                        });
+                    }
+                }
+            }
+            DeviceScale(scale) => {
+                if crate::webview_native::set_device_scale(scale) {
+                    self.submit_browser_action(BrowserAction::DeviceScale(f64::from(scale)));
+                }
+            }
+            PageLongPress(window, x, y) => {
+                // what is under the finger, asked of the page in its own pixels (the view's
+                // over the zoom), in the chrome's isolated world
+                let zoom = (self.browser.zoom as f32 / 100.0).max(0.01);
+                let (job, receiver) = crate::native_jobs::Job::new();
+                self.submit_browser_action(crate::webview_native::BrowserAction::Evaluate {
+                    source: page_menu::long_press_script(x / zoom, y / zoom),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
+                    job,
+                });
+                return Task::perform(crate::native_jobs::receive(receiver), move |reply| {
+                    c(PageLongPressTarget(
+                        window,
+                        match reply {
+                            Ok(crate::native_jobs::Payload::Json(value)) => Some(value),
+                            _ => None,
+                        },
+                    ))
+                });
+            }
+            AddToHome => {
+                // a private window's sites stay out of the launcher
+                if self.browser.private {
+                    return Task::none();
+                }
+                let tab = &self.browser.saved.tabs[self.browser.saved.active];
+                let (title, url) = (tab.title.clone(), tab.url.clone());
+                let icon = self.browser.favicons.saved_file(&url);
+                // the shell (root) answers on this bus and asks the person before adding
+                let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+                let sent = std::process::Command::new("gdbus")
+                    .args(["call", "--session", "--dest", "org.enzim.Shell", "--object-path", "/org/enzim/Shell",
+                        "--method", "org.enzim.Shell.Web.AddToHome"])
+                    .arg(quote(&title))
+                    .arg(quote(&url))
+                    .arg(quote(&icon.map(|p| p.display().to_string()).unwrap_or_default()))
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                if sent {
+                    self.browser.toasts.done("Confirm in your notifications");
+                } else {
+                    self.browser.toasts.error("home", "The Home screen did not answer.");
+                }
+            }
+            GrowSelection(granularity) => {
+                let Some(window) = self.browser.long_press_at else {
+                    return Task::none();
+                };
+                let (job, receiver) = crate::native_jobs::Job::new();
+                self.submit_browser_action(crate::webview_native::BrowserAction::Evaluate {
+                    source: page_menu::grow_selection_script(granularity),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
+                    job,
+                });
+                // the menu comes back for the wider selection (Copy, Search …)
+                return Task::perform(crate::native_jobs::receive(receiver), move |reply| {
+                    c(PageLongPressTarget(
+                        window,
+                        match reply {
+                            Ok(crate::native_jobs::Payload::Json(value)) => Some(value),
+                            _ => None,
+                        },
+                    ))
+                });
+            }
+            PageLongPressTarget(window, value) => {
+                self.browser.long_press_at = Some(window);
+                let target = page_menu::long_press_target(value.as_ref());
+                let items = page_menu::page_menu(&target, self.browser.private);
+                self.browser.context.open(
+                    self.browser.saved.active,
+                    enzui_core::context_menu::InvocationKind::Pointer(
+                        enzui_core::context_menu::Point { x: window.x, y: window.y },
+                    ),
+                    items.into_iter().map(decorate_context).collect(),
+                );
+            }
             TabContext(index, point) => {
                 let items =
                     tab_context_items(&self.browser, index, self.look().palette.is_dark());
@@ -1223,6 +1483,12 @@ impl App {
                 }
             }
             ChromeContext(point) => {
+                // a phone has these (new tab / window / group, containers, settings) in its menu and
+                // tab switcher; held on the bar, or a touch the shell hands over while bringing the
+                // browser forward, it would only pop up unasked
+                if enzui_widgets::phone::is_phone() {
+                    return Task::none();
+                }
                 // A website answers a right-click in it itself: with the
                 // page's menu here, or with a menu of the site's own. The
                 // browser's menu is for the bars and its own pages.
@@ -1266,7 +1532,18 @@ impl App {
                 let i = (self.browser.saved.active + if back { n - 1 } else { 1 }) % n;
                 self.select_tab(i);
             }
-            ToggleTabs => self.browser.tabs_open = !self.browser.tabs_open,
+            ToggleTabs => {
+                self.browser.tabs_open = !self.browser.tabs_open;
+                // the phone's switcher shows each tab's picture: take the page on show's now
+                if self.browser.tabs_open && enzui_widgets::phone::is_phone() {
+                    return Task::batch([
+                        self.capture_tab_thumbnail(),
+                        self.reveal_active_tab_card(),
+                        self.load_tab_thumbnails(),
+                    ]);
+                }
+            }
+            PhoneSiteTools => self.browser.phone_site_tools = !self.browser.phone_site_tools,
             Immersive(command) => return self.immersive_command(command),
             DropTabs(request) => self.apply_tab_drop(request),
             DropVisibleTabs(request, keys) => self.visible_tab_drop(request, &keys),
@@ -1523,7 +1800,7 @@ impl App {
                 if self.browser.panel == crate::browser::Panel::New {
                     self.new_tab_in_container(url, self.browser.new_tab_container);
                 } else {
-                    self.new_tab(url);
+                    self.new_tab_from_page(url);
                 }
                 self.browser.panel = crate::browser::Panel::None;
             }
@@ -1826,6 +2103,7 @@ impl App {
                 self.browser.panel = crate::browser::Panel::None;
             }
             CopyUrl => {
+                self.phone_copied();
                 if let Some(page) = self.browser.library {
                     return iced::clipboard::write(page.url().to_owned())
                         .map(|_| c(Command::MaintenancePoll));
@@ -2008,6 +2286,15 @@ impl App {
         }
         task
     }
+    /// The menu's "Desktop site" check: only on a phone, for a web page.
+    pub(crate) fn desktop_site_state(&self) -> Option<bool> {
+        let active = self.browser.saved.active;
+        let url = &self.browser.saved.tabs[active].url;
+        (enzui_widgets::phone::is_phone()
+            && self.browser.library.is_none()
+            && crate::privacy::Privacy::origin(url).is_some())
+        .then(|| self.effective_privacy(active).value_for("desktop", url))
+    }
     fn open_context(
         &mut self,
         index: usize,
@@ -2031,6 +2318,15 @@ impl App {
         let Some((last, background)) = urls.split_last() else {
             return Task::none();
         };
+        // A phone's Home-screen shortcut (or a link from another app) to a page already open in a
+        // tab goes to that tab instead of opening it again each time (as Android's browsers do)
+        if enzui_widgets::phone::is_phone() && background.is_empty() {
+            let wanted = self.browser.saved.search.resolve(last);
+            let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+            if let Some(index) = self.browser.saved.tabs.iter().position(|tab| same(&tab.url, &wanted)) {
+                return self.browser_command(Command::Select(index));
+            }
+        }
         // A desktop URI list must not open and immediately retire native pages.
         // Background operands load when selected, just like restored session tabs.
         for url in background {
@@ -2053,6 +2349,31 @@ impl App {
     fn new_tab(&mut self, url: String) {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
         self.new_tab_in_container(url, container);
+    }
+    /// A phone says what a copy did (Android: "Copied to clipboard"); a desktop needs no word
+    fn phone_copied(&mut self) {
+        if enzui_widgets::phone::is_phone() {
+            self.browser.toasts.done("Copied");
+        }
+    }
+    /// A new tab the page on show opened (it is remembered as the opener)
+    pub(super) fn new_tab_from_page(&mut self, url: String) {
+        let opener = self.browser.saved.tabs[self.browser.saved.active].key;
+        self.new_tab(url);
+        if let Some(tab) = self.browser.saved.tabs.last() {
+            self.browser.tab_openers.insert(tab.key, opener);
+        }
+    }
+    /// Phone Back with no history left: a tab a page opened closes, back to that page's tab
+    pub(crate) fn back_to_opener(&mut self) -> Option<Task<Message>> {
+        let active = self.browser.saved.active;
+        let key = self.browser.saved.tabs.get(active)?.key;
+        let opener = *self.browser.tab_openers.get(&key)?;
+        self.browser.saved.tabs.iter().position(|t| t.key == opener)?;
+        self.browser.tab_openers.remove(&key);
+        let close = self.browser_command(Command::Close(active));
+        let index = self.browser.saved.tabs.iter().position(|t| t.key == opener)?;
+        Some(Task::batch([close, self.browser_command(Command::Select(index))]))
     }
     fn new_tab_in_container(&mut self, url: String, container: Option<u64>) {
         let i = self.browser.saved.tabs.len();
@@ -2390,6 +2711,7 @@ impl App {
         let mut closing_popups = Vec::new();
         let mut colors = Vec::new();
         let mut date_messages = Vec::new();
+        let mut pull_reload = false;
         let mut prompt_field = None;
         let mut fullscreen_changes = Vec::new();
         let mut external_link = None;
@@ -2481,6 +2803,21 @@ impl App {
                 }
                 PageEvent::Fullscreen(entered) => fullscreen_changes.push(entered),
                 PageEvent::PlayingAudio(sounding) => sounds.push((current.key, sounding)),
+                PageEvent::ScriptMessage { handler, json } if handler == "enzimPullRefresh" => {
+                    let kind = serde_json::from_str::<serde_json::Value>(&json)
+                        .ok()
+                        .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_owned));
+                    match kind.as_deref() {
+                        Some("arm") => self.browser.pull_refresh = true,
+                        Some("disarm") => self.browser.pull_refresh = false,
+                        Some("refresh") => {
+                            self.browser.pull_refresh = false;
+                            pull_reload = true;
+                        }
+                        _ => {}
+                    }
+                    self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
+                }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimDateField" => {
                     date_messages.push((current.key, json));
                 }
@@ -2694,7 +3031,7 @@ impl App {
             self.console_message(&json);
         }
         if let Some(url) = popup {
-            self.new_tab(url);
+            self.new_tab_from_page(url);
         }
         // A link the page saw opened with the middle button (one the
         // browser had not seen hovered) opens behind, like any other.
@@ -2722,6 +3059,9 @@ impl App {
             self.tab_sounds(key, sounding);
         }
         self.follow_site_zoom();
+        if pull_reload {
+            self.submit_browser_action(BrowserAction::Reload);
+        }
         if let Some(link) = external_link {
             let task = self.action_command(ActionCommand::External(link));
             self.pending_tasks.push(task);
@@ -2745,6 +3085,14 @@ pub(crate) fn focus(id: &'static str) -> Task<Message> {
         iced::advanced::widget::Id::new(id),
     ))
 }
+/// A tab still on a download's address with the title it was opened with (no page came): it
+/// stands for the download, not for a page
+pub(crate) fn download_only_tab(tab: &TabInfo, fetched: &[&str]) -> bool {
+    !tab.url.is_empty()
+        && fetched.contains(&tab.url.as_str())
+        && (tab.title.is_empty() || tab.title == tab.url || tab.title == site_name(&tab.url))
+}
+
 pub(crate) fn site_name(url: &str) -> String {
     if let Some(path) = crate::desktop_files::file_path(url) {
         return path.file_name().map_or_else(
@@ -2974,6 +3322,37 @@ fn menu_commands() -> Vec<(
             "Ctrl+F",
             Panel(crate::browser::Panel::Find),
         ),
+        // a phone's sites come as their mobile pages: this asks one for its desktop page
+        (
+            "desktop-site",
+            "Desktop site",
+            "monitor",
+            "",
+            Privacy(PrivacyCommand::Site("desktop")),
+        ),
+        // a phone has no right-click page menu, where these live on a desktop: Safari and Chrome
+        // for phones list them in their menu
+        (
+            "reader",
+            "Reader view",
+            "book-open",
+            "",
+            Action(ActionCommand::Reader),
+        ),
+        (
+            "translate",
+            "Translate page",
+            "languages",
+            "",
+            Action(ActionCommand::Translate),
+        ),
+        (
+            "add-to-home",
+            "Add to Home screen",
+            "square-plus",
+            "",
+            AddToHome,
+        ),
         (
             "save",
             "Save page as…",
@@ -3102,6 +3481,18 @@ fn tab_context_items(
         I::separator(),
         I::submenu("Open in container", containers).icon("container"),
         I::separator(),
+    ]);
+    // a finger cannot drag a tab: on a phone it moves from here
+    if enzui_widgets::phone::is_phone() {
+        if let Some(request) = browser.tab_step(index, true) {
+            items.push(I::command(Command::DropTabs(request), "Move up").icon("arrow-up"));
+        }
+        if let Some(request) = browser.tab_step(index, false) {
+            items.push(I::command(Command::DropTabs(request), "Move down").icon("arrow-down"));
+        }
+        items.push(I::separator());
+    }
+    items.extend([
         I::command(Command::Close(index), "Close tab").enabled(!tab.pinned),
         I::command(
             Command::Action(ActionCommand::CloseOthers(index)),
@@ -3160,10 +3551,29 @@ fn chrome_context_items(
         I::command(Command::Panel(Panel::Settings), "Settings"),
     ]
 }
-fn menu_model(containers: &[crate::profiles::Container]) -> enzui_core::menu_model::MenuModel {
-    use enzui_core::menu_model::{MenuEntryModel, MenuModel};
+fn menu_model(
+    containers: &[crate::profiles::Container],
+    desktop_site: Option<bool>,
+) -> enzui_core::menu_model::MenuModel {
+    use enzui_core::menu_model::{CheckState, MenuEntryModel, MenuModel};
     let mut entries = vec![];
     for (id, label, symbol, shortcut, _) in menu_commands() {
+        if matches!(id, "reader" | "translate" | "add-to-home") {
+            // phone only, on a website (as the desktop-site switch)
+            if desktop_site.is_some() {
+                entries.push(MenuEntryModel::command(id, label).icon(symbol));
+            }
+            continue;
+        }
+        if id == "desktop-site" {
+            let Some(on) = desktop_site else { continue };
+            entries.push(
+                MenuEntryModel::command(id, label)
+                    .icon(symbol)
+                    .check(if on { CheckState::Checked } else { CheckState::Unchecked }),
+            );
+            continue;
+        }
         if matches!(id, "bookmarks" | "find" | "settings") {
             entries.push(MenuEntryModel::separator(format!("separator-{id}")));
         }
@@ -3226,7 +3636,8 @@ fn command_icon(command: &Command) -> &'static str {
         Paste => "clipboard-paste",
         Edit("undo") => "undo",
         Edit("redo") => "redo",
-        Edit(_) => "scan-text",
+        Edit(_) | GrowSelection(_) => "scan-text",
+        AddToHome => "square-plus",
         Bookmark => "bookmark",
         Layout(crate::browser::Layout::Top) => "panel-top",
         Layout(crate::browser::Layout::Sidebar) => "panel-left",
@@ -3924,10 +4335,10 @@ impl App {
                 self.pop("Site permissions", Panel::Permissions),
             ]
         };
-        let address = enzui_widgets::text_field::enz_text_field(
+        let address = enzui_widgets::text_field::enz_text_field_owned(
             "",
             "Search or enter address",
-            &self.address,
+            self.address_shown(),
             Message::BrowserAddress,
         )
         .aria_label("Search or enter address")
@@ -3965,6 +4376,21 @@ impl App {
                 .align_y(iced::Alignment::Center);
             if immersive {
                 trailing
+            } else if enzui_widgets::phone::is_phone() {
+                // a phone's bar is too narrow for the URL beside five touch-size tools: they
+                // fold behind one button, into a row under the bar
+                trailing.push(
+                    enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                        if self.browser.phone_site_tools {
+                            "chevron-up"
+                        } else {
+                            "ellipsis"
+                        },
+                        c(Command::PhoneSiteTools),
+                    )
+                    .aria_label("Page tools")
+                    .into_element(),
+                )
             } else {
                 site_tools().into_iter().fold(trailing, iced::widget::Row::push)
             }
@@ -4113,17 +4539,30 @@ impl App {
         ]
         .spacing(2)
         .align_y(iced::Alignment::Center);
-        let switcher: Element<'_, Message> = if self.effective_tab_layout().is_none() {
+        let switcher: Element<'_, Message> = if self.effective_tab_layout().is_none()
+            && enzui_widgets::phone::is_phone()
+        {
+            self.phone_tabs_button()
+        } else if self.effective_tab_layout().is_none() {
             enzui_widgets::popover::enz_popover(
                 icon("panel-left", "Show tabs", c(Command::ToggleTabs)),
                 self.browser.tabs_open.then(|| {
                     container(self.tab_strip_for(Layout::Sidebar))
-                        .height((self.browser.viewport.height - 140.0).clamp(160.0, 520.0))
+                        .height(if enzui_widgets::phone::is_phone() {
+                            (self.browser.viewport.height - 200.0).max(160.0)
+                        } else {
+                            (self.browser.viewport.height - 140.0).clamp(160.0, 520.0)
+                        })
                         .into()
                 }),
                 || c(Command::ToggleTabs),
             )
-            .width(232.0)
+            // a phone's tab list is near the screen's width: titles readable, rows easy to hit
+            .width(if enzui_widgets::phone::is_phone() {
+                (self.browser.viewport.width - 16.0).max(232.0)
+            } else {
+                232.0
+            })
             .padding(4.0)
             .label("Tabs")
             .into_element()
@@ -4138,11 +4577,21 @@ impl App {
         .align_y(iced::Alignment::Center)
         .into();
         let menu = self.browser_menu();
-        let controls = enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
-            .show_minimize(true, c(Command::Minimize))
-            .show_maximize(true, c(Command::Maximize), false)
-            .into_element();
+        // A phone app fills the screen and is closed from the system, like every phone app:
+        // no window controls.
+        let phone = enzui_widgets::phone::is_phone();
+        let controls = if phone {
+            iced::widget::Space::new().width(0).into()
+        } else {
+            enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
+                .show_minimize(true, c(Command::Minimize))
+                .show_maximize(true, c(Command::Maximize), false)
+                .into_element()
+        };
         let mut immersive_parts = None;
+        // Phone: the address bar stays on top; the rest of the toolbar (tabs, back, forward,
+        // reload, assistant, downloads, menu) is a bar at the bottom, in thumb reach.
+        let mut phone_bar: Option<Element<'_, Message>> = None;
         let toolbar: Element<'_, Message> = if self.popup_window {
             self.popup_bar()
         } else if immersive {
@@ -4155,6 +4604,35 @@ impl App {
                 controls,
             });
             iced::widget::Space::new().into()
+        } else if phone && self.browser.viewport.width < 640.0 {
+            let address: Element<'_, Message> = if self.browser.phone_site_tools {
+                column![
+                    address,
+                    site_tools()
+                        .into_iter()
+                        .fold(row![], |tools, tool| tools.push(phone_slot(tool)))
+                        .align_y(iced::Alignment::Center)
+                ]
+                .spacing(2)
+                .into()
+            } else {
+                address
+            };
+            phone_bar = Some(
+                row![
+                    phone_slot(switcher),
+                    container(navigation.spacing(24))
+                        .width(Length::FillPortion(3))
+                        .align_x(iced::Alignment::Center),
+                    phone_slot(downloads),
+                    phone_slot(menu),
+                ]
+                .align_y(iced::Alignment::Center)
+                .into(),
+            );
+            // a sideways swipe along the address bar goes to the next or previous tab (the
+            // bottom edge's sideways swipe is the system's app switch)
+            crate::phone_swipe::swipe_bar(address, |next| c(Command::SwipeTab(next)))
         } else if self.browser.viewport.width < 640.0 {
             column![
                 row![
@@ -4234,7 +4712,7 @@ impl App {
                     )
                 },
             );
-            self.load_progress_over(page)
+            self.pull_refresh_over(self.load_progress_over(page))
         };
         // In fullscreen a website is shown alone, across the window.
         let bare = self.fullscreen_bare();
@@ -4312,6 +4790,16 @@ impl App {
                     .on_gesture(|command| c(Command::Window(command)))
                     .into();
                 let content: Element<'_, Message> = match self.effective_tab_layout() {
+                    // phone: the tab list takes the page's place
+                    None if self.browser.tabs_open && enzui_widgets::phone::is_phone() => {
+                        enzui_widgets::surface::enz_surface(self.phone_tab_grid())
+                            .fill_size()
+                            .radius(page_radius)
+                            .fill(p.surface)
+                            .border_color(p.border)
+                            .border_width(1.0)
+                            .into_element()
+                    }
                     Some(Layout::Top) => column![self.tab_strip_for(Layout::Top), frame]
                         .spacing(2)
                         .into(),
@@ -4332,11 +4820,24 @@ impl App {
                             .padding(iced::Padding {
                                 top: 0.0,
                                 right: 10.0,
-                                bottom: 10.0,
+                                bottom: if phone_bar.is_some() { 0.0 } else { 10.0 },
                                 left: 10.0
                             })
                             .height(Length::Fill),
                     ]
+                    .push(
+                        // the bottom bar steps aside for the keyboard, like phone navigation bars
+                        phone_bar
+                            .filter(|_| !enzui_widgets::phone::keyboard_up())
+                            .map(|bar| {
+                                container(bar).padding(iced::Padding {
+                                    top: 2.0,
+                                    right: 6.0,
+                                    bottom: enzui_widgets::phone::GESTURE_INSET,
+                                    left: 6.0,
+                                })
+                            }),
+                    )
                     .height(Length::Fill),
                 )
                 .style(move |_| container::Style {
@@ -4487,6 +4988,16 @@ impl App {
     }
 }
 
+/// One place of the phone's bottom bar: an equal share of its width, a touch target high.
+fn phone_slot(item: Element<'_, Message>) -> Element<'_, Message> {
+    iced::widget::container(item)
+        .width(Length::Fill)
+        .height(enzui_widgets::phone::TOUCH)
+        .align_x(iced::Alignment::Center)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
 fn navigation_button<'a>(
     symbol: &str,
     label: &str,
@@ -4538,6 +5049,25 @@ fn navigation_button<'a>(
 #[cfg(test)]
 pub(crate) mod browser_tests {
     use super::*;
+    #[test]
+    fn download_only_tabs_are_not_restored_onto_the_file() {
+        let tab = |url: &str, title: &str| TabInfo {
+            key: 1,
+            favicon: None,
+            url: url.into(),
+            title: title.into(),
+            pinned: false,
+            group: None,
+            container: None,
+        };
+        let file = "https://files.example/big.zip";
+        let fetched = [file];
+        assert!(download_only_tab(&tab(file, &site_name(file)), &fetched));
+        assert!(download_only_tab(&tab(file, ""), &fetched));
+        // a page with that address (a PDF shown, then saved) keeps it
+        assert!(!download_only_tab(&tab(file, "Annual report"), &fetched));
+        assert!(!download_only_tab(&tab("https://files.example/", "files.example"), &fetched));
+    }
     pub(crate) fn app() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
         app.browser.saved = Saved::default();
@@ -6478,5 +7008,78 @@ mod tab_review_context_tests {
                 ..
             }
         )));
+    }
+}
+
+impl App {
+    /// The address as the bar shows it. On a phone an address the user isn't editing drops its
+    /// `https://` and `www.` (Chrome / Firefox for Android: the padlock already says HTTPS, and the
+    /// narrow bar then shows the site and more of the path). Typing replaces it, and an unedited
+    /// address still goes by the page's full URL (`address_dirty`).
+    pub(crate) fn address_shown(&self) -> std::borrow::Cow<'_, str> {
+        if !enzui_widgets::phone::is_phone() || self.address_dirty {
+            return self.address.as_str().into();
+        }
+        if let Some(view) = generated_page(&self.address) {
+            return view.into();
+        }
+        phone_address(&self.address).into()
+    }
+}
+
+/// A page the browser wrote itself (reader view, page source) names what it is and whose, not
+/// its file in the runtime folder: `Reader view · en.wikipedia.org`.
+pub(crate) fn generated_page(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    let (folder, name) = rest.rsplit_once('/')?;
+    if !folder.ends_with("/enzim-browser/source") {
+        return None;
+    }
+    let (kind, rest) = if let Some(rest) = name.strip_prefix("reading-") {
+        ("Reader view", rest.strip_suffix(".html")?)
+    } else if let Some(rest) = name.strip_prefix("source-of-") {
+        ("Page source", rest.strip_suffix(".txt")?)
+    } else {
+        return None;
+    };
+    let (host, number) = rest.rsplit_once('-')?;
+    number.parse::<u64>().ok()?;
+    Some(format!("{kind} · {host}"))
+}
+
+fn phone_address(url: &str) -> &str {
+    let Some(rest) = url.strip_prefix("https://") else { return url };
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    // a bare site shows without its trailing slash
+    let rest = rest.strip_suffix('/').filter(|r| !r.contains('/')).unwrap_or(rest);
+    if rest.is_empty() { url } else { rest }
+}
+
+#[cfg(test)]
+mod phone_address_tests {
+    #[test]
+    fn https_sites_show_without_scheme() {
+        use super::phone_address as p;
+        assert_eq!(p("https://en.wikipedia.org/wiki/Budapest"), "en.wikipedia.org/wiki/Budapest");
+        assert_eq!(p("https://www.youtube.com/"), "youtube.com");
+        assert_eq!(p("https://example.com/a/"), "example.com/a/");
+        assert_eq!(p("http://example.com/"), "http://example.com/");
+        assert_eq!(p("about:blank"), "about:blank");
+        assert_eq!(p("https://"), "https://");
+    }
+
+    #[test]
+    fn generated_pages_name_their_site() {
+        use super::generated_page as g;
+        assert_eq!(
+            g("file:///tmp/enzweb-runtime/enzim-browser/source/reading-en.wikipedia.org-165.html").as_deref(),
+            Some("Reader view · en.wikipedia.org")
+        );
+        assert_eq!(
+            g("file:///run/user/0/enzim-browser/source/source-of-example.com-3.txt").as_deref(),
+            Some("Page source · example.com")
+        );
+        assert_eq!(g("file:///home/me/reading-notes-1.html"), None);
+        assert_eq!(g("https://example.com/"), None);
     }
 }

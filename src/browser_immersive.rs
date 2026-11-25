@@ -157,6 +157,9 @@ pub(crate) enum ImmersiveCommand {
     PageMoved,
     /// The pointer left the window.
     LeftWindow,
+    /// Touch: the edge was tapped (a finger cannot rest at it): the sidebar comes out, or
+    /// goes away when it is out.
+    Tap,
 }
 
 impl ImmersiveCommand {
@@ -236,6 +239,14 @@ impl App {
                     && !in_use
                 {
                     state.send_away();
+                }
+            }
+            ImmersiveCommand::Tap => {
+                if state.shown {
+                    state.over = false;
+                    state.send_away();
+                } else {
+                    state.call();
                 }
             }
             ImmersiveCommand::LeftWindow => {
@@ -417,9 +428,16 @@ impl App {
                 .align_x(align)
                 .into(),
             container(
-                mouse_area(Space::new().width(REACH).height(Length::Fill))
-                    .on_enter(command(ImmersiveCommand::Edge { inside: true }))
-                    .on_exit(command(ImmersiveCommand::Edge { inside: false })),
+                // a transparent button inside: mouse_area answers mouse presses only, so a finger's
+                // tap at the edge would go through to the page (and the sidebar never come out on touch)
+                mouse_area(
+                    iced::widget::button(Space::new().width(REACH).height(Length::Fill))
+                        .padding(0)
+                        .style(|_, _| iced::widget::button::Style::default())
+                        .on_press(command(ImmersiveCommand::Tap)),
+                )
+                .on_enter(command(ImmersiveCommand::Edge { inside: true }))
+                .on_exit(command(ImmersiveCommand::Edge { inside: false })),
             )
             .width(Length::Fill)
             .height(Length::Fill)

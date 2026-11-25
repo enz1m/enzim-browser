@@ -47,7 +47,11 @@ impl App {
         if entered {
             self.browser.fullscreen.page = Some(tab);
             if !was {
-                self.browser.toasts.done("Press Esc to leave full screen");
+                self.browser.toasts.done(if enzui_widgets::phone::is_phone() {
+                    "Swipe back to leave full screen"
+                } else {
+                    "Press Esc to leave full screen"
+                });
             }
         } else if self.browser.fullscreen.page == Some(tab) {
             self.browser.fullscreen.page = None;
@@ -55,6 +59,13 @@ impl App {
         if was != self.browser.fullscreen.on() {
             let task = self.window_mode();
             self.pending_tasks.push(task);
+            // once the view has been resized for (or back from) full screen, the page hears it
+            for after in [350, 900] {
+                self.pending_tasks.push(Task::perform(
+                    tokio::time::sleep(std::time::Duration::from_millis(after)),
+                    |()| Message::Chrome(crate::browser::Command::PageResized),
+                ));
+            }
         }
     }
 

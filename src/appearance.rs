@@ -391,7 +391,12 @@ fn address_keys() -> [(&'static str, (f32, f32, f32)); 2] {
 
 impl AddressBar {
     pub(crate) fn height(self) -> f32 {
-        self.height.unwrap_or_else(|| address_height().2)
+        // Never lower than the theme's smallest control: a theme with a minimum control height
+        // (the phone's touch-size 48) makes every field at least that tall, and a lower bar
+        // would clip the field's text away.
+        self.height
+            .unwrap_or_else(|| address_height().2)
+            .max(enzui_theme::control_scale::min_height())
     }
     pub(crate) fn width(self) -> f32 {
         self.width.unwrap_or(ADDRESS_WIDTH.2)
@@ -762,7 +767,12 @@ impl Metrics {
             toolbar: chosen(sizing.toolbar_height, toolbar, TOOLBAR),
             sidebar: chosen(sizing.sidebar_width, sidebar, SIDEBAR),
             rail: chosen(sizing.sidebar_min_width, rail, RAIL),
-            tab: chosen(sizing.sidebar_row_height, tab, TAB),
+            // a phone's tab rows are touch targets
+            tab: if enzui_widgets::phone::is_phone() {
+                chosen(sizing.sidebar_row_height, tab, TAB).max(enzui_widgets::phone::TOUCH)
+            } else {
+                chosen(sizing.sidebar_row_height, tab, TAB)
+            },
             frame,
         }
     }

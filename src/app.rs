@@ -251,6 +251,7 @@ impl App {
                 self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()
+                    || self.browser.context.is_open()
                     || self.browser.credentials.inline_open(),
                 self.browser.address_suggestions_open,
                 self.welcome.is_some(),
@@ -274,6 +275,8 @@ impl App {
                             ))
                         && !((menu || address_suggestions)
                             && matches!(message, Message::Chrome(crate::browser::Command::Escape)))
+                        // an open menu takes the phone's Back itself (enzUI menu_model)
+                        && !(menu && matches!(message, Message::PhoneBack))
                         && (!modal
                             || matches!(
                                 message,
@@ -856,6 +859,9 @@ impl App {
             placement.bottom_inset(64.0)
         } else if self.browser.panel == crate::browser::Panel::Find && !self.browser.devtools.open {
             placement.bottom_inset(self.find_bar_clearance())
+        } else if enzui_widgets::phone::is_phone() {
+            // above the phone's bottom bar (tabs, back, forward …), not over it
+            placement.bottom_inset(56.0)
         } else {
             placement
         }
@@ -901,6 +907,10 @@ impl App {
 fn browser_shortcut(event: iced::Event) -> Option<Message> {
     use crate::browser::actions::ActionCommand as A;
     let action = |command| Message::Chrome(crate::browser::Command::Action(command));
+    if let iced::Event::Window(iced::window::Event::Rescaled(_)) = event {
+        // the event carries the raw window scale, not the one the window is laid out at: ask
+        return Some(Message::Chrome(crate::browser::Command::RefreshScale));
+    }
     if let iced::Event::Window(iced::window::Event::Resized(size)) = event {
         return Some(Message::Chrome(crate::browser::Command::Viewport(size)));
     }
@@ -974,7 +984,11 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
         if modifiers.alt() {
             match key.as_ref() {
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowLeft) => {
-                    return Some(Message::BrowserBack);
+                    return Some(if enzui_widgets::phone::is_phone() {
+                        Message::PhoneBack
+                    } else {
+                        Message::BrowserBack
+                    });
                 }
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight) => {
                     return Some(Message::BrowserForward);
