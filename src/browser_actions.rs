@@ -65,13 +65,14 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
-    let title = escape(title);
-    let html = html
-        .trim_start()
-        .strip_prefix("<h1>")
-        .and_then(|leading| leading.split_once("</h1>"))
-        .filter(|(heading, _)| *heading == title)
-        .map_or(html, |(_, rest)| rest.trim_start());
+    // An article that opens with its own heading, the document title's short form ("Budapest" of
+    // "Budapest - Wikipedia"), is titled by that heading alone instead of showing it twice
+    let (title, html) = match leading_heading(html) {
+        Some((heading, rest)) if !heading.is_empty() && title.contains(heading.as_str()) => {
+            (heading, rest)
+        }
+        _ => (escape(title), html),
+    };
     Some(format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\n\
          :root {{ color-scheme: light dark; }}\n\
@@ -88,6 +89,24 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
          </style>\n<p class=\"site\">{site}</p>\n<h1 class=\"title\">{title}</h1>\n{html}\n",
         site = escape(site),
     ))
+}
+
+/// `<h1>heading</h1>rest` at the start of extracted HTML: the heading's text (already escaped,
+/// tags dropped) and what follows.
+fn leading_heading(html: &str) -> Option<(String, &str)> {
+    let rest = html.trim_start().strip_prefix("<h1>")?;
+    let (inner, after) = rest.split_once("</h1>")?;
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in inner.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    Some((text.trim().to_owned(), after))
 }
 
 /// The address at which a translation service shows `page` in `language`.
@@ -328,6 +347,8 @@ impl App {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
         let index = self.browser.saved.tabs.len();
         let key = next_tab_key();
+        let opener = self.browser.saved.tabs[self.browser.saved.active].key;
+        self.browser.tab_openers.insert(key, opener);
         self.browser.mark_tab_entrance(key);
         self.browser.saved.tabs.push(TabInfo {
             key,
@@ -353,6 +374,18 @@ impl App {
 
     pub(super) fn close_tabs(&mut self, doomed: impl Fn(usize) -> bool) -> Task<Message> {
         let mut tasks = Vec::new();
+        // The tab on show among them: go to the nearest one that stays first. Closing them one by
+        // one with it on show would bring each next doomed tab up (a page view each) and leave the
+        // kept tab on a view already closed ("Privacy protection could not be prepared: the page
+        // closed…", for good, after "Close other tabs" from a background tab).
+        let active = self.browser.saved.active;
+        if doomed(active)
+            && let Some(keep) = (0..self.browser.saved.tabs.len())
+                .filter(|index| !doomed(*index))
+                .min_by_key(|index| index.abs_diff(active))
+        {
+            tasks.push(self.browser_command(Command::Select(keep)));
+        }
         // From the end, so that the indices still to come stay valid.
         for index in (0..self.browser.saved.tabs.len()).rev() {
             // Closing leaves a pinned tab where it is.
@@ -461,7 +494,7 @@ impl App {
             Selection(Ok(text)) => {
                 let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
                 if !text.is_empty() {
-                    self.new_tab(self.browser.saved.search.search_url(&text));
+                    self.new_tab_from_page(self.browser.saved.search.search_url(&text));
                 }
             }
             Selection(Err(error)) => self.browser.toasts.error("search", error),
@@ -474,7 +507,7 @@ impl App {
                 );
                 let page = self.browser.saved.tabs[self.browser.saved.active].url.clone();
                 match translation_address(&page, &language) {
-                    Some(address) => self.new_tab(address),
+                    Some(address) => self.new_tab_from_page(address),
                     None => self
                         .browser
                         .toasts

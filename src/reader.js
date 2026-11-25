@@ -53,6 +53,13 @@
             } else if (tag === 'pre') {
                 blocks.push(`<pre>${escape(child.textContent)}</pre>`);
             } else if (tag === 'ul' || tag === 'ol') {
+                // before any text, a list of nothing but short links is the page's navigation
+                // (tabs such as "Article · Talk"), not the article
+                const linksOnly = [...child.children].every(item => {
+                    const links = item.querySelectorAll('a');
+                    return links.length === 1 && words(item) <= 3 && words(links[0]) === words(item);
+                });
+                if (linksOnly && !blocks.some(block => block.startsWith('<p>'))) continue;
                 const items = [...child.children].filter(item => item.tagName === 'LI' && !hidden(item)).map(item => `<li>${inline(item).trim()}</li>`).filter(item => item !== '<li></li>');
                 if (items.length) blocks.push(`<${tag}>${items.join('')}</${tag}>`);
             } else {
