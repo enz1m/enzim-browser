@@ -127,6 +127,58 @@ impl PdfTool {
 }
 const PARSER_LIMITS: [&str; 3] = ["--as=1610612736", "--cpu=20", "--fsize=67108864"];
 
+/// Whether bubblewrap can make its namespaces here. Some phone kernels (4.19, no user
+/// namespaces) can't; there every sandboxed PDF would fail as "damaged".
+fn sandbox_works() -> bool {
+    static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WORKS.get_or_init(|| {
+        std::process::Command::new("bwrap")
+            .args([
+                "--unshare-all", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
+                "--symlink", "usr/bin", "/bin", "--", "/usr/bin/true",
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+/// Without namespaces (the phone's chroot): the parser runs as the browser's own unprivileged
+/// user (on a phone, the user its web content already runs as), with the same resource
+/// limits, a clean environment and nothing but the document and its scratch folder named.
+/// Never as root.
+fn unsandboxed_parser(
+    tool: PdfTool,
+    path: &Path,
+    cache: &Path,
+    args: &[String],
+) -> Result<std::process::Output, String> {
+    if rustix::process::geteuid().is_root() {
+        return Err("PDFs can't be opened here: the document sandbox (bubblewrap) is unavailable.".into());
+    }
+    let mut command = std::process::Command::new("/usr/bin/prlimit");
+    command
+        .args(PARSER_LIMITS)
+        .arg("--")
+        .arg(Path::new("/usr/bin").join(tool.executable()))
+        .args(args)
+        .arg(path);
+    if matches!(tool, PdfTool::Render) {
+        command.arg(cache.join("page"));
+    }
+    command
+        .env_clear()
+        .env("HOME", cache)
+        .env("XDG_CACHE_HOME", cache)
+        .env("PATH", "/usr/bin")
+        .current_dir(cache)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("PDF renderer: {e}"))
+}
+
 fn parser(
     tool: PdfTool,
     path: &Path,
@@ -135,6 +187,9 @@ fn parser(
 ) -> Result<std::process::Output, String> {
     if Path::new("/.flatpak-info").is_file() {
         return flatpak_parser(tool, path, cache, args);
+    }
+    if !sandbox_works() {
+        return unsandboxed_parser(tool, path, cache, args);
     }
     let mut command = std::process::Command::new("bwrap");
     command

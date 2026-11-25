@@ -270,19 +270,45 @@ fn request_path(raw: &str, token: &str) -> Option<PathBuf> {
     Some(relative.into())
 }
 fn confined_file(state: &State, path: &Path) -> std::io::Result<File> {
+    use rustix::fs::OFlags;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
     // The kernel checks every path component under the pinned directory descriptor.
-    let fd = rustix::fs::openat2(
+    let fd = match rustix::fs::openat2(
         &state.root,
         path,
-        rustix::fs::OFlags::RDONLY
-            | rustix::fs::OFlags::CLOEXEC
-            | rustix::fs::OFlags::NONBLOCK
-            | rustix::fs::OFlags::NOCTTY,
+        flags,
         rustix::fs::Mode::empty(),
         rustix::fs::ResolveFlags::BENEATH
             | rustix::fs::ResolveFlags::NO_SYMLINKS
             | rustix::fs::ResolveFlags::NO_MAGICLINKS,
-    )?;
+    ) {
+        Ok(fd) => fd,
+        // Kernels before 5.6 (phones on 4.19) have no openat2: the same confinement by hand,
+        // one component at a time, none of them followed if a link (`request_path` lets only
+        // plain names through, so nothing climbs out)
+        Err(rustix::io::Errno::NOSYS) => {
+            let mut dir = state.root.try_clone()?;
+            let parts: Vec<_> = path.components().collect();
+            let (last, folders) = parts.split_last().ok_or_else(|| std::io::Error::other("Empty path."))?;
+            for part in folders {
+                let Component::Normal(name) = part else {
+                    return Err(std::io::Error::other("Not a plain path."));
+                };
+                let next = rustix::fs::openat(
+                    &dir,
+                    *name,
+                    flags | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+                    rustix::fs::Mode::empty(),
+                )?;
+                dir = File::from(next);
+            }
+            let Component::Normal(name) = last else {
+                return Err(std::io::Error::other("Not a plain path."));
+            };
+            rustix::fs::openat(&dir, *name, flags | OFlags::NOFOLLOW, rustix::fs::Mode::empty())?
+        }
+        Err(error) => return Err(error.into()),
+    };
     let file = File::from(fd);
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("Not a regular file."));

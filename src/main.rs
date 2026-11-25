@@ -50,6 +50,7 @@ mod web_fonts;
 mod website_notifications;
 mod webview;
 mod webview_native;
+mod phone_swipe;
 mod webview_scratch;
 mod welcome;
 mod page_ids;
@@ -90,6 +91,29 @@ pub(crate) fn main() -> iced::Result {
         )
     {
         eprintln!("Could not remove the old desktop theme link: {error}");
+    }
+    // Installed outside Flatpak (e.g. in a phone's Linux chroot): the guard module ships beside the binary,
+    // at <prefix>/lib/enzim-browser/wpe-extensions, rather than in the build directory.
+    #[cfg(all(target_os = "linux", feature = "wpe"))]
+    if !std::path::Path::new("/.flatpak-info").is_file()
+        && let Some(dir) = std::env::current_exe().ok().and_then(|exe| {
+            Some(exe.parent()?.parent()?.join("lib/enzim-browser/wpe-extensions"))
+        })
+        && dir.join("libenzui_credential_guard.so").is_file()
+    {
+        if let Err(error) = enzui_webkit::ffi::deployment::set_credential_guard_directory(&dir) {
+            eprintln!("Could not use the installed web engine guard: {error}");
+            std::process::exit(1);
+        }
+        // A phone's Linux chroot marks itself a container (/run/.containerenv): its kernel has no
+        // user/PID namespaces, so WebKit cannot bubblewrap there and the chroot (an unprivileged
+        // browser user) is the outer boundary.
+        if std::path::Path::new("/run/.containerenv").is_file()
+            && let Err(error) = enzui_webkit::ffi::deployment::accept_host_container()
+        {
+            eprintln!("Could not accept the phone container: {error}");
+            std::process::exit(1);
+        }
     }
     allocator::configure_startup();
     startup::renderer_probe::start();

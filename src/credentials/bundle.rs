@@ -137,8 +137,24 @@ fn verify(path: &Path, pin: &Pin) -> Result<PathBuf> {
     {
         return Err("The bundled Bitwarden helper failed its integrity check. Repair this browser installation.".into());
     }
-    *cached = Some((path.into(), stamp));
+    // Only a file left alone for a moment is remembered: on a kernel whose timestamps move in
+    // coarse ticks, a same-size rewrite within the tick of the last change keeps the same
+    // (mtime, ctime) and would reuse this verification. A later rewrite is a later tick.
+    if settled(&metadata) {
+        *cached = Some((path.into(), stamp));
+    } else {
+        *cached = None;
+    }
     Ok(path.into())
+}
+
+/// Last changed (content or inode) at least a second ago
+fn settled(metadata: &fs::Metadata) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(i64::MAX);
+    now - metadata.mtime().max(metadata.ctime()) >= 2
 }
 
 pub(super) fn bitwarden() -> Result<PathBuf> {
