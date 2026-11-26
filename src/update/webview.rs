@@ -58,6 +58,12 @@ impl App {
                 // history; with nothing left it leaves the app (a phone shell takes minimize as
                 // Home) instead of waiting out the compositor's no-redraw probe, which a live
                 // page never passes.
+                // the in-app file chooser is cancelled first, as its Cancel
+                if self.browser.chooser.is_fallback_open() {
+                    return self.browser_command(crate::browser::Command::ChooserEvent(
+                        enzui_widgets::file_chooser::FallbackEvent::Cancel,
+                    ));
+                }
                 // an open context menu closes itself on Back (enzUI menus take Alt+Left)
                 if self.browser.context.is_open() {
                     return task;

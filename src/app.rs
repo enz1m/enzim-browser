@@ -277,13 +277,14 @@ impl App {
                             && matches!(message, Message::Chrome(crate::browser::Command::Escape)))
                         // an open menu takes the phone's Back itself (enzUI menu_model)
                         && !(menu && matches!(message, Message::PhoneBack))
+                        // the in-app file chooser lets the phone's Back through to cancel it
                         && (!modal
                             || matches!(
                                 message,
                                 Message::Chrome(
                                     crate::browser::Command::Viewport(_)
                                         | crate::browser::Command::Pointer(_)
-                                )
+                                ) | Message::PhoneBack
                             )))
                     .then_some(message)
                 },
@@ -981,14 +982,13 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
                 modifiers.shift(),
             )));
         }
+        if enzui_widgets::phone::is_phone() && enzui_widgets::phone::is_back_key(key, *modifiers) {
+            return Some(Message::PhoneBack);
+        }
         if modifiers.alt() {
             match key.as_ref() {
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowLeft) => {
-                    return Some(if enzui_widgets::phone::is_phone() {
-                        Message::PhoneBack
-                    } else {
-                        Message::BrowserBack
-                    });
+                    return Some(Message::BrowserBack);
                 }
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight) => {
                     return Some(Message::BrowserForward);
