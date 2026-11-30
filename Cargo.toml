@@ -1,6 +1,6 @@
 [package]
 name = "enzim-browser"
-version = "0.1.8"
+version = "0.1.9"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -135,8 +135,8 @@ format_push_string = "warn"
 redundant_type_annotations = "warn"
 
 [workspace.dependencies]
-enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "d417d70564f180f0732b7005733a4167f366e947" }
-enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "d417d70564f180f0732b7005733a4167f366e947" }
+enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "9bf90d32cd450cdc7549ab9d98bf624ba6246cc2" }
+enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "9bf90d32cd450cdc7549ab9d98bf624ba6246cc2" }
 enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "0f0ffd833df399d07eb4af2fd5614571fbea60ec" }
 enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "0f0ffd833df399d07eb4af2fd5614571fbea60ec", default-features = false }
 enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "0f0ffd833df399d07eb4af2fd5614571fbea60ec", default-features = false }

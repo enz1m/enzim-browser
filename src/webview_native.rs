@@ -971,6 +971,7 @@ mod real {
                             .copy_poll_due
                             .into_iter()
                             .chain(t.worker.favicons.due)
+                            .chain(t.worker.graphics_deadline())
                             .chain(
                                 t.worker
                                     .download_controls
@@ -1904,6 +1905,9 @@ mod real {
         view: ViewId,
         seq: u64,
         generation: MediaGeneration,
+        gpu_process: bool,
+        first_frame: crate::native_graphics::FirstFrame,
+        gpu_retry_url: Option<String>,
         gpu_enabled: bool,
         snapshot_ack: Option<u64>,
         gpu_last: Option<enzui_webview::gpu::GpuFrame>,
@@ -2541,8 +2545,9 @@ mod real {
             if self.session.discarded.is_some() {
                 return false;
             }
-            self.copy_poll_due
-                .is_some_and(|due| std::time::Instant::now() >= due)
+            let now = std::time::Instant::now();
+            self.copy_poll_due.is_some_and(|due| now >= due)
+                || self.graphics_deadline().is_some_and(|due| now >= due)
                 || self.favicons.pending()
                 || !self.native_operations.is_empty()
                 || self
@@ -2624,14 +2629,11 @@ mod real {
         }
 
         fn configure_process(display: &HeadlessDisplay) {
-            static GPU_COMPOSITING: OnceLock<()> = OnceLock::new();
-            GPU_COMPOSITING.get_or_init(|| {
+            static PROCESS_SETTINGS: OnceLock<()> = OnceLock::new();
+            PROCESS_SETTINGS.get_or_init(|| {
                 // The desktop's portals name the browser by its desktop file,
                 // as in the screen-sharing picker.
                 enzui_webkit::ffi::runtime::set_application_id("org.enzim.Browser");
-                if !display.prefer_gpu_process_compositing() {
-                    eprintln!("WebKit GPU compositing unavailable. Using software rendering.");
-                }
                 // A navigation that leaves its process does not wait for a launch.
                 if let Err(error) = enzui_webkit::ffi::runtime::set_spare_web_process(true) {
                     eprintln!("spare web process unavailable: {error}");
@@ -2643,6 +2645,7 @@ mod real {
                     eprintln!("native memory budgets unavailable: {error}");
                 }
             });
+            crate::native_graphics::configure(display);
         }
 
         fn new_session(
@@ -2660,9 +2663,75 @@ mod real {
                 )
                 .map_err(|error| format!("trusted local benchmark session: {error}"));
             }
-            let session = WebSession::new_profiled(display, profiles, profile)
-                .map_err(|error| format!("new_profiled: {error}"))?;
-            Ok(session)
+            use enzui_webkit::ffi::runtime::SessionError;
+            let result = match WebSession::new_profiled(display, profiles, profile) {
+                Err(SessionError::GpuProcessUnsupported)
+                    if !crate::native_graphics::configure(display) =>
+                {
+                    crate::native_graphics::fallback(display, "GPU process could not start");
+                    WebSession::new_profiled(display, profiles, profile)
+                }
+                result => result,
+            };
+            result.map_err(|error| format!("new_profiled: {error}"))
+        }
+
+        fn graphics_deadline(&self) -> Option<std::time::Instant> {
+            if self.gpu_process && self.visible {
+                self.first_frame.deadline()
+            } else {
+                None
+            }
+        }
+
+        fn software_retry_reason(
+            &mut self,
+            events: &[enzui_webkit::page::PageEvent],
+        ) -> Option<(&'static str, bool)> {
+            use enzui_webkit::page::{LoadStage, PageEvent, TerminationReason};
+            if !self.gpu_process || !self.visible || !self.first_frame.waiting() {
+                return None;
+            }
+            let now = std::time::Instant::now();
+            for event in events {
+                match event {
+                    PageEvent::Load(LoadStage::Committed) => self.first_frame.commit(now),
+                    PageEvent::WebProcessTerminated(reason)
+                        if !matches!(
+                            reason,
+                            TerminationReason::TerminatedByHost | TerminationReason::ExceededMemory
+                        ) => {
+                            return Some((
+                                "renderer stopped before the first frame",
+                                self.first_frame.deadline().is_some(),
+                            ));
+                        }
+                    PageEvent::LoadFailed { .. } | PageEvent::WebProcessTerminated(_) => {
+                        self.first_frame.clear();
+                        self.gpu_retry_url = None;
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+            let expired = self.first_frame.observe(self.session.acknowledged_frames(), now);
+            if !expired && !self.first_frame.waiting() {
+                self.gpu_retry_url = None;
+            }
+            expired.then_some(("no frame arrived after navigation committed", true))
+        }
+
+        fn restart_in_software(&mut self, reason: &str, committed: bool) -> Result<(), String> {
+            crate::native_graphics::fallback(&self.display, reason);
+            self.gpu_process = false;
+            self.first_frame.clear();
+            let retry_url = self.gpu_retry_url.take();
+            let visible = self.visible;
+            self.retire_session();
+            self.restore_tab_with_url(if committed { None } else { retry_url })?;
+            self.visible = visible;
+            self.session.set_view_visibility(&self.router, self.view, visible);
+            Ok(())
         }
         fn retain_profile_session(&self) -> Result<(), enzui_webkit::ffi::runtime::SessionError> {
             let lease = self
@@ -3035,8 +3104,11 @@ mod real {
                 authentication: true,
                 color_chooser: true,
             });
-            session.enable_gpu_presentation();
-            let gpu_formats_set = enzui_webview::gpu::renderer_support()
+            let gpu_process = !crate::native_graphics::configure(&display);
+            if gpu_process {
+                session.enable_gpu_presentation();
+            }
+            let gpu_formats_set = gpu_process && enzui_webview::gpu::renderer_support()
                 .flatten()
                 .filter(|support| !support.formats.is_empty())
                 .is_some_and(|support| {
@@ -3097,7 +3169,10 @@ mod real {
                 view,
                 seq: 0,
                 generation: initial_generation,
-                gpu_enabled: true,
+                gpu_process,
+                first_frame: Default::default(),
+                gpu_retry_url: None,
+                gpu_enabled: gpu_process,
                 sign_in_sent: false,
                 trusted_hosts,
                 certificate_refusals: 0,
@@ -3263,6 +3338,27 @@ mod real {
             if self.session.is_private_bootstrap_document() {
                 page_events
                     .retain(|event| !matches!(event, enzui_webkit::page::PageEvent::Load(_)));
+            }
+            if let Some((reason, committed)) = self.software_retry_reason(&page_events) {
+                return match self.restart_in_software(reason, committed) {
+                    Ok(()) => self.update(tab_reply, with_frame),
+                    Err(detail) => NativeUpdate {
+                        page_events: Vec::new(),
+                        view: self.view,
+                        report: None,
+                        metadata: Some(metadata),
+                        frame: None,
+                        gpu_frame: None,
+                        tab_reply,
+                        view_focused: None,
+                        error: Some(NativeWorkerError::Bootstrap {
+                            stage: "software rendering",
+                            detail,
+                        }),
+                        clipboard: None,
+                        selection: None,
+                    },
+                };
             }
             if page_events.iter().any(|event| {
                 matches!(
@@ -4466,6 +4562,15 @@ mod real {
             if worker.gpu_pending() {
                 push_update(updates, worker.update(None, false));
             }
+            if worker.session.discarded.is_some() {
+                return true;
+            }
+            if worker.graphics_deadline().is_some_and(|due| now >= due) {
+                push_update(updates, worker.update(None, false));
+                if worker.session.discarded.is_some() {
+                    return true;
+                }
+            }
             if input_frame_due.is_some_and(|due| std::time::Instant::now() >= due) {
                 *input_frame_due = None;
                 worker.settle(5);
@@ -4590,7 +4695,13 @@ mod real {
                                 worker.refresh_document_scripts(Some(&url));
                                 #[cfg(feature = "benchmark")]
                                 super::trace_navigation("load-uri");
-                                worker.session.begin_load_uri(&url)
+                                let frames = worker.session.acknowledged_frames();
+                                let result = worker.session.begin_load_uri(&url);
+                                if result.is_ok() && worker.gpu_process {
+                                    worker.first_frame.start(frames);
+                                    worker.gpu_retry_url = Some(url);
+                                }
+                                result
                             })(),
                             super::BrowserAction::ResumePopup(url) => (|| {
                                 worker.retain_profile_session()?;

@@ -32,6 +32,7 @@ mod message;
 mod native_filter_cache;
 #[cfg(feature = "wpe")]
 mod native_filter_identity;
+mod native_graphics;
 mod native_interest;
 mod native_jobs;
 mod page_loading;

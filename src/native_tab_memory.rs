@@ -324,6 +324,11 @@ impl Worker {
         }
         self.session.set_notifications_enabled(false);
         let retirement = self.update(None, false);
+        self.retire_session();
+        Some(retirement)
+    }
+
+    fn retire_session(&mut self) {
         self.session
             .set_view_visibility(&self.router, self.view, false);
         self.discard_gpu_frame();
@@ -335,13 +340,17 @@ impl Worker {
         if let Some(session) = self.session.live.take() {
             self.session.discarded = Some(session.discard());
         }
-        Some(retirement)
     }
 
     fn restore_tab(&mut self) -> Result<(), String> {
+        self.restore_tab_with_url(None)
+    }
+
+    fn restore_tab_with_url(&mut self, retry_url: Option<String>) -> Result<(), String> {
         let Some(page) = self.session.discarded.as_ref() else {
             return Ok(());
         };
+        let address = retry_url.as_deref().or_else(|| page.uri());
         let size = self.session_size;
         let mut replacement = Self::open(
             self.router.clone(),
@@ -357,7 +366,7 @@ impl Worker {
         replacement.privacy = self.privacy.clone();
         replacement.privacy.apply_for_site(
             &replacement.session,
-            page.uri().unwrap_or_default(),
+            address.unwrap_or_default(),
             false,
             &replacement.default_user_agent,
         );
@@ -395,7 +404,7 @@ impl Worker {
         replacement
             .session
             .set_view_visibility(&replacement.router, replacement.view, false);
-        replacement.refresh_document_scripts(page.uri());
+        replacement.refresh_document_scripts(address);
         let (mode, filters) = self.active_filters.clone();
         let page = page.clone();
         let (job, mut reply) = crate::native_jobs::Job::new();
@@ -409,11 +418,15 @@ impl Worker {
                     worker.pending_restore = false;
                     worker.privacy.apply_for_site(
                         &worker.session,
-                        page.uri().unwrap_or_default(),
+                        retry_url.as_deref().or_else(|| page.uri()).unwrap_or_default(),
                         worker.developer_tools,
                         &worker.default_user_agent,
                     );
-                    let _ = worker.session.restore_discarded(&page);
+                    let _ = if let Some(url) = &retry_url {
+                        worker.session.begin_load_uri(url)
+                    } else {
+                        worker.session.restore_discarded(&page)
+                    };
                     true
                 }
                 Err(tokio::sync::oneshot::error::TryRecvError::Empty) => false,
