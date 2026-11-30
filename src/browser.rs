@@ -1088,6 +1088,14 @@ impl App {
                     .selected_address_suggestion()
                     .unwrap_or_else(|| self.browser.saved.search.resolve(&self.address));
                 self.grant_chosen_local(&address);
+                // a phone puts the keyboard away once the address is sent (otherwise it stays up
+                // over the page that is loading)
+                if enzui_widgets::phone::is_phone() {
+                    let blur = iced::advanced::widget::operate(
+                        iced::advanced::widget::operation::focusable::unfocus(),
+                    );
+                    return Task::batch([self.update(Message::BrowserGo), blur]);
+                }
                 return self.update(Message::BrowserGo);
             }
             Credential(command) => return self.credential_command(command),
