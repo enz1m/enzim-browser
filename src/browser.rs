@@ -171,10 +171,6 @@ pub(crate) enum Command {
         enzui_core::portal::PortalOutcome<enzui_core::portal::op::FileResult>,
     ),
     TabContext(usize, iced::Point),
-    /// The window's scale factor (device pixels per logical pixel)
-    DeviceScale(f32),
-    /// The window's scale changed: ask for the one it is laid out at
-    RefreshScale,
     /// A page went into or out of full screen and the view has been resized since: tell it
     PageResized,
     /// Phone: a swipe along the bottom bar goes to the next (`true`) or previous tab
@@ -1238,16 +1234,7 @@ impl App {
                     enzui_webkit::page::ScriptWorld::Page,
                 );
             }
-            RefreshScale => {
-                task = iced::window::latest()
-                    .and_then(iced::window::scale_factor)
-                    .map(|scale| c(DeviceScale(scale)));
-            }
             Viewport(size) => {
-                // the window's density, for sharp pages (asked again on each resize: cheap)
-                task = iced::window::latest()
-                    .and_then(iced::window::scale_factor)
-                    .map(|scale| c(DeviceScale(scale)));
                 if self.browser.viewport != size {
                     self.browser.tabs_open = false;
                 }
@@ -1367,11 +1354,6 @@ impl App {
                             iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone())
                         });
                     }
-                }
-            }
-            DeviceScale(scale) => {
-                if crate::webview_native::set_device_scale(scale) {
-                    self.submit_browser_action(BrowserAction::DeviceScale(f64::from(scale)));
                 }
             }
             PageLongPress(window, x, y) => {

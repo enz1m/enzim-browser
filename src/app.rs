@@ -908,10 +908,6 @@ impl App {
 fn browser_shortcut(event: iced::Event) -> Option<Message> {
     use crate::browser::actions::ActionCommand as A;
     let action = |command| Message::Chrome(crate::browser::Command::Action(command));
-    if let iced::Event::Window(iced::window::Event::Rescaled(_)) = event {
-        // the event carries the raw window scale, not the one the window is laid out at: ask
-        return Some(Message::Chrome(crate::browser::Command::RefreshScale));
-    }
     if let iced::Event::Window(iced::window::Event::Resized(size)) = event {
         return Some(Message::Chrome(crate::browser::Command::Viewport(size)));
     }

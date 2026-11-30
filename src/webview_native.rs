@@ -107,8 +107,6 @@ pub(crate) enum BrowserAction {
     Forward,
     Reload,
     Zoom(f64),
-    /// The window's device pixels per logical pixel: the page renders at that density
-    DeviceScale(f64),
     /// A small picture of the page's top, for the phone's tab switcher card
     Thumbnail(crate::native_jobs::Job),
     Find(String, bool),
@@ -3076,13 +3074,6 @@ mod real {
                     .resize_viewport(&router, view, size)
                     .map_err(|e| format!("initial viewport resize: {e}"))?;
             }
-            // at the window's density from its first frame: a tab opened at the size the
-            // window already has (reader view, a link opened in a new tab) sees no later resize
-            // that would bring it (it showed at a third of its size on a 3x phone)
-            let scale = super::device_scale();
-            if (session.view_scale() - scale).abs() > 0.01 {
-                session.set_device_scale(scale);
-            }
             session
                 .enable_input_method()
                 .map_err(|e| format!("enable_input_method: {e}"))?;
@@ -3306,12 +3297,7 @@ mod real {
 
         fn resize(&mut self, view: ViewId, size: enzui_webkit::ViewportSize) -> NativeUpdate {
             let outcome = self.session.resize_viewport(&self.router, view, size);
-            // every page (a new tab's too) renders at the window's density
-            let scale = super::device_scale();
-            let rescaled = (self.session.view_scale() - scale).abs() > 0.01
-                && self.session.set_device_scale(scale);
-            let changed = rescaled
-                || matches!(
+            let changed = matches!(
                     outcome,
                     Ok(enzui_webkit::ffi::runtime::ViewportResize::Requested)
                 );
@@ -5024,17 +5010,13 @@ mod real {
                                 let reply = worker.snapshot().map(|frame| {
                                     crate::native_jobs::Payload::Bytes(std::sync::Arc::new(
                                         super::thumbnail_bytes(
-                                            frame.width(),
-                                            frame.height(),
-                                            frame.pixels(),
+                                            frame.frame.width(),
+                                            frame.frame.height(),
+                                            frame.frame.pixels(),
                                         ),
                                     ))
                                 });
                                 job.complete(reply);
-                                Ok(())
-                            }
-                            super::BrowserAction::DeviceScale(scale) => {
-                                worker.session.set_device_scale(scale);
                                 Ok(())
                             }
                             super::BrowserAction::FindFinish => {
@@ -5766,19 +5748,6 @@ mod load_failure_tests {
             NativeWorkerError::Http { status: 404 }
         ));
     }
-}
-
-/// The window's device pixels per logical pixel, for every page session (f32 bits; 1.0 until
-/// the window reports its scale).
-static DEVICE_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
-
-pub(crate) fn set_device_scale(scale: f32) -> bool {
-    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    DEVICE_SCALE.swap(scale.to_bits(), std::sync::atomic::Ordering::Relaxed) != scale.to_bits()
-}
-
-pub(crate) fn device_scale() -> f64 {
-    f64::from(f32::from_bits(DEVICE_SCALE.load(std::sync::atomic::Ordering::Relaxed)))
 }
 
 /// Width of a tab card's picture, in pixels (a phone card is ~170 dp at 2.5x).
