@@ -65,9 +65,16 @@ flatpak remote-add --user --if-not-exists enzimos https://flatpak.enzim.dev/enzi
 flatpak install --user enzimos org.enzim.Browser
 ```
 
-Flatpak installs the WebKit Platform from the same remote. Browser is an
-alpha release. See the [Flatpak build guide](docs/development.md#build-the-flatpak)
-if you need to rebuild the package.
+Flatpak installs the WebKit Platform from the same remote. Browser uses
+software rendering when the graphics driver is unavailable. For Mesa hardware
+acceleration, install the matching extension in the same Flatpak installation:
+
+```sh
+flatpak install --user flathub org.freedesktop.Platform.GL.default//26.08
+```
+
+See the [Flatpak build guide](docs/development.md#build-the-flatpak) to rebuild the
+package.
 
 ## Build from source
 

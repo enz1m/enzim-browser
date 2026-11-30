@@ -25,8 +25,8 @@ pub(super) fn run_opening_gate() -> Result<serde_json::Value, String> {
         }
     }
 
-    Worker::configure_process();
     let OpeningResources { display, profiles } = opening_resources()?;
+    Worker::configure_process(&display);
     let profile = WebProfile::ephemeral();
     let started = Instant::now();
     let pending = WebSession::begin_profiled(&display, &mut profiles.borrow_mut(), &profile)

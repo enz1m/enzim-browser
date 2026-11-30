@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.5" date="2026-11-30">
+      <description><p>Use software rendering when the graphics driver cannot start WebKit's GPU compositor.</p></description>
+    </release>
     <release version="0.1.4" date="2026-11-28">
       <description><p>Update enzUI and iced for more efficient redraws on supported Wayland systems and press-and-hold number controls.</p></description>
     </release>

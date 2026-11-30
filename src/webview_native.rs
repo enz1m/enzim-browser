@@ -2617,13 +2617,15 @@ mod real {
             (value, title_error.map(Into::into))
         }
 
-        fn configure_process() {
+        fn configure_process(display: &HeadlessDisplay) {
             static GPU_COMPOSITING: OnceLock<()> = OnceLock::new();
             GPU_COMPOSITING.get_or_init(|| {
                 // The desktop's portals name the browser by its desktop file,
                 // as in the screen-sharing picker.
                 enzui_webkit::ffi::runtime::set_application_id("org.enzim.Browser");
-                enzui_webkit::ffi::runtime::set_gpu_process_for_compositing(true);
+                if !display.prefer_gpu_process_compositing() {
+                    eprintln!("WebKit GPU compositing unavailable. Using software rendering.");
+                }
                 // A navigation that leaves its process does not wait for a launch.
                 if let Err(error) = enzui_webkit::ffi::runtime::set_spare_web_process(true) {
                     eprintln!("spare web process unavailable: {error}");
@@ -2642,7 +2644,7 @@ mod real {
             profiles: &mut ProfileStore,
             profile: &enzui_webkit::web::WebProfile,
         ) -> Result<WebSession, String> {
-            Self::configure_process();
+            Self::configure_process(display);
             #[cfg(feature = "benchmark")]
             if std::env::var_os("ENZUI_PROBE_TRUSTED_LOCAL").is_some() {
                 return WebSession::new_profiled_trusted_local(

@@ -98,7 +98,7 @@ impl OpeningWorkerLoop {
                 .ok_or_else(|| Some("The window the page opened is gone.".to_owned()))?
         } else {
             if self.pending.is_none() {
-                Worker::configure_process();
+                Worker::configure_process(&resources.display);
                 let page = self.page.as_ref().expect("opening page");
                 match WebSession::begin_profiled(
                     &resources.display,
