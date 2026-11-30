@@ -19,6 +19,8 @@ pub(crate) enum DownloadCommand {
     Opened(u64, Result<(), String>),
     /// A download reached the place the person chose, or could not.
     Placed(u64, Result<std::path::PathBuf, String>),
+    /// Ask through the desktop's file chooser where a whole download goes.
+    SaveAs(u64),
 }
 impl App {
     pub(super) fn download_host(
@@ -315,6 +317,11 @@ impl App {
                 }
             }
             DownloadCommand::Placed(id, result) => self.download_placed(id, result),
+            DownloadCommand::SaveAs(id) => {
+                if self.browser.downloads.ask_again(id) {
+                    self.settle_download_places();
+                }
+            }
             DownloadCommand::Clear => self
                 .browser
                 .downloads
@@ -409,6 +416,7 @@ impl App {
                     return Task::none();
                 };
                 let folder = matches!(command, DownloadCommand::Folder(_));
+                let address = pdf_address(entry, &path);
                 self.browser.panel = Panel::None;
                 if !folder && !matches!(command, DownloadCommand::OpenExternal(_)) && entry.is_pdf()
                 {
@@ -421,8 +429,17 @@ impl App {
                     {
                         entry.shown = entry.viewed;
                     }
-                    self.new_tab(String::new());
-                    return self.open_pdf(path, Some(id));
+                    let active = &self.browser.saved.tabs[self.browser.saved.active];
+                    // A tab sent to the PDF's own address, as a restored one
+                    // is, shows it in place.
+                    if address.is_empty() || active.url != address || self.browser.pdf.is_some() {
+                        self.new_tab(String::new());
+                    }
+                    let task = self.open_pdf(path, Some(id));
+                    self.address.clone_from(&address);
+                    self.address_dirty = false;
+                    self.browser.saved.tabs[self.browser.saved.active].url = address;
+                    return task;
                 }
                 return Task::perform(
                     async move {
@@ -747,7 +764,7 @@ impl App {
             .into()
     }
 }
-fn download_actions(
+pub(super) fn download_actions(
     entry: &crate::downloads::Entry,
 ) -> Vec<(&'static str, &'static str, DownloadCommand)> {
     let id = entry.model.id.0;
@@ -782,6 +799,9 @@ fn download_actions(
         }
         if !entry.viewed {
             items.push(("Show in folder", "folder-open", DownloadCommand::Folder(id)));
+            if entry.place == crate::downloads::Place::Folder {
+                items.push(("Save as…", "save", DownloadCommand::SaveAs(id)));
+            }
         }
         items.push(("Remove from list", "list-x", DownloadCommand::Remove(id)));
     } else if !entry.pending {
@@ -809,43 +829,103 @@ fn download_actions(
     items
 }
 
+/// The address a tab showing the PDF of `entry` gives: where it came from on
+/// the web, or the file a kept download is in. A PDF only shown from the
+/// private incoming folder has no address of its own.
+fn pdf_address(entry: &crate::downloads::Entry, path: &std::path::Path) -> String {
+    if entry.network_source() {
+        entry.url.clone()
+    } else if entry.viewed {
+        String::new()
+    } else {
+        crate::desktop_files::file_uri(path).unwrap_or_default()
+    }
+}
+
+/// Hands a download, or the folder it is in, to the desktop: the OpenURI
+/// portal in a sandbox, the desktop's own launcher otherwise. Either way the
+/// desktop receives an open descriptor, never a path it would have to reach.
 pub(crate) fn open_download(path: std::path::PathBuf, folder: bool) -> Result<(), String> {
     use enzui_core::portal::open_uri::{
         OpenDirectoryRequest, OpenFileRequest, RetainedDirectory, RetainedFile,
     };
+    let missing = |error: std::io::Error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "This file is no longer in its folder. It may have been moved or deleted.".to_owned()
+        } else {
+            format!("Could not open download: {error}")
+        }
+    };
     let mut backend = enzui_core::portal::open_uri::desktop_launcher::host_open_uri_backend();
     let parent = enzui_core::portal::parent::PortalParent::None;
-    let mut pending = if folder {
+    let started = if folder {
         let folder = path.parent().ok_or("No download folder")?;
-        let file = std::fs::File::open(folder).map_err(|e| e.to_string())?;
+        let file = std::fs::File::open(folder).map_err(missing)?;
         OpenDirectoryRequest::new(
             RetainedDirectory::new(file).map_err(|e| e.to_string())?,
             parent,
         )
         .start(backend.as_mut(), |_| false)
     } else {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let file = std::fs::File::open(&path).map_err(missing)?;
         OpenFileRequest::new(RetainedFile::new(file).map_err(|e| e.to_string())?, parent)
             .start(backend.as_mut(), |_| false)
-    }
-    .map_err(|e| format!("Could not open download: {e:?}"))?;
+    };
+    let mut pending = started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
     let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while std::time::Instant::now() < end {
         if let Some(result) = pending.poll(backend.as_mut()) {
-            return if result.is_completed() {
-                Ok(())
-            } else {
-                Err(format!("Could not open download: {result:?}"))
-            };
+            return open_failure(&result, folder).map_or(Ok(()), Err);
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     Err("The desktop did not respond to the file request".into())
 }
 
+/// What to tell the person when the desktop did not open a download; `None`
+/// when it opened, or when the person closed the desktop's app chooser.
+pub(crate) fn open_failure(
+    outcome: &enzui_core::portal::PortalOutcome<()>,
+    folder: bool,
+) -> Option<String> {
+    use enzui_core::portal::PortalOutcome;
+    Some(match outcome {
+        PortalOutcome::Completed(()) | PortalOutcome::Cancelled(_) => return None,
+        PortalOutcome::Denied => "The desktop did not allow opening this download.".into(),
+        PortalOutcome::Failed if folder => "The desktop could not show this folder.".into(),
+        PortalOutcome::Failed => {
+            "No app could open this file. Install an app for this file type, or use Show in folder.".into()
+        }
+        PortalOutcome::NotDeclared
+        | PortalOutcome::Unsupported
+        | PortalOutcome::Unavailable
+        | PortalOutcome::ParentUnavailable => {
+            "The desktop has no service for opening files from the browser.".into()
+        }
+    })
+}
+
 #[cfg(test)]
 mod pdf_open_tests {
     use super::*;
+
+    #[test]
+    fn a_closed_app_chooser_is_quiet_and_desktop_refusals_read_as_sentences() {
+        use enzui_core::portal::{CancelReason, PortalOutcome};
+        assert_eq!(open_failure(&PortalOutcome::Completed(()), false), None);
+        assert_eq!(open_failure(&PortalOutcome::Cancelled(CancelReason::User), false), None);
+        for (outcome, folder) in [
+            (PortalOutcome::Failed, false),
+            (PortalOutcome::Failed, true),
+            (PortalOutcome::Denied, false),
+            (PortalOutcome::Unavailable, true),
+        ] {
+            let message = open_failure(&outcome, folder).expect("a failure is reported");
+            assert!(!message.contains("Failed") && message.ends_with('.'), "{message}");
+        }
+        let missing = open_download("/nonexistent/enzim-browser/gone.zip".into(), false).expect_err("missing file");
+        assert!(missing.contains("no longer in its folder"), "{missing}");
+    }
 
     #[test]
     fn a_pdf_open_command_uses_the_viewer_even_when_auto_preview_is_off() {
@@ -862,5 +942,36 @@ mod pdf_open_tests {
             app.browser.pdf_requests.get(&key).map(|pdf| &pdf.path),
             Some(&path)
         );
+        assert_eq!(app.address, "file:///tmp/browser-test.pdf");
+    }
+
+    fn web_pdf(app: &mut App, native: u64, url: &str) -> u64 {
+        use enzui_webkit::page::{PageEvent, PageRequestId};
+        let owner = enzui_webkit::web::ViewId::new(1);
+        let path = std::path::PathBuf::from(format!("/incoming/{native}.pdf"));
+        let id = PageRequestId::new(native);
+        let url = enzui_webkit::web::PolicyUrl::new(url);
+        app.browser.downloads.accept(owner, &PageEvent::DownloadStarted { id, url, suggested_name: "paper.pdf".into(), path: path.clone() });
+        app.browser.downloads.note_places(false, true);
+        app.browser.downloads.accept(owner, &PageEvent::DownloadFinished { id, path });
+        app.browser.downloads.entries.last().expect("entry").model.id.0
+    }
+
+    #[test]
+    fn a_web_pdf_shows_its_address_and_a_tab_sent_to_that_address_shows_it_in_place() {
+        let mut app = browser_tests::app();
+        let url = "https://files.example/paper.pdf";
+        let id = web_pdf(&mut app, 1, url);
+        let tabs = app.browser.saved.tabs.len();
+        drop(app.download_command(DownloadCommand::Open(id)));
+        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "a link's PDF opens in a tab of its own");
+        assert_eq!(app.address, url);
+        assert_eq!(app.browser.saved.tabs[app.browser.saved.active].url, url);
+
+        app.browser.pdf_requests.clear();
+        let again = web_pdf(&mut app, 2, url);
+        drop(app.download_command(DownloadCommand::Open(again)));
+        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "the tab at the PDF's address shows it");
+        assert_eq!(app.address, url);
     }
 }

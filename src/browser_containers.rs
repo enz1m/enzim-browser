@@ -462,11 +462,7 @@ impl App {
             .align_y(iced::Alignment::Center);
         if self.browser.private {
             identity = identity.push(enzui_widgets::tooltip::FadeTooltip::new(
-                container(glyph("venetian-mask", 16.0))
-                    .width(24)
-                    .height(24)
-                    .center_y(24)
-                    .into(),
+                self.private_badge(),
                 "Private browsing",
                 iced::widget::tooltip::Position::Bottom,
             ));
@@ -539,6 +535,30 @@ impl App {
         .popup_width(230.)
         .into_element()
     }
+    /// The address bar's mark of a private window: a tinted pill that names
+    /// it, or the tinted mask alone in a narrow window.
+    fn private_badge(&self) -> Element<'static, Message> {
+        let ink = private_ink(self.look().palette.is_dark());
+        let mask = enzui_widgets::icon::enz_icon("venetian-mask").size(15.).tint(ink).into_element();
+        let content: Element<'static, Message> = if self.browser.viewport.width < 720.0 {
+            mask
+        } else {
+            row![mask, text("Private").size(11).color(ink)]
+                .spacing(5)
+                .align_y(iced::Alignment::Center)
+                .into()
+        };
+        container(content)
+            .padding([3, 8])
+            .center_y(24)
+            .style(move |_| container::Style {
+                background: Some(iced::Color { a: 0.16, ..ink }.into()),
+                border: iced::Border { radius: 12.0.into(), ..Default::default() },
+                ..Default::default()
+            })
+            .into()
+    }
+
     pub(super) fn container_mark(
         &self,
         entry: &crate::profiles::Container,
@@ -1049,5 +1069,14 @@ impl App {
             .with_credentials(username, password.expose())
             .map_err(|error| format!("The proxy sign-in cannot be used: {error}."))?;
         Ok(profile.with_upstream_proxy(proxy))
+    }
+}
+
+/// The violet that marks a private window, readable on the theme's surface.
+pub(super) fn private_ink(dark: bool) -> iced::Color {
+    if dark {
+        iced::Color::from_rgb8(0xb3, 0x9d, 0xf5)
+    } else {
+        iced::Color::from_rgb8(0x6f, 0x4f, 0xd0)
     }
 }

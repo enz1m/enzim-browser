@@ -84,15 +84,11 @@ impl App {
         self.submit_browser_action(BrowserAction::Zoom(f64::from(percent) / 100.));
     }
 
-    /// Tells the engine where downloads go: every view that is open, and
-    /// through [`crate::downloads::set_folder`] every one opened later.
+    /// Sets where whole downloads go. The engine keeps writing into the
+    /// private incoming folder, so the chosen folder only ever holds whole files.
     fn apply_download_folder(&mut self) {
         let folder = self.browser.saved.download_folder.clone();
         crate::downloads::set_folder(folder.as_ref().map(std::path::PathBuf::from));
-        let folder = crate::downloads::folder();
-        for index in 0..self.browser.saved.tabs.len() {
-            self.tab_action(index, BrowserAction::DownloadFolder(folder.clone()));
-        }
         if !cfg!(test) {
             self.browser.save();
         }
@@ -130,10 +126,14 @@ impl App {
         let Some(folder) = paths.into_iter().next() else {
             return;
         };
-        // The engine takes the folder as text and writes only into one that
-        // is there.
+        // The folder is saved as text, and only one that is there and
+        // outlasts the browser can take downloads.
         match folder.to_str() {
-            Some(text) if folder.is_absolute() && folder.is_dir() => {
+            Some(text)
+                if folder.is_absolute()
+                    && folder.is_dir()
+                    && crate::downloads::lasting(&folder, crate::downloads::confined()) =>
+            {
                 self.browser.saved.download_folder = Some(text.to_owned());
                 self.apply_download_folder();
             }

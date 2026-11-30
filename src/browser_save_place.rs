@@ -10,35 +10,78 @@ use std::path::{Path, PathBuf};
 /// is the download's.
 pub(super) const PLACE_TAG: u64 = u64::MAX - 8;
 
-/// Moves a whole download to its place. The chooser asked before naming a
-/// file that is there, so with `replace` one in the way is replaced.
-pub(crate) fn move_download(from: &Path, to: &Path, replace: bool) -> Result<(), String> {
+/// Moves a whole download to its place and returns where it landed. The
+/// chooser asked before naming a file that is there, so with `replace` one in
+/// the way is replaced; without it, a name taken meanwhile moves the download
+/// to the next free name.
+pub(crate) fn move_download(from: &Path, to: &Path, replace: bool) -> Result<PathBuf, String> {
     let failed = |error: std::io::Error| format!("Could not save to {}: {error}", to.display());
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
     let renamed = if replace {
-        std::fs::rename(from, to)
+        std::fs::rename(from, to).map(|()| to.to_path_buf())
     } else {
-        rustix::fs::renameat_with(rustix::fs::CWD, from, rustix::fs::CWD, to, rustix::fs::RenameFlags::NOREPLACE)
-            .map_err(std::io::Error::from)
+        rename_free(from, to)
     };
     match renamed {
-        Ok(()) => Ok(()),
-        // Another disk: copied there, then removed here.
+        Ok(landed) => Ok(landed),
         Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
-            if let Err(error) = copy_file(from, to, replace) {
-                // Half a file under the chosen name is worse than none.
-                if error.kind() != std::io::ErrorKind::AlreadyExists {
-                    let _ = std::fs::remove_file(to);
-                }
-                return Err(failed(error));
-            }
+            let landed = publish_copy(from, to, replace).map_err(failed)?;
             let _ = std::fs::remove_file(from);
-            Ok(())
+            Ok(landed)
         }
         Err(error) => Err(failed(error)),
     }
+}
+
+/// Renames `from` to `to`, or to the next free name beside it when `to` is
+/// taken, without replacing any file.
+fn rename_free(from: &Path, to: &Path) -> std::io::Result<PathBuf> {
+    let folder = to.parent().unwrap_or_else(|| Path::new("."));
+    let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut target = to.to_path_buf();
+    for _ in 0..100 {
+        match rustix::fs::renameat_with(rustix::fs::CWD, from, rustix::fs::CWD, &target, rustix::fs::RenameFlags::NOREPLACE) {
+            Ok(()) => return Ok(target),
+            Err(rustix::io::Errno::EXIST) => target = crate::downloads::free_path(folder, &name),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+/// Copies `from` to `to` through a `.part` file beside it, so that a file
+/// under the final name is always whole, and returns where the copy landed.
+/// Without `replace`, a name taken meanwhile moves the copy to the next free
+/// name. A folder that takes no new files besides the chosen one, such as a
+/// single file the desktop's file chooser granted, gets the copy written in
+/// place.
+pub(crate) fn publish_copy(from: &Path, to: &Path, replace: bool) -> std::io::Result<PathBuf> {
+    let folder = to.parent().unwrap_or_else(|| Path::new("."));
+    let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let part = crate::downloads::free_path(folder, &format!("{name}.part"));
+    match copy_file(from, &part, false) {
+        Ok(_) => {}
+        Err(_) if replace => {
+            let _ = std::fs::remove_file(&part);
+            return copy_file(from, to, true).map(|_| to.to_path_buf()).inspect_err(|_| {
+                let _ = std::fs::remove_file(to);
+            });
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&part);
+            return Err(error);
+        }
+    }
+    let published = if replace {
+        std::fs::rename(&part, to).map(|()| to.to_path_buf())
+    } else {
+        rename_free(&part, to)
+    };
+    published.inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })
 }
 
 /// Copies `from` to `to`; without `replace`, only to a name no file has.
@@ -55,10 +98,9 @@ impl App {
     /// places chosen for them.
     pub(super) fn settle_download_places(&mut self) -> bool {
         let mut changed = false;
-        self.browser.downloads.note_places(
-            self.browser.saved.ask_download_place,
-            !self.browser.saved.external_pdfs,
-        );
+        let ask = self.browser.saved.ask_download_place
+            || (self.browser.downloads.has_unplaced() && crate::downloads::destination().is_none());
+        self.browser.downloads.note_places(ask, !self.browser.saved.external_pdfs);
         if self.browser.download_ask.is_none()
             && !self.browser.chooser.is_pending()
             && let Some((id, name)) = self.browser.downloads.next_ask()
@@ -85,7 +127,7 @@ impl App {
         for (id, from, to, replace) in self.browser.downloads.ready_to_move() {
             changed = true;
             self.pending_tasks.push(Task::perform(
-                async move { move_download(&from, &to, replace).map(|()| to) },
+                async move { move_download(&from, &to, replace) },
                 move |result| c(Command::Download(DownloadCommand::Placed(id, result))),
             ));
         }
@@ -138,11 +180,14 @@ impl App {
             .browser
             .downloads
             .entries
-            .iter()
+            .iter_mut()
             .find(|entry| entry.model.id.0 == id)
         else {
             return Task::none();
         };
+        if std::mem::take(&mut entry.resave) {
+            return Task::none();
+        }
         if entry.active() {
             return self.download_command(DownloadCommand::Cancel(id));
         }
@@ -166,6 +211,7 @@ impl App {
             return;
         };
         entry.place = Place::Folder;
+        entry.resave = false;
         match result {
             Ok(path) => {
                 entry.name = path.file_name().map_or_else(
@@ -338,5 +384,70 @@ mod tests {
         assert!(error.contains("none.bin"), "{error}");
         assert!(!dir.join("none.bin").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_download_never_replaces_a_file_in_the_downloads_folder() {
+        let dir = std::env::temp_dir().join(format!("enzim-place-free-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let (from, to) = (dir.join("incoming.bin"), dir.join("report.pdf"));
+        std::fs::write(&from, b"new").expect("from");
+        std::fs::write(&to, b"old").expect("to");
+        let landed = move_download(&from, &to, false).expect("move");
+        assert_eq!(landed, dir.join("report (1).pdf"));
+        assert_eq!(std::fs::read(&to).expect("old"), b"old");
+        assert_eq!(std::fs::read(&landed).expect("new"), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_appears_under_its_name_only_when_whole() {
+        let dir = std::env::temp_dir().join(format!("enzim-place-part-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let from = dir.join("incoming.bin");
+        std::fs::write(&from, b"whole").expect("from");
+        std::fs::write(dir.join("a.zip"), b"taken").expect("taken");
+        // A stale part from another copy is neither reused nor removed.
+        std::fs::write(dir.join("a.zip.part"), b"stale").expect("stale part");
+        let landed = publish_copy(&from, &dir.join("a.zip"), false).expect("copy");
+        assert_eq!(landed, dir.join("a (1).zip"));
+        assert_eq!(std::fs::read(&landed).expect("landed"), b"whole");
+        assert_eq!(std::fs::read(dir.join("a.zip.part")).expect("stale"), b"stale");
+        let mut names: Vec<_> = std::fs::read_dir(&dir).expect("list").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["a (1).zip", "a.zip", "a.zip.part", "incoming.bin"], "no part file is left behind");
+
+        let failed = publish_copy(&dir.join("missing.bin"), &dir.join("b.zip"), false);
+        assert!(failed.is_err());
+        assert!(!dir.join("b.zip").exists() && !dir.join("b.zip.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_as_asks_again_and_closing_the_question_keeps_the_file() {
+        let mut app = browser_tests::app();
+        app.browser_mode = true;
+        let id = started(&mut app.browser.downloads, 1, "kept.zip");
+        finish(&mut app.browser.downloads, 1, "kept.zip");
+        app.browser.downloads.note_places(false, true);
+        let _ = app.browser.downloads.ready_to_move();
+        app.download_placed(id, Ok("/home/me/Downloads/kept.zip".into()));
+        let entry = &app.browser.downloads.entries[0];
+        let actions: Vec<_> = crate::browser::download_panel::download_actions(entry).into_iter().map(|(label, ..)| label).collect();
+        assert!(actions.contains(&"Save as…"), "{actions:?}");
+
+        assert!(app.browser.downloads.ask_again(id));
+        assert_eq!(app.browser.downloads.next_ask(), Some((id, "kept.zip".to_owned())));
+        let _ = app.download_place_chosen(id, Vec::new());
+        let entry = &app.browser.downloads.entries[0];
+        assert_eq!(entry.place, Place::Folder);
+        assert_eq!(entry.path.as_deref(), Some(Path::new("/home/me/Downloads/kept.zip")));
+
+        assert!(app.browser.downloads.ask_again(id));
+        let _ = app.download_place_chosen(id, vec!["/home/me/Documents/kept.zip".into()]);
+        assert_eq!(
+            app.browser.downloads.ready_to_move(),
+            [(id, PathBuf::from("/home/me/Downloads/kept.zip"), PathBuf::from("/home/me/Documents/kept.zip"), true)]
+        );
     }
 }

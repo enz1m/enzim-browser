@@ -124,8 +124,6 @@ pub(crate) enum BrowserAction {
     /// keeps the exception for every view sharing the profile's network session.
     TrustCertificate(String),
     Mute(bool),
-    /// Save downloads to this folder from now on.
-    DownloadFolder(std::path::PathBuf),
     /// Reload without the cache.
     ReloadFresh,
     /// Let a window a page opened, now a tab of its own with its filters and
@@ -291,6 +289,14 @@ impl NativeWorkerError {
             }
         }
     }
+}
+
+/// Whether a failed main-frame load is the engine's media document taking
+/// the response over, which WebKit reports as a load failure although the
+/// page plays the media. The pinned runtime ships no WebKit translations, so
+/// the message is always this text.
+pub(crate) fn handed_to_media(message: &str) -> bool {
+    message == "Plug-in handled load"
 }
 
 impl core::fmt::Display for NativeWorkerError {
@@ -3475,6 +3481,8 @@ mod real {
             }
             for event in &page_events {
                 match event {
+                    enzui_webkit::page::PageEvent::LoadFailed { message, .. }
+                        if super::handed_to_media(message) => {}
                     enzui_webkit::page::PageEvent::LoadFailed {
                         cancelled: false, ..
                     } if std::mem::take(&mut self.sign_in_sent) => {
@@ -4633,16 +4641,6 @@ mod real {
                             super::BrowserAction::Forward => worker.session.go_forward(),
                             super::BrowserAction::Reload => worker.session.reload(false),
                             super::BrowserAction::ReloadFresh => worker.session.reload(true),
-                            super::BrowserAction::DownloadFolder(folder) => {
-                                // The QA runs keep their own folder. A folder
-                                // that cannot be made leaves the one in use.
-                                if std::env::var_os("ENZIM_QA").is_none() {
-                                    let _ = std::fs::create_dir_all(&folder).and_then(|()| {
-                                        worker.session.set_download_directory(Some(folder))
-                                    });
-                                }
-                                Ok(())
-                            }
                             super::BrowserAction::Mute(muted) => {
                                 worker.session.set_muted(muted);
                                 Ok(())
@@ -5571,4 +5569,22 @@ pub(crate) fn run_encrypted_media_gate(
 #[cfg(all(feature = "benchmark", feature = "wpe"))]
 pub(crate) fn run_opening_gate() -> Result<serde_json::Value, String> {
     real::run_opening_gate()
+}
+
+#[cfg(test)]
+mod load_failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_media_document_taking_over_its_load_is_no_failure_but_other_failures_are() {
+        assert!(handed_to_media("Plug-in handled load"));
+        for message in ["Load request cancelled", "Could not resolve host", "plug-in handled load!"] {
+            assert!(!handed_to_media(message), "{message}");
+            assert!(matches!(NativeWorkerError::load_failure(message), NativeWorkerError::Command { .. }));
+        }
+        assert!(matches!(
+            NativeWorkerError::load_failure("HTTP response 404 could not be displayed."),
+            NativeWorkerError::Http { status: 404 }
+        ));
+    }
 }

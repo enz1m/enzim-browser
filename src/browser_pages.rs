@@ -284,12 +284,15 @@ impl App {
                 .into()
         }
     }
-    fn frequent_sites(&self) -> Vec<(String, String)> {
-        self.suggestions_for("")
-            .into_iter()
-            .take(6)
-            .map(|s| (s.title, s.url))
-            .collect()
+    /// The start page's shortcuts. A private window shows only the sites
+    /// visited in it, never the regular profile's bookmarks or history.
+    pub(super) fn frequent_sites(&self) -> Vec<(String, String)> {
+        let sites = if self.browser.private {
+            ranked_suggestions(&self.browser.saved.history, &[], "")
+        } else {
+            self.suggestions_for("")
+        };
+        sites.into_iter().take(6).map(|s| (s.title, s.url)).collect()
     }
     pub(super) fn new_tab_suggestions(&self) -> Vec<Suggestion> {
         self.suggestions_for(&self.browser.query)
@@ -699,18 +702,15 @@ impl App {
             .spacing(if compact { 14 } else { 24 })
             .width(width);
         if !compact {
-            content = content.push(
-                container(glyph(
-                    if self.browser.private {
-                        "venetian-mask"
-                    } else {
-                        "compass"
-                    },
-                    32.,
-                ))
-                .width(36)
-                .height(36),
-            );
+            let mark = if self.browser.private {
+                enzui_widgets::icon::enz_icon("venetian-mask")
+                    .size(32.)
+                    .tint(super::containers::private_ink(self.look().palette.is_dark()))
+                    .into_element()
+            } else {
+                glyph("compass", 32.)
+            };
+            content = content.push(container(mark).width(36).height(36));
         }
         let mut intro = column![
             text(if self.browser.private {
@@ -1288,6 +1288,29 @@ pub(super) fn next_suggestion(current: Option<usize>, n: usize, back: bool) -> O
 
 #[cfg(test)]
 mod suggestion_tests {
+    #[test]
+    fn a_private_window_shortcuts_come_only_from_its_own_visits() {
+        let mut app = crate::browser::browser_tests::app();
+        app.browser.private = true;
+        app.browser.saved.history.clear();
+        let mut bookmark = app.browser.saved.tabs[0].clone();
+        bookmark.url = "https://regular.example/kept".into();
+        bookmark.title = "Regular bookmark".into();
+        app.browser.saved.bookmarks.push(bookmark);
+        assert!(app.frequent_sites().is_empty(), "{:?}", app.frequent_sites());
+        app.browser.saved.history.push(crate::history::Visit {
+            id: 1,
+            url: "https://private.example/".into(),
+            title: "Private visit".into(),
+            visited_at: 1,
+            container: None,
+        });
+        let sites: Vec<_> = app.frequent_sites().into_iter().map(|(_, url)| url).collect();
+        assert_eq!(sites, ["https://private.example/"]);
+        app.browser.private = false;
+        assert_eq!(app.frequent_sites().len(), 2, "a regular window shows bookmarks too");
+    }
+
     #[test]
     fn fresh_new_tab_does_not_invent_frequent_sites() {
         let mut app = crate::browser::browser_tests::app();

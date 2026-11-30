@@ -385,7 +385,13 @@ for as long as they are open.
 
 Settings → Browsing → **Save downloads to** chooses the folder downloads go
 to, for the tabs that are open and those opened later; **Default** returns to
-`Downloads`. With **Ask where to save each download** on, each
+the desktop's downloads folder (`XDG_DOWNLOAD_DIR`, normally `~/Downloads`). A
+download is written in a private incoming folder and appears in the downloads
+folder only when it is whole; a file already there keeps its name and the new
+one is numbered, as in `report (1).pdf`. In the Flatpak, a folder the sandbox
+cannot keep is never used: the browser asks for a place through the desktop's
+file chooser instead. **Save as…** in a finished download's menu moves it to a
+place chosen the same way. With **Ask where to save each download** on, each
 download asks for its place and name while it loads; it is written in a
 private incoming folder and moved to the chosen place when it is whole. Closing the
 question gives the download up. PDFs that open in the browser are not asked
@@ -492,7 +498,7 @@ Named browser profiles use generated IDs below `profiles/` in the corresponding
 config/data/cache roots. `profiles.json` in the config root records display
 names; the legacy default profile paths are preserved. `--skip-welcome` is an
 explicit automation option for isolated test profiles.
-Downloads go to `~/Downloads`. The native downloads panel shows
+Downloads go to the desktop's downloads folder, normally `~/Downloads`. The native downloads panel shows
 progress, pause/resume, cancellation, errors, retry and folder access in a compact
 file list. Click a completed file to open it in the system's default application;
 PDF downloads open automatically in the built-in reader. The file's action menu

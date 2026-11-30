@@ -10,25 +10,93 @@ pub(crate) fn set_folder(folder: Option<PathBuf>) {
     *FOLDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = folder;
 }
 
-/// Where downloads are saved: the folder the person chose, or
-/// `Downloads` in their home folder.
+/// Where downloads are saved: the folder the person chose, or their
+/// desktop's downloads folder.
 pub(crate) fn folder() -> PathBuf {
     FOLDER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .unwrap_or_else(|| {
-            if std::env::var_os("ENZIM_QA").is_some() {
-                return std::env::var_os("XDG_DATA_HOME")
-                    .map_or_else(
-                        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("work/overnight/qa/data"),
-                        PathBuf::from,
-                    )
-                    .join("enzim-browser/qa-downloads");
-            }
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join("Downloads")
+        .unwrap_or_else(default_folder)
+}
+
+fn default_folder() -> PathBuf {
+    if std::env::var_os("ENZIM_QA").is_some() {
+        return std::env::var_os("XDG_DATA_HOME")
+            .map_or_else(
+                || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("work/overnight/qa/data"),
+                PathBuf::from,
+            )
+            .join("enzim-browser/qa-downloads");
+    }
+    static DEFAULT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DEFAULT
+        .get_or_init(|| {
+            let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+            let config = std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(".config"));
+            let dirs = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+            download_dir(&home, &dirs)
         })
+        .clone()
+}
+
+/// The `XDG_DOWNLOAD_DIR` that `user_dirs` (the text of `user-dirs.dirs`)
+/// names, or `Downloads` in `home`. A folder set to `home` itself is the
+/// specification's way of turning it off.
+pub(crate) fn download_dir(home: &std::path::Path, user_dirs: &str) -> PathBuf {
+    user_dirs
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("XDG_DOWNLOAD_DIR="))
+        .filter_map(|value| value.trim().strip_prefix('"')?.strip_suffix('"'))
+        .filter_map(|value| {
+            if let Some(rest) = value.strip_prefix("$HOME") {
+                (rest.is_empty() || rest.starts_with('/'))
+                    .then(|| home.join(rest.trim_start_matches('/')))
+            } else {
+                value.starts_with('/').then(|| PathBuf::from(value))
+            }
+        })
+        .next_back()
+        .filter(|path| path.as_path() != home && !path.as_os_str().is_empty())
+        .unwrap_or_else(|| home.join("Downloads"))
+}
+
+/// Where a whole download goes without asking: [`folder`] when files written
+/// there last, otherwise the default folder when that does. `None` means only
+/// a place the person chooses through the desktop's file chooser lasts.
+pub(crate) fn destination() -> Option<PathBuf> {
+    let confined = confined();
+    first_lasting(folder(), default_folder(), |folder| lasting(folder, confined))
+}
+
+/// Whether the browser runs in a Flatpak sandbox.
+pub(crate) fn confined() -> bool {
+    enzui_core::portal::sandbox::SandboxEvidence::from_host().flatpak_info
+}
+
+fn first_lasting(
+    chosen: PathBuf,
+    default: PathBuf,
+    lasting: impl Fn(&std::path::Path) -> bool,
+) -> Option<PathBuf> {
+    [chosen, default].into_iter().find(|folder| lasting(folder))
+}
+
+/// Whether files written in `folder` outlast the browser. Inside a Flatpak
+/// sandbox a path outside the granted filesystems is on the sandbox's own
+/// tmpfs, which goes when the browser closes.
+pub(crate) fn lasting(folder: &std::path::Path, confined: bool) -> bool {
+    const TMPFS_MAGIC: i64 = 0x0102_1994;
+    if !confined {
+        return true;
+    }
+    folder
+        .ancestors()
+        .find_map(|at| rustix::fs::statfs(at).ok())
+        .is_some_and(|stat| stat.f_type != TMPFS_MAGIC)
 }
 
 /// The private folder the engine writes downloads into. A download leaves it
@@ -96,6 +164,9 @@ pub(crate) struct Entry {
     pub(crate) requested: bool,
     /// Whether the question of its place was settled, asked or not.
     pub(crate) placed: bool,
+    /// The person asked to move a download that is already in its place;
+    /// closing the question leaves it there.
+    pub(crate) resave: bool,
     pub(crate) model: Download,
     pub(crate) owner: Option<enzui_webkit::web::ViewId>,
     pub(crate) native: Option<PageRequestId>,
@@ -221,6 +292,7 @@ impl Store {
             shown: false,
             requested: false,
             placed: false,
+            resave: false,
             model: Download::queued(DownloadId(self.next)),
             owner,
             native: None,
@@ -264,6 +336,12 @@ impl Store {
             }
         }
     }
+    /// Whether a download waits for [`Self::note_places`] to settle its place.
+    pub(crate) fn has_unplaced(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| !entry.placed && entry.owner.is_some() && entry.path.is_some())
+    }
     /// Takes the shown PDFs no tab shows any more, for their files to be removed.
     pub(crate) fn unviewed(&mut self, showing: impl Fn(&std::path::Path) -> bool) -> Vec<PathBuf> {
         let mut gone = Vec::new();
@@ -275,6 +353,22 @@ impl Store {
             !unused
         });
         gone
+    }
+    /// Asks again where the whole download `id` goes, when it rests in its
+    /// place; returns whether it will be asked about.
+    pub(crate) fn ask_again(&mut self, id: u64) -> bool {
+        let Some(entry) = self.entries.iter_mut().find(|entry| {
+            entry.model.id.0 == id
+                && entry.model.phase == Phase::Complete
+                && entry.place == Place::Folder
+                && entry.path.is_some()
+                && !entry.viewed
+        }) else {
+            return false;
+        };
+        entry.place = Place::Asking;
+        entry.resave = true;
+        true
     }
     /// The download the person is asked about next, and the name it has.
     pub(crate) fn next_ask(&self) -> Option<(u64, String)> {
@@ -295,7 +389,10 @@ impl Store {
                 let from = entry.path.clone()?;
                 let moved = match &entry.place {
                     Place::Chosen(to) => (entry.model.id.0, from, to.clone(), true),
-                    Place::ToFolder => (entry.model.id.0, from, free_path(&folder(), &entry.name), false),
+                    Place::ToFolder => {
+                        let folder = destination().unwrap_or_else(folder);
+                        (entry.model.id.0, from, free_path(&folder, &entry.name), false)
+                    }
                     _ => return None,
                 };
                 entry.place = Place::Moving;
@@ -959,5 +1056,48 @@ mod date_tests {
         )
         .expect("legacy archive");
         assert_eq!(Store::from_archive(&[old]).entries[0].date, 0);
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn the_downloads_folder_follows_user_dirs_and_falls_back_to_downloads_in_home() {
+        let home = Path::new("/home/me");
+        let named = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Letöltések\"\n";
+        assert_eq!(download_dir(home, named), home.join("Letöltések"));
+        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"/data/incoming\""), Path::new("/data/incoming"));
+        assert_eq!(download_dir(home, ""), home.join("Downloads"));
+        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOME/\""), home.join("Downloads"), "a folder set to home is turned off");
+        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"relative\""), home.join("Downloads"));
+        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOMEWORK\""), home.join("Downloads"));
+    }
+
+    #[test]
+    fn a_sandbox_tmpfs_folder_does_not_last_and_the_default_takes_its_place() {
+        let kept = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(lasting(kept, true));
+        assert!(lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), false), "outside a sandbox any folder is trusted");
+        if rustix::fs::statfs("/dev/shm").is_ok_and(|stat| stat.f_type == 0x0102_1994) {
+            assert!(!lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), true));
+        }
+        let gone = |folder: &Path| !folder.starts_with("/tmpfs");
+        assert_eq!(first_lasting("/tmpfs/Downloads".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Downloads".into()));
+        assert_eq!(first_lasting("/home/me/Chosen".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Chosen".into()));
+        assert_eq!(first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone), None);
+    }
+
+    #[test]
+    fn a_free_name_numbers_the_stem_and_keeps_the_extension() {
+        let dir = std::env::temp_dir().join(format!("enzim-free-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("report.tar.gz"), b"").expect("taken");
+        std::fs::write(dir.join("report.tar (1).gz"), b"").expect("taken");
+        assert_eq!(free_path(&dir, "report.tar.gz"), dir.join("report.tar (2).gz"));
+        assert_eq!(free_path(&dir, "fresh.zip"), dir.join("fresh.zip"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

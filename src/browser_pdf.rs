@@ -205,12 +205,16 @@ impl App {
                     std::thread::Builder::new()
                         .name("save-pdf".into())
                         .spawn(move || {
-                            let folder = crate::downloads::folder();
                             let name = from.file_name().map_or_else(|| "document.pdf".into(), |name| name.to_string_lossy().into_owned());
-                            let saved = std::fs::create_dir_all(&folder).and_then(|()| {
-                                let to = crate::downloads::free_path(&folder, &name);
-                                crate::browser::save_place::copy_file(&from, &to, false).map(|bytes| (to, bytes))
-                            });
+                            let saved = crate::downloads::destination()
+                                .ok_or_else(|| std::io::Error::other("the downloads folder is not kept after the browser closes"))
+                                .and_then(|folder| {
+                                    std::fs::create_dir_all(&folder)?;
+                                    let to = crate::downloads::free_path(&folder, &name);
+                                    let to = crate::browser::save_place::publish_copy(&from, &to, false)?;
+                                    let bytes = std::fs::metadata(&to)?.len();
+                                    Ok((to, bytes))
+                                });
                             let _ = send.send(saved.map_err(|error| format!("Could not save the PDF: {error}")));
                         })
                         .map_err(|e| e.to_string())?;
