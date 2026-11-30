@@ -51,46 +51,73 @@ fn rename_free(from: &Path, to: &Path) -> std::io::Result<PathBuf> {
     Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
-/// Copies `from` to `to` through a `.part` file beside it, so that a file
-/// under the final name is always whole, and returns where the copy landed.
-/// Without `replace`, a name taken meanwhile moves the copy to the next free
-/// name. A folder that takes no new files besides the chosen one, such as a
-/// single file the desktop's file chooser granted, gets the copy written in
-/// place.
+/// Stage a complete file before publishing it. A document-portal grant may
+/// allow writing only the selected file, in which case an empty placeholder
+/// created by SaveFile can be filled in place.
 pub(crate) fn publish_copy(from: &Path, to: &Path, replace: bool) -> std::io::Result<PathBuf> {
+    use std::fs::{File, OpenOptions};
+
+    let mut source = File::open(from)?;
     let folder = to.parent().unwrap_or_else(|| Path::new("."));
-    let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = to.file_name().map_or_else(|| "download".into(), |name| name.to_string_lossy());
     let part = crate::downloads::free_path(folder, &format!("{name}.part"));
-    match copy_file(from, &part, false) {
-        Ok(_) => {}
-        Err(_) if replace => {
-            let _ = std::fs::remove_file(&part);
-            return copy_file(from, to, true).map(|_| to.to_path_buf()).inspect_err(|_| {
-                let _ = std::fs::remove_file(to);
-            });
+    let mut staged = match OpenOptions::new().write(true).create_new(true).open(&part) {
+        Ok(file) => file,
+        Err(error)
+            if replace
+                && error.kind() == std::io::ErrorKind::PermissionDenied
+                && is_document_portal_file(to) =>
+        {
+            fill_portal_placeholder(&mut source, to)?;
+            return Ok(to.to_path_buf());
         }
-        Err(error) => {
-            let _ = std::fs::remove_file(&part);
-            return Err(error);
-        }
-    }
-    let published = if replace {
-        std::fs::rename(&part, to).map(|()| to.to_path_buf())
-    } else {
-        rename_free(&part, to)
+        Err(error) => return Err(error),
     };
+    let published = (|| {
+        std::io::copy(&mut source, &mut staged)?;
+        staged.sync_all()?;
+        if replace {
+            std::fs::rename(&part, to)?;
+            Ok(to.to_path_buf())
+        } else {
+            rename_free(&part, to)
+        }
+    })();
     published.inspect_err(|_| {
         let _ = std::fs::remove_file(&part);
     })
 }
 
-/// Copies `from` to `to`; without `replace`, only to a name no file has.
-pub(crate) fn copy_file(from: &Path, to: &Path, replace: bool) -> std::io::Result<u64> {
-    let mut source = std::fs::File::open(from)?;
-    let mut target = std::fs::OpenOptions::new().write(true).create(true).truncate(true).create_new(!replace).open(to)?;
-    let bytes = std::io::copy(&mut source, &mut target)?;
-    target.sync_all()?;
-    Ok(bytes)
+fn is_document_portal_file(path: &Path) -> bool {
+    path.starts_with("/run/flatpak/doc")
+        || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|runtime| {
+            let runtime = PathBuf::from(runtime);
+            runtime.is_absolute() && path.starts_with(runtime.join("doc"))
+        })
+}
+
+fn fill_portal_placeholder(source: &mut impl std::io::Read, to: &Path) -> std::io::Result<()> {
+    use rustix::fs::{Mode, OFlags};
+    use std::io::{Error, ErrorKind};
+
+    let fd = rustix::fs::open(
+        to,
+        OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut target = std::fs::File::from(fd);
+    let metadata = target.metadata()?;
+    if !metadata.is_file() || metadata.len() != 0 {
+        return Err(Error::new(
+            ErrorKind::AlreadyExists,
+            "Choose a new file. The portal cannot safely replace this existing file.",
+        ));
+    }
+    let result = std::io::copy(source, &mut target).and_then(|_| target.sync_all());
+    if result.is_err() {
+        target.set_len(0)?;
+    }
+    result
 }
 
 impl App {
@@ -420,6 +447,22 @@ mod tests {
         let failed = publish_copy(&dir.join("missing.bin"), &dir.join("b.zip"), false);
         assert!(failed.is_err());
         assert!(!dir.join("b.zip").exists() && !dir.join("b.zip.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_portal_save_preserves_existing_data_and_fills_a_placeholder() {
+        let dir = std::env::temp_dir().join(format!("enzim-place-portal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let target = dir.join("chosen.zip");
+
+        std::fs::write(&target, b"existing").expect("existing");
+        assert!(fill_portal_placeholder(&mut &b"new"[..], &target).is_err());
+        assert_eq!(std::fs::read(&target).expect("old data"), b"existing");
+
+        std::fs::write(&target, b"").expect("placeholder");
+        fill_portal_placeholder(&mut &b"new"[..], &target).expect("save");
+        assert_eq!(std::fs::read(&target).expect("new data"), b"new");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
