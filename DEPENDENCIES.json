@@ -1,7 +1,7 @@
 {
   "artifacts_directory": "../../enz_browser-deps",
   "framework": {
-    "revision": "05e1b1faa4aef2f42a818866ad06fb374dbb37f5",
+    "revision": "1adde90b952e1a3d3afbbd52728f0faf1007382e",
     "repository": "https://github.com/enz1m/enzui.git",
     "branch": "main"
   },
@@ -15,7 +15,7 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "fe02c7fe3cc810e5eaa4f88400f0807d5ed02515",
+    "revision": "97ae1ede6922b2450bee4ad85b11cd0d3135447e",
     "path": "../../enzui-webkit",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
