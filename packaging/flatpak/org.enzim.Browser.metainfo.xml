@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.8" date="2026-11-30">
+      <description><p>Download context menus receive clicks above the Downloads list.</p></description>
+    </release>
     <release version="0.1.7" date="2026-11-30">
       <description><p>Keep downloads in the user’s Downloads folder and improve media, PDF, and private browsing.</p></description>
     </release>
