@@ -11,7 +11,7 @@
     "--socket=pulseaudio",
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
-    "--filesystem=xdg-download",
+    "--filesystem=xdg-download:create",
     "--filesystem=xdg-run/enzui-activity:ro"
   ],
   "build-options": {
