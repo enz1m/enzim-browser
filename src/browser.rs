@@ -51,7 +51,9 @@ pub(crate) mod download_panel;
 #[path = "browser_tabs.rs"]
 mod tabs;
 #[path = "browser_tab_grid.rs"]
-mod tab_grid;
+pub(crate) mod tab_grid;
+#[path = "phone/mod.rs"]
+mod phone;
 #[path = "browser_zoom.rs"]
 mod zoom;
 use download_panel::DownloadCommand;
@@ -1364,85 +1366,16 @@ impl App {
                     }
                 }
             }
-            PageLongPress(window, x, y) => {
-                // what is under the finger, asked of the page in its own pixels (the view's
-                // over the zoom), in the chrome's isolated world
-                let zoom = (self.browser.zoom as f32 / 100.0).max(0.01);
-                let (job, receiver) = crate::native_jobs::Job::new();
-                self.submit_browser_action(crate::webview_native::BrowserAction::Evaluate {
-                    source: page_menu::long_press_script(x / zoom, y / zoom),
-                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
-                    job,
-                });
-                return Task::perform(crate::native_jobs::receive(receiver), move |reply| {
-                    c(PageLongPressTarget(
-                        window,
-                        match reply {
-                            Ok(crate::native_jobs::Payload::Json(value)) => Some(value),
-                            _ => None,
-                        },
-                    ))
-                });
-            }
+            PageLongPress(window, x, y) => return self.page_long_press(window, x, y),
             AddToHome => {
                 // a private window's sites stay out of the launcher
                 if self.browser.private {
                     return Task::none();
                 }
-                let tab = &self.browser.saved.tabs[self.browser.saved.active];
-                let (title, url) = (tab.title.clone(), tab.url.clone());
-                let icon = self.browser.favicons.saved_file(&url);
-                // the shell (root) answers on this bus and asks the person before adding
-                let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-                let sent = std::process::Command::new("gdbus")
-                    .args(["call", "--session", "--dest", "org.enzim.Shell", "--object-path", "/org/enzim/Shell",
-                        "--method", "org.enzim.Shell.Web.AddToHome"])
-                    .arg(quote(&title))
-                    .arg(quote(&url))
-                    .arg(quote(&icon.map(|p| p.display().to_string()).unwrap_or_default()))
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status()
-                    .is_ok_and(|s| s.success());
-                if sent {
-                    self.browser.toasts.done("Confirm in your notifications");
-                } else {
-                    self.browser.toasts.error("home", "The Home screen did not answer.");
-                }
+                self.add_to_home();
             }
-            GrowSelection(granularity) => {
-                let Some(window) = self.browser.long_press_at else {
-                    return Task::none();
-                };
-                let (job, receiver) = crate::native_jobs::Job::new();
-                self.submit_browser_action(crate::webview_native::BrowserAction::Evaluate {
-                    source: page_menu::grow_selection_script(granularity),
-                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
-                    job,
-                });
-                // the menu comes back for the wider selection (Copy, Search …)
-                return Task::perform(crate::native_jobs::receive(receiver), move |reply| {
-                    c(PageLongPressTarget(
-                        window,
-                        match reply {
-                            Ok(crate::native_jobs::Payload::Json(value)) => Some(value),
-                            _ => None,
-                        },
-                    ))
-                });
-            }
-            PageLongPressTarget(window, value) => {
-                self.browser.long_press_at = Some(window);
-                let target = page_menu::long_press_target(value.as_ref());
-                let items = page_menu::page_menu(&target, self.browser.private);
-                self.browser.context.open(
-                    self.browser.saved.active,
-                    enzui_core::context_menu::InvocationKind::Pointer(
-                        enzui_core::context_menu::Point { x: window.x, y: window.y },
-                    ),
-                    items.into_iter().map(decorate_context).collect(),
-                );
-            }
+            GrowSelection(granularity) => return self.grow_selection(granularity),
+            PageLongPressTarget(window, value) => self.page_long_press_target(window, value),
             TabContext(index, point) => {
                 let items =
                     tab_context_items(&self.browser, index, self.look().palette.is_dark());
@@ -2276,15 +2209,6 @@ impl App {
         }
         task
     }
-    /// The menu's "Desktop site" check: only on a phone, for a web page.
-    pub(crate) fn desktop_site_state(&self) -> Option<bool> {
-        let active = self.browser.saved.active;
-        let url = &self.browser.saved.tabs[active].url;
-        (enzui_widgets::phone::is_phone()
-            && self.browser.library.is_none()
-            && crate::privacy::Privacy::origin(url).is_some())
-        .then(|| self.effective_privacy(active).value_for("desktop", url))
-    }
     fn open_context(
         &mut self,
         index: usize,
@@ -2340,12 +2264,6 @@ impl App {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
         self.new_tab_in_container(url, container);
     }
-    /// A phone says what a copy did (Android: "Copied to clipboard"); a desktop needs no word
-    fn phone_copied(&mut self) {
-        if enzui_widgets::phone::is_phone() {
-            self.browser.toasts.done("Copied");
-        }
-    }
     /// A new tab the page on show opened (it is remembered as the opener)
     pub(super) fn new_tab_from_page(&mut self, url: String) {
         let opener = self.browser.saved.tabs[self.browser.saved.active].key;
@@ -2353,17 +2271,6 @@ impl App {
         if let Some(tab) = self.browser.saved.tabs.last() {
             self.browser.tab_openers.insert(tab.key, opener);
         }
-    }
-    /// Phone Back with no history left: a tab a page opened closes, back to that page's tab
-    pub(crate) fn back_to_opener(&mut self) -> Option<Task<Message>> {
-        let active = self.browser.saved.active;
-        let key = self.browser.saved.tabs.get(active)?.key;
-        let opener = *self.browser.tab_openers.get(&key)?;
-        self.browser.saved.tabs.iter().position(|t| t.key == opener)?;
-        self.browser.tab_openers.remove(&key);
-        let close = self.browser_command(Command::Close(active));
-        let index = self.browser.saved.tabs.iter().position(|t| t.key == opener)?;
-        Some(Task::batch([close, self.browser_command(Command::Select(index))]))
     }
     fn new_tab_in_container(&mut self, url: String, container: Option<u64>) {
         let i = self.browser.saved.tabs.len();
@@ -4367,20 +4274,7 @@ impl App {
             if immersive {
                 trailing
             } else if enzui_widgets::phone::is_phone() {
-                // a phone's bar is too narrow for the URL beside five touch-size tools: they
-                // fold behind one button, into a row under the bar
-                trailing.push(
-                    enzui_widgets::toolbar_icon::enz_toolbar_icon(
-                        if self.browser.phone_site_tools {
-                            "chevron-up"
-                        } else {
-                            "ellipsis"
-                        },
-                        c(Command::PhoneSiteTools),
-                    )
-                    .aria_label("Page tools")
-                    .into_element(),
-                )
+                trailing.push(self.phone_site_tools_button())
             } else {
                 site_tools().into_iter().fold(trailing, iced::widget::Row::push)
             }
@@ -4595,34 +4489,10 @@ impl App {
             });
             iced::widget::Space::new().into()
         } else if phone && self.browser.viewport.width < 640.0 {
-            let address: Element<'_, Message> = if self.browser.phone_site_tools {
-                column![
-                    address,
-                    site_tools()
-                        .into_iter()
-                        .fold(row![], |tools, tool| tools.push(phone_slot(tool)))
-                        .align_y(iced::Alignment::Center)
-                ]
-                .spacing(2)
-                .into()
-            } else {
-                address
-            };
-            phone_bar = Some(
-                row![
-                    phone_slot(switcher),
-                    container(navigation.spacing(24))
-                        .width(Length::FillPortion(3))
-                        .align_x(iced::Alignment::Center),
-                    phone_slot(downloads),
-                    phone_slot(menu),
-                ]
-                .align_y(iced::Alignment::Center)
-                .into(),
-            );
-            // a sideways swipe along the address bar goes to the next or previous tab (the
-            // bottom edge's sideways swipe is the system's app switch)
-            crate::phone_swipe::swipe_bar(address, |next| c(Command::SwipeTab(next)))
+            let (toolbar, bar) =
+                self.phone_toolbar(address, &site_tools, switcher, navigation, downloads, menu);
+            phone_bar = Some(bar);
+            toolbar
         } else if self.browser.viewport.width < 640.0 {
             column![
                 row![
@@ -4815,19 +4685,7 @@ impl App {
                             })
                             .height(Length::Fill),
                     ]
-                    .push(
-                        // the bottom bar steps aside for the keyboard, like phone navigation bars
-                        phone_bar
-                            .filter(|_| !enzui_widgets::phone::keyboard_up())
-                            .map(|bar| {
-                                container(bar).padding(iced::Padding {
-                                    top: 2.0,
-                                    right: 6.0,
-                                    bottom: enzui_widgets::phone::GESTURE_INSET,
-                                    left: 6.0,
-                                })
-                            }),
-                    )
+                    .push(phone_bar.and_then(phone::bottom_bar))
                     .height(Length::Fill),
                 )
                 .style(move |_| container::Style {
@@ -4978,16 +4836,6 @@ impl App {
     }
 }
 
-/// One place of the phone's bottom bar: an equal share of its width, a touch target high.
-fn phone_slot(item: Element<'_, Message>) -> Element<'_, Message> {
-    iced::widget::container(item)
-        .width(Length::Fill)
-        .height(enzui_widgets::phone::TOUCH)
-        .align_x(iced::Alignment::Center)
-        .align_y(iced::Alignment::Center)
-        .into()
-}
-
 fn navigation_button<'a>(
     symbol: &str,
     label: &str,
@@ -5044,6 +4892,7 @@ pub(crate) mod browser_tests {
         let tab = |url: &str, title: &str| TabInfo {
             key: 1,
             favicon: None,
+            page_copy: None,
             url: url.into(),
             title: title.into(),
             pinned: false,
@@ -6998,78 +6847,5 @@ mod tab_review_context_tests {
                 ..
             }
         )));
-    }
-}
-
-impl App {
-    /// The address as the bar shows it. On a phone an address the user isn't editing drops its
-    /// `https://` and `www.` (Chrome / Firefox for Android: the padlock already says HTTPS, and the
-    /// narrow bar then shows the site and more of the path). Typing replaces it, and an unedited
-    /// address still goes by the page's full URL (`address_dirty`).
-    pub(crate) fn address_shown(&self) -> std::borrow::Cow<'_, str> {
-        if !enzui_widgets::phone::is_phone() || self.address_dirty {
-            return self.address.as_str().into();
-        }
-        if let Some(view) = generated_page(&self.address) {
-            return view.into();
-        }
-        phone_address(&self.address).into()
-    }
-}
-
-/// A page the browser wrote itself (reader view, page source) names what it is and whose, not
-/// its file in the runtime folder: `Reader view · en.wikipedia.org`.
-pub(crate) fn generated_page(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("file://")?;
-    let (folder, name) = rest.rsplit_once('/')?;
-    if !folder.ends_with("/enzim-browser/source") {
-        return None;
-    }
-    let (kind, rest) = if let Some(rest) = name.strip_prefix("reading-") {
-        ("Reader view", rest.strip_suffix(".html")?)
-    } else if let Some(rest) = name.strip_prefix("source-of-") {
-        ("Page source", rest.strip_suffix(".txt")?)
-    } else {
-        return None;
-    };
-    let (host, number) = rest.rsplit_once('-')?;
-    number.parse::<u64>().ok()?;
-    Some(format!("{kind} · {host}"))
-}
-
-fn phone_address(url: &str) -> &str {
-    let Some(rest) = url.strip_prefix("https://") else { return url };
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    // a bare site shows without its trailing slash
-    let rest = rest.strip_suffix('/').filter(|r| !r.contains('/')).unwrap_or(rest);
-    if rest.is_empty() { url } else { rest }
-}
-
-#[cfg(test)]
-mod phone_address_tests {
-    #[test]
-    fn https_sites_show_without_scheme() {
-        use super::phone_address as p;
-        assert_eq!(p("https://en.wikipedia.org/wiki/Budapest"), "en.wikipedia.org/wiki/Budapest");
-        assert_eq!(p("https://www.youtube.com/"), "youtube.com");
-        assert_eq!(p("https://example.com/a/"), "example.com/a/");
-        assert_eq!(p("http://example.com/"), "http://example.com/");
-        assert_eq!(p("about:blank"), "about:blank");
-        assert_eq!(p("https://"), "https://");
-    }
-
-    #[test]
-    fn generated_pages_name_their_site() {
-        use super::generated_page as g;
-        assert_eq!(
-            g("file:///tmp/enzweb-runtime/enzim-browser/source/reading-en.wikipedia.org-165.html").as_deref(),
-            Some("Reader view · en.wikipedia.org")
-        );
-        assert_eq!(
-            g("file:///run/user/0/enzim-browser/source/source-of-example.com-3.txt").as_deref(),
-            Some("Page source · example.com")
-        );
-        assert_eq!(g("file:///home/me/reading-notes-1.html"), None);
-        assert_eq!(g("https://example.com/"), None);
     }
 }

@@ -5009,7 +5009,7 @@ mod real {
                             super::BrowserAction::Thumbnail(job) => {
                                 let reply = worker.snapshot().map(|frame| {
                                     crate::native_jobs::Payload::Bytes(std::sync::Arc::new(
-                                        super::thumbnail_bytes(
+                                        crate::browser::tab_grid::thumbnail_bytes(
                                             frame.frame.width(),
                                             frame.frame.height(),
                                             frame.frame.pixels(),
@@ -5748,38 +5748,4 @@ mod load_failure_tests {
             NativeWorkerError::Http { status: 404 }
         ));
     }
-}
-
-/// Width of a tab card's picture, in pixels (a phone card is ~170 dp at 2.5x).
-const THUMBNAIL_WIDTH: u32 = 420;
-
-/// The page's top as a card picture: at most `THUMBNAIL_WIDTH` wide, 4:5, box-averaged down.
-/// Encoded as width and height (u32 little-endian) then RGBA rows.
-pub(crate) fn thumbnail_bytes(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
-    let factor = width.div_ceil(THUMBNAIL_WIDTH).max(1);
-    let crop = height.min(width * 5 / 4);
-    let (out_w, out_h) = ((width / factor).max(1), (crop / factor).max(1));
-    let mut out = Vec::with_capacity(8 + (out_w * out_h * 4) as usize);
-    out.extend_from_slice(&out_w.to_le_bytes());
-    out.extend_from_slice(&out_h.to_le_bytes());
-    let stride = width as usize * 4;
-    for oy in 0..out_h {
-        for ox in 0..out_w {
-            let mut sum = [0u32; 4];
-            for dy in 0..factor {
-                let row = (oy * factor + dy) as usize * stride;
-                for dx in 0..factor {
-                    let at = row + (ox * factor + dx) as usize * 4;
-                    if let Some(px) = rgba.get(at..at + 4) {
-                        for c in 0..4 {
-                            sum[c] += u32::from(px[c]);
-                        }
-                    }
-                }
-            }
-            let n = factor * factor;
-            out.extend(sum.iter().map(|v| (v / n) as u8));
-        }
-    }
-    out
 }
