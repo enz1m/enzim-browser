@@ -182,8 +182,9 @@ impl App {
             )
             .aria_label(if loading { "Stop loading" } else { "Reload" })
             .into_element(),
+            // (a phone keeps the close button, a pop-up page needs a way out, but not minimize)
             enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
-                .show_minimize(true, c(Command::Minimize))
+                .show_minimize(!enzui_widgets::phone::is_phone(), c(Command::Minimize))
                 .into_element(),
         ]
         .spacing(6)

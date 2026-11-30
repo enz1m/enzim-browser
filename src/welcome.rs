@@ -424,10 +424,16 @@ impl State {
         ]
         .spacing(12)
         .align_y(iced::Alignment::Center);
-        let controls = enzui_widgets::window_controls::enz_window_controls(c(BrowserCommand::Exit))
-            .show_minimize(true, c(BrowserCommand::Minimize))
-            .show_maximize(true, c(BrowserCommand::Maximize), false)
-            .into_element();
+        // (a phone app fills the screen and is closed from the system: no window controls, as the
+        // browser's main window)
+        let controls: Element<'_, Message> = if enzui_widgets::phone::is_phone() {
+            Space::new().width(0).into()
+        } else {
+            enzui_widgets::window_controls::enz_window_controls(c(BrowserCommand::Exit))
+                .show_minimize(true, c(BrowserCommand::Minimize))
+                .show_maximize(true, c(BrowserCommand::Maximize), false)
+                .into_element()
+        };
         let header: Element<'_, Message> = row![
             enzui_widgets::icon::enz_icon("compass")
                 .size(18.)

@@ -739,7 +739,11 @@ impl Chooser {
     }
     pub(crate) fn view(&self) -> iced::Element<'_, Event> {
         enzui_widgets::app_shell::enz_app_shell(move || {
-            let controls = enzui_widgets::window_controls::enz_window_controls(Event::Window(
+            // (a phone app fills the screen and is closed from the system: no window controls)
+            let phone = enzui_widgets::phone::is_phone();
+            let controls: iced::Element<'_, Event> = if phone {
+                iced::widget::Space::new().width(0).into()
+            } else { enzui_widgets::window_controls::enz_window_controls(Event::Window(
                 enzui_widgets::title_bar_gesture::WindowCommand::Close,
             ))
             .show_minimize(
@@ -751,7 +755,7 @@ impl Chooser {
                 Event::Window(enzui_widgets::title_bar_gesture::WindowCommand::ToggleMaximize),
                 false,
             )
-            .into_element();
+            .into_element() };
             let header: iced::Element<'_, Event> = iced::widget::row![
                 enzui_widgets::icon::enz_icon("compass")
                     .size(18.)
