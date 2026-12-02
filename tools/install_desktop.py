@@ -30,7 +30,7 @@ def install(binary, data_home, bin_dir, refresh=True):
     temporary.replace(launcher)
     entry = (ROOT / 'resources/org.enzim.Browser.desktop').read_text()
     escaped = str(launcher).replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$')
-    entry = entry.replace('Exec=enzim-browser-launch %U', f'Exec="{escaped}" %U')
+    entry = entry.replace('Exec=enzim-browser-launch ', f'Exec="{escaped}" ')
     entry = entry.replace('TryExec=enzim-browser-launch', 'TryExec=' + str(launcher))
     desktop = applications / 'org.enzim.Browser.desktop'
     desktop.write_text(entry)

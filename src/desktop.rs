@@ -51,11 +51,27 @@ pub(crate) fn package() -> AppPackage {
     .keywords(["browser", "web", "internet"])
     .mime_types(MIME_TYPES.iter().copied())
 }
+/// The launcher's desktop actions; `browser_profile::forwarded` opens them in
+/// the running browser.
+const ACTIONS: [(&str, &str, &str); 2] = [
+    ("new-window", "New Window", "--new-window"),
+    ("new-private-window", "New Private Window", "--private-window"),
+];
+
 pub(crate) fn desktop_entry() -> String {
-    format!(
-        "{}TryExec=enzim-browser-launch\n",
-        package().desktop_entry()
-    )
+    let mut entry = format!(
+        "{}TryExec=enzim-browser-launch\nActions={}\n",
+        package().desktop_entry(),
+        ACTIONS.map(|(id, ..)| format!("{id};")).concat()
+    );
+    for (id, name, option) in ACTIONS {
+        use std::fmt::Write as _;
+        let _ = write!(
+            entry,
+            "\n[Desktop Action {id}]\nName={name}\nExec=enzim-browser-launch {option}\n"
+        );
+    }
+    entry
 }
 
 #[cfg(test)]
@@ -68,6 +84,8 @@ mod tests {
             desktop_entry()
         );
         assert!(desktop_entry().contains("Exec=enzim-browser-launch %U\n"));
+        assert!(desktop_entry().contains("Actions=new-window;new-private-window;\n"));
+        assert!(desktop_entry().contains("Exec=enzim-browser-launch --private-window\n"));
         assert!(desktop_entry().contains(&format!("StartupWMClass={APP_ID}\n")));
         assert!(MIME_TYPES.contains(&"application/pdf"));
         assert!(MIME_TYPES.contains(&"text/html"));
