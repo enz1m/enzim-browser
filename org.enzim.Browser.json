@@ -12,6 +12,7 @@
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
     "--filesystem=xdg-download:create",
+    "--filesystem=xdg-config/enzui/theme.toml:ro",
     "--filesystem=xdg-run/enzui-activity:ro"
   ],
   "build-options": {

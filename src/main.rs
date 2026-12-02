@@ -77,6 +77,19 @@ pub(crate) fn main() -> iced::Result {
         eprintln!("Could not initialize the Flatpak web engine: {error}");
         std::process::exit(1);
     }
+    #[cfg(target_os = "linux")]
+    if std::path::Path::new("/.flatpak-info").is_file()
+        && let (Some(config), Some(home)) = (
+            std::env::var_os("XDG_CONFIG_HOME"),
+            std::env::var_os("HOME"),
+        )
+        && let Err(error) = appearance::link_desktop_theme(
+            std::path::Path::new(&config),
+            std::path::Path::new(&home),
+        )
+    {
+        eprintln!("Could not follow the desktop theme: {error}");
+    }
     allocator::configure_startup();
     if let Some(index) = std::env::args().position(|arg| arg == "--write-desktop-entry") {
         let Some(path) = std::env::args().nth(index + 1) else {

@@ -846,6 +846,35 @@ fn without_empty_tables(text: &str) -> String {
 const HEADER: &str = "# enzim Browser appearance. Only this browser reads this file.\n\
 # Omitted values come from the desktop's theme (theme.toml beside it).\n";
 
+/// Inside the Flatpak sandbox `XDG_CONFIG_HOME` is the browser's own
+/// directory, so the desktop's shared theme is not where the theme loader
+/// looks. The manifest exposes only that file, read-only, at its host path
+/// under `home`; a link to it where the loader looks first makes the
+/// browser follow the desktop's theme like the other apps. A file already
+/// there is left alone.
+pub(crate) fn link_desktop_theme(config_home: &Path, home: &Path) -> std::io::Result<bool> {
+    let shared = home.join(".config/enzui/theme.toml");
+    let link = config_home.join("enzui/theme.toml");
+    if !config_home.is_absolute() || !shared.is_absolute() || link == shared {
+        return Ok(false);
+    }
+    match std::fs::symlink_metadata(&link) {
+        Ok(existing) if !existing.file_type().is_symlink() => return Ok(false),
+        Ok(_) if std::fs::read_link(&link)? == shared => return Ok(false),
+        Ok(_) => std::fs::remove_file(&link)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    if !shared.is_file() {
+        return Ok(false);
+    }
+    if let Some(parent) = link.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::os::unix::fs::symlink(&shared, &link)?;
+    Ok(true)
+}
+
 /// Where the browser's theme file is, once the application has an identity.
 pub(crate) fn path() -> Option<std::path::PathBuf> {
     enzui_core::app_identity::declared()
@@ -855,6 +884,32 @@ pub(crate) fn path() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sandbox_theme_links_to_the_desktop_theme_and_keeps_own_files() {
+        let root = std::env::temp_dir().join(format!("enzim-theme-link-{}", std::process::id()));
+        let home = root.join("home");
+        let config = home.join(".var/app/org.enzim.Browser/config");
+        std::fs::create_dir_all(home.join(".config/enzui")).expect("host config");
+        // No desktop theme yet: nothing to link.
+        assert!(!link_desktop_theme(&config, &home).expect("no theme"));
+        std::fs::write(home.join(".config/enzui/theme.toml"), "version = 1\n").expect("theme");
+        assert!(link_desktop_theme(&config, &home).expect("linked"));
+        assert_eq!(
+            std::fs::read_to_string(config.join("enzui/theme.toml")).expect("read through link"),
+            "version = 1\n"
+        );
+        assert!(!link_desktop_theme(&config, &home).expect("already linked"));
+        // A theme the browser's user put there themselves stays.
+        std::fs::remove_file(config.join("enzui/theme.toml")).expect("unlink");
+        std::fs::write(config.join("enzui/theme.toml"), "own").expect("own theme");
+        assert!(!link_desktop_theme(&config, &home).expect("own file kept"));
+        assert_eq!(
+            std::fs::read_to_string(config.join("enzui/theme.toml")).expect("own"),
+            "own"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// Glass is light glass, with dark ink, above this linear luminance of
     /// its tint, and dark glass below the lower one (the material shader's
