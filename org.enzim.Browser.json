@@ -11,6 +11,7 @@
     "--socket=pulseaudio",
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
+    "--talk-name=org.enzimos.AI1",
     "--filesystem=xdg-download:create",
     "--filesystem=xdg-config/enzui/theme.toml:ro",
     "--filesystem=xdg-run/enzui-activity:ro"

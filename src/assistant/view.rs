@@ -827,6 +827,13 @@ impl crate::App {
                 .bordered(true)
                 .into_element();
         }
+        body = body.push(
+            enz_preferences_row("Prefer system AI")
+                .icon("ai.assistant")
+                .subtitle("Use the on-device text model when enzimOS makes it available. Otherwise, use your selected model service.")
+                .switch(s.prefer_system_ai, |on| m(Msg::Set(Change::PreferSystemAi(on))))
+                .into_element(),
+        );
         body = body.push(self.assistant_services(p));
         body = body.push(
             enz_preferences_row("System prompt")
@@ -948,7 +955,13 @@ impl crate::App {
         // Services such as OpenRouter name models `vendor/model`; the row
         // shows the model, the menu the full names.
         let short = current.rsplit('/').next().unwrap_or(current);
-        let label = if short.is_empty() { "Model" } else { short };
+        let label = if s.prefer_system_ai {
+            "Automatic"
+        } else if short.is_empty() {
+            "Model"
+        } else {
+            short
+        };
         let open = self.assistant.picker.is_some();
         let ink = if short.is_empty() { p.text_muted } else { p.text };
         let trigger = enz_pressable(
@@ -966,7 +979,11 @@ impl crate::App {
         )
         .style(PressableStyle::Plain)
         .width(Length::Shrink)
-        .aria_label(format!("Model: {}", if current.is_empty() { "none" } else { current }))
+        .aria_label(if s.prefer_system_ai {
+            format!("Automatic model choice, fallback: {}", if current.is_empty() { "none" } else { current })
+        } else {
+            format!("Model: {}", if current.is_empty() { "none" } else { current })
+        })
         .into_element();
         let popup = self.assistant.picker.as_deref().map(|shown| self.model_menu(shown));
         enzui_widgets::anchored_overlay::dismissible_anchored_menu(
@@ -1083,7 +1100,8 @@ impl crate::App {
                 .into()
         };
         let in_use = move || -> Element<'a, Message> {
-            container(enz_text("In use").size_px(TINY).color(accent).into_element())
+            let label = if s.prefer_system_ai { "Fallback" } else { "In use" };
+            container(enz_text(label).size_px(TINY).color(accent).into_element())
                 .padding(Padding { top: 2.0, right: 7.0, bottom: 2.0, left: 7.0 })
                 .style(move |_| container::Style {
                     background: Some(accent_soft.into()),
@@ -1175,7 +1193,7 @@ impl crate::App {
         column![
             row![
                 column![
-                    enz_text("Model services").size_px(BODY).weight(Weight::Semibold).into_element(),
+                    enz_text(if s.prefer_system_ai { "Fallback model services" } else { "Model services" }).size_px(BODY).weight(Weight::Semibold).into_element(),
                     enz_text("Choose the model under the message field. Keys are kept in your desktop keyring.").size_px(SMALL).color(muted).wrap(true).into_element(),
                 ]
                 .spacing(2)

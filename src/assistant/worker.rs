@@ -31,6 +31,7 @@ pub(crate) enum Source {
     /// `key` names the keyring record of the service's key.
     Compatible { base: String, model: String, key: String },
     ChatGpt { model: String },
+    PreferSystem { fallback: Option<Box<Source>> },
 }
 
 /// What a turn needs.
@@ -201,6 +202,23 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             stopped: cancel.load(Ordering::Acquire),
         });
     };
+    let system = if matches!(turn.source, Source::PreferSystem { .. }) {
+        match super::system_ai::available() {
+            Ok(available) => available,
+            Err(error) => return finish(turn.messages, Some(error)),
+        }
+    } else {
+        false
+    };
+    if cancel.load(Ordering::Acquire) {
+        return finish(turn.messages, None);
+    }
+    if !system && let Source::PreferSystem { fallback } = turn.source {
+        let Some(fallback) = fallback else {
+            return finish(turn.messages, Some("System AI is unavailable. Enable it in system Settings or add a model service in Browser Settings → Assistant.".into()));
+        };
+        turn.source = *fallback;
+    }
     let mut apps = None;
     if turn.apps {
         let center = super::mcp::program("enzui-mcp")
@@ -236,9 +254,10 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             Err(error) => return finish(turn.messages, Some(error)),
         };
         let model = match &turn.source {
-            Source::Compatible { model, .. } | Source::ChatGpt { model } => model.clone(),
+            Source::Compatible { model, .. } | Source::ChatGpt { model } => model.as_str(),
+            Source::PreferSystem { .. } => "",
         };
-        let body = provider::body(&endpoint, &model, &turn.messages, &turn.tools);
+        let body = provider::body(&endpoint, model, &turn.messages, &turn.tools);
         let mut attempt = 0usize;
         let (said, streamed) = loop {
             let mut assembler = Assembler::default();
@@ -653,6 +672,7 @@ fn endpoint(source: &Source) -> Result<Endpoint, String> {
             Ok(Endpoint::Compatible { base: base.clone(), key })
         }
         Source::ChatGpt { .. } => super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token }),
+        Source::PreferSystem { .. } => Ok(Endpoint::System),
     }
 }
 
@@ -845,6 +865,40 @@ mod tests {
 
     fn events(chunks: &[Value]) -> String {
         chunks.iter().map(|chunk| format!("data: {chunk}\n\n")).collect::<String>() + "data: [DONE]\n\n"
+    }
+
+    #[test]
+    #[ignore = "requires a fixture system AI broker that returns a list_pages call"]
+    fn system_ai_completes_a_turn_with_function_calls() {
+        let turn = Turn {
+            source: Source::PreferSystem { fallback: None },
+            messages: vec![json!({"role": "user", "content": "List the open tabs."})],
+            tools: vec![json!({"type": "function", "function": {
+                "name": "list_pages", "parameters": {"type": "object"},
+            }})],
+            apps: false,
+            memories: None,
+        };
+        let (input, inputs) = mpsc::channel();
+        let finished = std::cell::RefCell::new(None);
+        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
+            Event::Run { id, name, arguments } => {
+                assert_eq!(name, "list_pages");
+                assert_eq!(arguments, json!({}));
+                input.send(Input::Result(id, Ok(json!({"pages": []})))).unwrap();
+            }
+            Event::Finished { messages, error, .. } => {
+                *finished.borrow_mut() = Some((messages, error));
+            }
+            _ => {}
+        });
+        let (messages, error) = finished.into_inner().expect("finished");
+        assert_eq!(error, None);
+        assert!(messages.iter().any(|message| message["role"] == "tool"));
+        assert!(messages.last().is_some_and(|message| {
+            message["role"] == "assistant"
+                && message["content"].as_str().is_some_and(|content| !content.is_empty())
+        }));
     }
 
     #[test]

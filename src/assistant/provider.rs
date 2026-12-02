@@ -12,6 +12,7 @@ use std::time::Duration;
 /// Where a request goes and how it signs in.
 #[derive(Clone, Debug)]
 pub(crate) enum Endpoint {
+    System,
     /// `{base}/chat/completions` with a bearer key (empty: none).
     Compatible { base: String, key: String },
     /// The plan's Responses API with a ChatGPT access token.
@@ -192,6 +193,7 @@ pub(crate) fn body(endpoint: &Endpoint, model: &str, messages: &[Value], tools: 
             body
         }
         Endpoint::ChatGpt { .. } => responses_body(model, messages, tools),
+        Endpoint::System => super::system_ai::body(messages, tools),
     }
 }
 
@@ -303,6 +305,7 @@ pub(crate) fn stream(
             key.as_str(),
         ),
         Endpoint::ChatGpt { token } => (CHATGPT_RESPONSES.to_owned(), token.as_str()),
+        Endpoint::System => return super::system_ai::stream(body, cancel, event),
     };
     let raw = serde_json::to_vec(body).map_err(|_| "The request could not be written.")?;
     let mut easy = curl::easy::Easy::new();
@@ -438,6 +441,7 @@ pub(crate) fn models(endpoint: &Endpoint) -> Result<Vec<String>, String> {
             (format!("{}/models", base.trim_end_matches('/')), key.as_str())
         }
         Endpoint::ChatGpt { token } => ("https://api.openai.com/v1/models".into(), token.as_str()),
+        Endpoint::System => return Ok(Vec::new()),
     };
     let (code, body) = get(&url, token)?;
     if code != 200 {

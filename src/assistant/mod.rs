@@ -17,6 +17,7 @@ pub(crate) mod memory;
 pub(crate) mod mcp;
 pub(crate) mod preview;
 pub(crate) mod provider;
+mod system_ai;
 pub(crate) mod view;
 pub(crate) mod worker;
 
@@ -67,6 +68,7 @@ const APPS: &str = "Other apps on this computer can be used through enzui_apps, 
 #[serde(default)]
 pub(crate) struct Settings {
     pub(crate) enabled: bool,
+    pub(crate) prefer_system_ai: bool,
     /// Services reached with an API key, in the order they were added.
     pub(crate) services: Vec<Service>,
     /// The service in use: one of `services`, or [`CHATGPT`].
@@ -103,6 +105,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
+            prefer_system_ai: true,
             services: Vec::new(),
             service: String::new(),
             provider: ProviderKind::Compatible,
@@ -612,6 +615,7 @@ pub(crate) enum Choice {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Change {
     Enabled(bool),
+    PreferSystemAi(bool),
     Access(Access),
     UseApps(bool),
     LinkPreviews(bool),
@@ -948,7 +952,7 @@ impl crate::App {
     }
 
     pub(crate) fn assistant_ready(&self) -> bool {
-        self.configured().is_ok()
+        self.browser.saved.assistant.prefer_system_ai || self.configured().is_ok()
     }
 
     /// The tab the person is on, as the model is told it.
@@ -1356,6 +1360,7 @@ impl crate::App {
                             self.assistant.chat = None;
                         }
                     }
+                    Change::PreferSystemAi(on) => s.prefer_system_ai = on,
                     Change::Access(access) => s.access = access,
                     Change::UseApps(on) => s.use_apps = on,
                     Change::LinkPreviews(on) => s.link_previews = on,
@@ -1789,7 +1794,11 @@ impl crate::App {
     }
 
     fn assistant_start(&mut self) -> Task<Message> {
-        let source = self.configured();
+        let source = if self.browser.saved.assistant.prefer_system_ai {
+            Ok(worker::Source::PreferSystem { fallback: self.configured().ok().map(Box::new) })
+        } else {
+            self.configured()
+        };
         let apps = self.browser.saved.assistant.use_apps && mcp::available();
         let system = system_message(&self.browser.saved.assistant, apps);
         let Some(chat) = self.assistant.chat.as_mut() else {
