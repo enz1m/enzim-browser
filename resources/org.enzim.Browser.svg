@@ -17,8 +17,6 @@
     </clipPath>
   </defs>
 
-  <!-- circle keyline; earth r 44 on (64 64) (20..108); flat continents clipped to the disc;
-       pointer tip at (66 58), fully inside the disc -->
   <g filter="url(#enz-browser-drop)">
     <circle cx="64" cy="64" r="44" fill="#4A5BE0"/>
     <g clip-path="url(#enz-browser-earth)" fill="#5FD49A">

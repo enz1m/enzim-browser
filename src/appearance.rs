@@ -293,7 +293,6 @@ impl GlassLook {
         };
         for ((key, value), was) in GLASS_KEYS.into_iter().zip(self.values()).zip(held.values()) {
             if value != was {
-                // Two decimals, as the popup shows them.
                 let value =
                     value.map(|value| f64::from((value.clamp(0.0, 1.0) * 100.0).round()) / 100.0);
                 set_own(&mut file, "glass", key, value.map(toml_edit::Value::from));
@@ -321,8 +320,7 @@ fn set_own(
     match value {
         Some(value) => {
             let browser = file.entry("browser").or_insert_with(|| {
-                // Made here for the one table: `[browser.<table>]` alone,
-                // with no bare `[browser]` above it.
+                // Emit the nested table without an extra parent table.
                 let mut table = toml_edit::Table::new();
                 table.set_implicit(true);
                 toml_edit::Item::Table(table)
@@ -643,7 +641,6 @@ impl Appearance {
                             let _ = document.clear(role, mode);
                         }
                     }
-                    // Only a file gives this; there is nothing of it to write.
                     Colours::Custom => {}
                 }
             }
@@ -839,7 +836,6 @@ fn without_empty_tables(text: &str) -> String {
         kept.push_str(line);
         kept.push('\n');
     }
-    // What is written must still be the theme that was meant.
     if ThemeDocument::parse(&kept).is_ok() {
         kept
     } else {
@@ -910,7 +906,6 @@ mod tests {
                 height: Some(46.0),
                 width: None,
             },
-            // A strength is kept only with a grain frame.
             grain: GRAIN.2,
             radius: Some(18.0),
             toolbar: Some(70.0),
@@ -942,7 +937,6 @@ mod tests {
         );
         let document = load(&path).expect("reload");
         assert_eq!(Appearance::read(&document), chosen());
-        // The resolved theme carries the choices.
         let theme = document.resolve(EnzThemeMode::Light);
         let plain = EnzTheme::light().palette;
         assert_eq!(theme.palette.accent, SCHEMES[5].accent(EnzThemeMode::Light));
@@ -969,10 +963,8 @@ mod tests {
                 shine: 1.0
             }
         );
-        // So is the address bar's size.
         assert!(text.contains("[browser.address]\nheight = 46\n"), "{text}");
 
-        // Back to the defaults: the managed keys go, the others stay.
         save(&path, &Appearance::default()).expect("reset");
         let text = std::fs::read_to_string(&path).expect("reset file");
         assert!(text.contains("button = \"lg\""));
@@ -1020,11 +1012,9 @@ mod tests {
             (Some(300.0), Frame::Grain, GRAIN.1)
         );
 
-        // Saving with nothing changed changes nothing.
         save(&path, &shown).expect("save");
         assert_eq!(std::fs::read_to_string(&path).expect("file"), by_hand);
 
-        // One choice changes one key.
         shown.rail = Some(60.0);
         save(&path, &shown).expect("save");
         let text = std::fs::read_to_string(&path).expect("file");
@@ -1034,7 +1024,6 @@ mod tests {
             "{text}"
         );
 
-        // Choosing a scheme writes all of it, for both modes.
         shown.colours = Colours::Scheme(6);
         save(&path, &shown).expect("save");
         let document = load(&path).expect("load");
@@ -1046,7 +1035,6 @@ mod tests {
         }
         assert_eq!(Appearance::read(&document), shown);
 
-        // Giving the colours back to the desktop removes every one of them.
         shown.colours = Colours::Desktop;
         save(&path, &shown).expect("save");
         let text = std::fs::read_to_string(&path).expect("file");

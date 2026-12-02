@@ -36,9 +36,8 @@ made separately for each device/memory region. Exported dma-buf descriptors are
 also deduplicated by inode and retained as a separate, overlapping view.
 See the [DRM usage specification](https://docs.kernel.org/gpu/drm-usage-stats.html).
 
-On this Intel integrated GPU, GPU buffers use system memory. They may overlap
-process/shared-memory RAM; adding PSS and GPU counters would count some memory
-twice. The i915 residency counter tests whether an object currently has attached
+On integrated GPUs that use system memory, GPU buffers can overlap process and
+shared-memory RAM. PSS and GPU counters may count the same pages. The i915 residency counter tests whether an object currently has attached
 pages, so an idle residency reading of zero does not mean the browser has no
 allocated GPU buffers. Both capacity and residency are shown, following the
 [i915 accounting implementation](https://raw.githubusercontent.com/torvalds/linux/v6.18/drivers/gpu/drm/i915/i915_drm_client.c).

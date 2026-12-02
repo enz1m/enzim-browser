@@ -14,11 +14,8 @@ serde_json = "1"
 
 [features]
 default = ["wpe", "center"]
-# The browser as an app of the enzUI agent center: agents list, open, read and
-# work its pages through the center, which asks the person first. It connects
-# only when the center gave the browser a credential.
+# Agent Center access requires an enrolled credential and per-function consent.
 center = ["dep:enzui-agent"]
-# Native WPE is enabled in the normal browser build.
 wpe = ["enzui-webview/wpe"]
 benchmark = ["wpe", "enzui-webview/diagnostics"]
 
@@ -40,8 +37,7 @@ enzui-activity = { workspace = true }
 enzui-clipboard-runtime = { workspace = true }
 enzui-services = { workspace = true, features = ["secret-service"] }
 enzui-theme.workspace = true
-# portal-dbus: file choosers go through the desktop portal; the in-app one
-# remains for hosts without it.
+# Use the in-app chooser when the desktop portal is unavailable.
 enzui-widgets = { workspace = true, features = ["application-dbus", "portal-dbus"] }
 enzui-webview.workspace = true
 enzui-webkit.workspace = true
@@ -61,10 +57,8 @@ data-encoding = "2.11"
 rustix = { version = "1.1", features = ["process", "fs", "pipe"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "alloc"] }
 psl = "2"
-# The appearance file's own table beside the theme tokens.
 toml_edit = "0.25"
-# Blur behind a glass window frame: the window's own connection and the two
-# protocols that ask a compositor for it. All are in the graph through winit.
+# Glass frames request compositor blur through Wayland protocols.
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }

@@ -214,8 +214,6 @@ impl App {
                             Message::Chrome(crate::browser::Command::Pdf(action)),
                         ));
                     }
-                    // For a page's list of choices; dropped below unless
-                    // one is open.
                     use crate::browser::prompts::PromptCommand as P;
                     let list = match key.as_ref() {
                         iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown) => {
@@ -742,9 +740,7 @@ impl App {
                 }
                 self.prepare_navigation(action);
             } else {
-                // An error page stays until the page is left or loaded again:
-                // a zoom or a theme change sent to the view is no reason to
-                // take it down and show the nothing behind it.
+                // Keep the error page visible through zoom and theme changes.
                 let leaves = matches!(
                     action,
                     crate::webview_native::BrowserAction::Reload
@@ -777,8 +773,7 @@ impl App {
                     .gap(0.0)
                     .radius(self.frame_cut())
                     .show_close(false);
-                // The chrome paints a glass frame itself, see-through; the
-                // shell's own fill under it would close it.
+                // The shell fill would hide the chrome's transparent glass frame.
                 if self.welcome.is_none()
                     && matches!(
                         self.chrome_metrics().frame,
@@ -807,9 +802,7 @@ impl App {
             .height(iced::Length::Fill)
             .into()
         };
-        // Where the compositor paints the frame's glass, this hands it the
-        // frame each time the window is drawn. Always there, so a frame that
-        // turns to glass keeps its tree.
+        // Keep frame geometry mounted across switches to and from compositor glass.
         let content =
             enzui_widgets::desktop_glass::enz_desktop_glass(&self.backdrop().window_glass(), content)
                 .into_element();
@@ -885,7 +878,6 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
     if let iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) = event {
         return Some(Message::Chrome(crate::browser::Command::Pointer(position)));
     }
-    // The side buttons of a mouse.
     match event {
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
             return Some(Message::BrowserBack);
