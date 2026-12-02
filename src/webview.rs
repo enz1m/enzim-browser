@@ -752,6 +752,24 @@ impl WebViewService {
         self.sandbox_checks += 1;
     }
 
+    /// Drops a page whose worker has stopped, so the next navigation opens a
+    /// fresh one instead of failing on a closed command queue. Returns
+    /// whether a page was dropped.
+    pub(crate) fn reap_finished_native(&mut self) -> bool {
+        if !self
+            .native
+            .as_ref()
+            .is_some_and(crate::webview_native::NativePage::finished)
+        {
+            return false;
+        }
+        self.native = None;
+        self.native_scratch = None;
+        self.log
+            .push("native page worker stopped; opening a new page".to_owned());
+        true
+    }
+
     pub(crate) fn open_native(&mut self) {
         self.open_native_with_retention(true);
     }

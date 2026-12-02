@@ -33,6 +33,9 @@ pub(crate) struct App {
     pub(crate) web_system_font_ready: bool,
     pub(crate) web_system_font: Option<String>,
     pub(crate) pending_native_open: bool,
+    /// Pages reopened for one navigation after their worker stopped; a page
+    /// that keeps stopping is reported instead of reopened again.
+    pub(crate) stopped_page_reopens: u8,
     pub(crate) prepared_new_tab: Option<crate::prepared_tab::PreparedTab>,
     pub(crate) prepared_new_tab_due: Option<std::time::Instant>,
     pub(crate) address_preparation_until: Option<std::time::Instant>,
@@ -83,6 +86,7 @@ impl App {
             web_system_font_ready: false,
             web_system_font: None,
             pending_native_open: false,
+            stopped_page_reopens: 0,
             prepared_new_tab: None,
             prepared_new_tab_due: None,
             address_preparation_until: None,
@@ -504,6 +508,7 @@ impl App {
         if matches!(action, crate::webview_native::BrowserAction::Navigate(_)) {
             self.adopt_blank_prepared_tab();
         }
+        let action = self.reopen_stopped_page(action);
         if self.webview.borrow().native.is_none()
             && !matches!(
                 action,
@@ -585,6 +590,30 @@ impl App {
             }
         }
         self.flush_browser_navigation();
+    }
+
+    /// A page whose worker stopped (a renderer that never started, or a
+    /// failed graphics fallback) refuses every command. Drop it so this
+    /// navigation opens a new page; a reload or history step then loads the
+    /// tab's address again.
+    fn reopen_stopped_page(
+        &mut self,
+        action: crate::webview_native::BrowserAction,
+    ) -> crate::webview_native::BrowserAction {
+        use crate::webview_native::BrowserAction;
+        if self.stopped_page_reopens >= 2 || !self.webview.borrow_mut().reap_finished_native() {
+            return action;
+        }
+        self.stopped_page_reopens += 1;
+        let url = &self.browser.saved.tabs[self.browser.saved.active].url;
+        match action {
+            BrowserAction::Reload | BrowserAction::Back | BrowserAction::Forward
+                if !url.is_empty() && crate::browser::InternalPage::from_url(url).is_none() =>
+            {
+                BrowserAction::Navigate(url.clone())
+            }
+            action => action,
+        }
     }
 
     pub(crate) fn sync_web_theme(&self) {

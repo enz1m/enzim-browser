@@ -1660,6 +1660,11 @@ mod real {
                 .map_err(|e| format!("queue viewport resize: {e}"))
         }
 
+        /// Whether the page's worker has stopped, so it takes no more commands.
+        pub(crate) fn finished(&self) -> bool {
+            self.worker.commands.is_none() || self.worker.completed.load(Ordering::Acquire) != 0
+        }
+
         pub(crate) fn browse(
             &self,
             router: &ViewRouter,
@@ -5192,6 +5197,10 @@ mod real {
     }
 
     impl NativePage {
+        pub(crate) fn finished(&self) -> bool {
+            false
+        }
+
         pub(crate) fn browse(
             &self,
             _router: &ViewRouter,
