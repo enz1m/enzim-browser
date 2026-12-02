@@ -205,8 +205,45 @@ pub(crate) fn external_link(json: &str) -> Option<String> {
     (link.len() <= 2048 && EXTERNAL_SCHEMES.contains(&parsed.scheme())).then_some(link)
 }
 
+/// A page's navigation to another application's link, to hand on: at most one every two seconds
+/// (a page can't fire a stream of app launches)
+pub(crate) fn handed_on_link(link: &str) -> Option<String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let last = LAST_MS.load(Ordering::Relaxed);
+    if link.len() > 8192 || now.saturating_sub(last) < 2000 {
+        return None;
+    }
+    LAST_MS.store(now, Ordering::Relaxed);
+    Some(link.to_owned())
+}
+
+/// On the phone (enzUI Mobile OS): an Android app takes links the Linux apps don't (an app's own
+/// scheme, intent: and market: links), through the phone service
+const ANDROID_OPEN: &str = "/usr/local/bin/enzui-android-open";
+
+fn open_in_android_app(link: &str) -> bool {
+    let scheme = link.split(':').next().unwrap_or_default().to_ascii_lowercase();
+    if EXTERNAL_SCHEMES.contains(&scheme.as_str()) || !std::path::Path::new(ANDROID_OPEN).exists() {
+        return false;
+    }
+    std::process::Command::new(ANDROID_OPEN)
+        .arg(link)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 fn open_external(link: String) -> Result<(), String> {
     use enzui_core::portal::open_uri::{OpenUri, OpenUriRequest};
+    if open_in_android_app(&link) {
+        return Ok(());
+    }
     let uri = OpenUri::parse(link).map_err(|error| format!("{error:?}"))?;
     let mut backend = enzui_core::portal::open_uri::desktop_launcher::host_open_uri_backend();
     let mut pending = OpenUriRequest::new(uri, enzui_core::portal::parent::PortalParent::None)

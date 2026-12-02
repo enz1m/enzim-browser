@@ -2721,6 +2721,11 @@ impl App {
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimExternalLink" => {
                     external_link = actions::external_link(&json);
                 }
+                // a navigation to another application's link (a sign-in answering the app that
+                // started it, intent: / market:): the engine stopped it, it goes on from here
+                PageEvent::ExternalLink(link) => {
+                    external_link = actions::handed_on_link(link.url.expose_secret());
+                }
                 PageEvent::Authentication(challenge) => {
                     self.browser.sign_in = Some(prompts::SignIn::new(challenge));
                     self.browser.panel = Panel::SignIn;
