@@ -38,16 +38,31 @@ def artifacts(messages, target):
     return binary, guard
 
 
-def install(messages, target, prefix):
+def launcher(target):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', target):
         raise ValueError('invalid executable name')
+    resources = Path(__file__).resolve().parents[2] / 'resources'
+    lines = ['#!/bin/sh']
+    for filename in ['startup-glibc.env', 'startup-wpe.env']:
+        for line in (resources / filename).read_text().splitlines():
+            name, value = line.split('=', 1)
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+                raise ValueError('invalid startup environment variable')
+            lines.append(f'if [ "${{{name}+x}}" != x ]; then export {name}={shlex.quote(value)}; fi')
+    binary = shlex.quote('/app/libexec/enzim-browser/' + target)
+    lines.append(f'exec /usr/local/bin/enzim-webkit-run --abi=1 -- {binary} "$@"')
+    return '\n'.join(lines) + '\n'
+
+
+def install(messages, target, prefix):
+    script = launcher(target)
     binary, guard = artifacts(messages, target)
     for directory in ['bin', 'libexec/enzim-browser', 'lib/wpe-extensions']:
         (prefix / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, prefix / 'libexec/enzim-browser' / target)
     shutil.copy2(guard, prefix / 'lib/wpe-extensions' / GUARD)
     wrapper = prefix / 'bin' / target
-    wrapper.write_text('#!/bin/sh\nexec /usr/local/bin/enzim-webkit-run --abi=1 -- ' + shlex.quote('/app/libexec/enzim-browser/' + target) + ' "$@"\n')
+    wrapper.write_text(script)
     wrapper.chmod(0o755)
 
 
