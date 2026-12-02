@@ -33,6 +33,8 @@ const MODELS_WIDTH: f32 = 270.0;
 const MODELS_HEIGHT: f32 = 300.0;
 /// Below this window width the panel stands in for the page.
 const NARROW: f32 = 760.0;
+/// The width of the resize handle between the panel and the page.
+const HANDLE: f32 = 8.0;
 const BODY: f32 = 13.0;
 const SMALL: f32 = 12.0;
 const TINY: f32 = 11.0;
@@ -89,6 +91,24 @@ impl crate::App {
             .into_element()
     }
 
+    /// The width the open panel takes beside the page, including its
+    /// resize handle; zero when closed or shown in the page's place.
+    pub(crate) fn assistant_slot_width(&self) -> f32 {
+        if !self.assistant_offered()
+            || !self.assistant.open
+            || self.assistant.chat.is_none()
+            || self.browser.viewport.width < NARROW
+        {
+            return 0.0;
+        }
+        self.assistant_panel_width() + HANDLE
+    }
+
+    fn assistant_panel_width(&self) -> f32 {
+        let most = (self.browser.viewport.width * 0.6).clamp(super::MIN_WIDTH, super::MAX_WIDTH);
+        self.browser.saved.assistant.width.clamp(super::MIN_WIDTH, most)
+    }
+
     /// The page frame with the panel beside it, on the side away from the
     /// tabs.
     ///
@@ -115,9 +135,8 @@ impl crate::App {
         let right = self.assistant_on_right();
         let slot: Element<'a, Message> = match chat {
             Some(chat) => {
-                let most = (self.browser.viewport.width * 0.6).clamp(super::MIN_WIDTH, super::MAX_WIDTH);
-                let width = self.browser.saved.assistant.width.clamp(super::MIN_WIDTH, most);
-                let handle = mouse_area(container(space()).width(8).height(Length::Fill))
+                let width = self.assistant_panel_width();
+                let handle = mouse_area(container(space()).width(HANDLE).height(Length::Fill))
                     .on_press(m(Msg::ResizeStart))
                     .interaction(iced::mouse::Interaction::ResizingHorizontally);
                 let panel = container(self.assistant_panel(chat)).width(width).height(Length::Fill);

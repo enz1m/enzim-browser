@@ -194,7 +194,7 @@ impl App {
             Some(Layout::Icons) => 56.0,
             _ => 0.0,
         };
-        (self.browser.viewport.width - 20.0 - rail).max(180.0)
+        (self.browser.viewport.width - 20.0 - rail - self.assistant_slot_width()).max(180.0)
     }
     pub(super) fn internal_page_view(&self, page: InternalPage) -> Element<'_, Message> {
         match page {
