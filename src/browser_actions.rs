@@ -221,28 +221,30 @@ pub(crate) fn handed_on_link(link: &str) -> Option<String> {
     Some(link.to_owned())
 }
 
-/// On the phone (enzUI Mobile OS): an Android app takes links the Linux apps don't (an app's own
-/// scheme, intent: and market: links), through the phone service
-const ANDROID_OPEN: &str = "/usr/local/bin/enzui-android-open";
+/// On the phone (enzUI Mobile OS) the browser runs apart from the system, on its own bus: the shell
+/// takes the links it hands on over this socket (calls, texts and mail to the phone's apps, an
+/// app's own scheme, intent: and market: links to the Android app that takes them)
+const PHONE_LINK_SOCKET: &str = "/tmp/enzui-open-link.sock";
 
-fn open_in_android_app(link: &str) -> bool {
-    let scheme = link.split(':').next().unwrap_or_default().to_ascii_lowercase();
-    if EXTERNAL_SCHEMES.contains(&scheme.as_str()) || !std::path::Path::new(ANDROID_OPEN).exists() {
-        return false;
+/// `Some(handled)` on the phone, `None` elsewhere
+fn open_through_phone(link: &str) -> Option<bool> {
+    use std::io::{BufRead, BufReader, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(PHONE_LINK_SOCKET).ok()?;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(20)));
+    if writeln!(stream, "{link}").is_err() {
+        return Some(false);
     }
-    std::process::Command::new(ANDROID_OPEN)
-        .arg(link)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+    let mut reply = String::new();
+    let _ = BufReader::new(stream).read_line(&mut reply);
+    Some(reply.trim() == "ok")
 }
 
 fn open_external(link: String) -> Result<(), String> {
     use enzui_core::portal::open_uri::{OpenUri, OpenUriRequest};
-    if open_in_android_app(&link) {
-        return Ok(());
+    match open_through_phone(&link) {
+        Some(true) => return Ok(()),
+        Some(false) => return Err("no app on the phone takes it".into()),
+        None => {}
     }
     let uri = OpenUri::parse(link).map_err(|error| format!("{error:?}"))?;
     let mut backend = enzui_core::portal::open_uri::desktop_launcher::host_open_uri_backend();
