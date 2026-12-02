@@ -164,13 +164,7 @@ pub(super) fn stream(
                         return Ok(());
                     }
                     Ok((1, _)) => return Err("The system AI request was cancelled.".into()),
-                    Ok((_, result)) => {
-                        return Err(result
-                            .get("message")
-                            .and_then(|value| <&str>::try_from(value).ok())
-                            .unwrap_or("System AI could not complete the request.")
-                            .to_owned());
-                    }
+                    Ok((_, result)) => return Err(failure(&result)),
                     Err(zbus::Error::MethodError(name, _, _))
                         if name.as_str() == "org.enzimos.AI1.Error.Busy" =>
                     {
@@ -188,16 +182,63 @@ pub(super) fn stream(
         tokio::select! {
             biased;
             () = cancelled => Ok(()),
-            result = tokio::time::timeout(Duration::from_secs(135), request) => {
+            // The broker's own limit starts after the person answers its consent
+            // prompt, which may wait up to five minutes.
+            result = tokio::time::timeout(Duration::from_secs(450), request) => {
                 result.unwrap_or_else(|_| Err("System AI stopped answering.".into()))
             }
         }
     })
 }
 
+/// A sentence for a failed request, from the broker's error name and reason.
+fn failure(result: &Options) -> String {
+    let text = |key: &str| {
+        result
+            .get(key)
+            .and_then(|value| <&str>::try_from(value).ok())
+            .unwrap_or_default()
+    };
+    match (text("error"), text("reason")) {
+        ("Denied", _) => "Browser was not allowed to use the system AI.".into(),
+        ("Disabled", _) => "System AI is turned off in Settings.".into(),
+        ("NotInstalled", _) => "System AI has no text model installed.".into(),
+        ("Busy", _) => "System AI is busy. Try again in a moment.".into(),
+        ("TooLarge", _) => "The conversation exceeds the system AI request limit.".into(),
+        ("Internal", "timeout") => "System AI took too long to answer. Try again.".into(),
+        ("Internal", "worker-out-of-memory") => {
+            "System AI ran out of memory. Close some apps and try again.".into()
+        }
+        _ => "System AI could not complete the request.".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failures_read_as_sentences() {
+        let text = |value: &str| {
+            OwnedValue::try_from(zbus::zvariant::Value::from(value)).expect("string value")
+        };
+        let result = |error: &str, reason: &str| -> Options {
+            HashMap::from([
+                ("error".to_owned(), text(error)),
+                ("reason".to_owned(), text(reason)),
+                ("message".to_owned(), text("the request timed out")),
+            ])
+        };
+        assert_eq!(
+            failure(&result("Internal", "timeout")),
+            "System AI took too long to answer. Try again."
+        );
+        assert!(failure(&result("Denied", "")).starts_with("Browser was not allowed"));
+        assert_eq!(
+            failure(&Options::new()),
+            "System AI could not complete the request."
+        );
+    }
 
     #[test]
     fn keeps_function_exchanges_intact_when_trimming_context() {
