@@ -74,6 +74,7 @@ fn valid_id(id: &str) -> bool {
 struct Active {
     entry: Entry,
     paths: Paths,
+    session: crate::session_save::Session,
     _lock: Option<std::fs::File>,
 }
 static ACTIVE: OnceLock<Active> = OnceLock::new();
@@ -94,9 +95,19 @@ fn selected() -> &'static Active {
             data: home("XDG_DATA_HOME", ".local/share").join("enzim-browser"),
             cache: home("XDG_CACHE_HOME", ".cache").join("enzim-browser"),
         },
+        session: Default::default(),
         _lock: None,
     })
 }
+pub(crate) fn session() -> &'static crate::session_save::Session {
+    &selected().session
+}
+pub(crate) fn finish_session_saves() {
+    if let Some(active) = ACTIVE.get() {
+        active.session.finish();
+    }
+}
+
 pub(crate) fn paths() -> &'static Paths {
     &selected().paths
 }
@@ -163,6 +174,7 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
         .set(Active {
             entry,
             paths,
+            session: Default::default(),
             _lock: Some(lock),
         })
         .map_err(|_| "A profile was already selected.".to_owned())?;

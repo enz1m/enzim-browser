@@ -1,0 +1,251 @@
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use crate::browser::Saved;
+use tokio::sync::watch;
+
+pub(crate) struct Session {
+    writer: Mutex<Option<Writer>>,
+    errors: watch::Sender<Option<String>>,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self {
+            writer: Mutex::default(),
+            errors: watch::Sender::new(None),
+        }
+    }
+}
+
+impl Session {
+    pub(crate) fn save(&self, path: &Path, snapshot: Saved) -> io::Result<()> {
+        let mut writer = lock(&self.writer);
+        if writer.is_none() {
+            let path = path.to_owned();
+            let errors = self.errors.clone();
+            *writer = Some(Writer::spawn(move |snapshot| {
+                if let Err(error) = publish(&path, snapshot) {
+                    eprintln!("Browser session: {error}");
+                    errors.send_replace(Some(error.to_string()));
+                }
+            })?);
+        }
+        let Some(active) = writer.as_ref() else {
+            unreachable!("session writer was initialized");
+        };
+        if active.submit(snapshot) {
+            Ok(())
+        } else {
+            *writer = None;
+            Err(io::Error::other("Session writer stopped"))
+        }
+    }
+
+    pub(crate) fn latest(&self) -> Option<Arc<Saved>> {
+        let writer = lock(&self.writer);
+        let writer = writer.as_ref()?;
+        lock(&writer.mailbox).latest.clone()
+    }
+
+    // Called after the event loop returns, when there are no more save producers.
+    pub(crate) fn finish(&self) {
+        let writer = lock(&self.writer).take();
+        drop(writer);
+    }
+
+    fn errors(&self) -> watch::Receiver<Option<String>> {
+        let mut receiver = self.errors.subscribe();
+        receiver.mark_changed();
+        receiver
+    }
+}
+
+#[derive(Default)]
+struct Mailbox {
+    latest: Option<Arc<Saved>>,
+    pending: bool,
+}
+
+struct Writer {
+    mailbox: Arc<Mutex<Mailbox>>,
+    wake: Option<mpsc::SyncSender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Writer {
+    fn spawn(mut write: impl FnMut(&Saved) + Send + 'static) -> io::Result<Self> {
+        let (wake, ready) = mpsc::sync_channel(1);
+        let mailbox = Arc::new(Mutex::new(Mailbox::default()));
+        let worker_mailbox = Arc::clone(&mailbox);
+        let worker = thread::Builder::new()
+            .name("browser-session-save".into())
+            .spawn(move || {
+                while ready.recv().is_ok() {
+                    let snapshot = {
+                        let mut mailbox = lock(&worker_mailbox);
+                        if !std::mem::take(&mut mailbox.pending) {
+                            continue;
+                        }
+                        mailbox.latest.clone()
+                    };
+                    if let Some(snapshot) = snapshot {
+                        write(&snapshot);
+                        let mut mailbox = lock(&worker_mailbox);
+                        if !mailbox.pending {
+                            mailbox.latest = None;
+                        }
+                    }
+                }
+            })?;
+        Ok(Self {
+            mailbox,
+            wake: Some(wake),
+            worker: Some(worker),
+        })
+    }
+
+    fn submit(&self, snapshot: Saved) -> bool {
+        let Some(wake) = &self.wake else {
+            return false;
+        };
+        let old = {
+            let mut mailbox = lock(&self.mailbox);
+            mailbox.pending = true;
+            mailbox.latest.replace(Arc::new(snapshot))
+        };
+        drop(old);
+        !matches!(wake.try_send(()), Err(mpsc::TrySendError::Disconnected(())))
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        drop(self.wake.take());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+pub(super) fn publish(path: &Path, snapshot: &Saved) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("The session path has no parent."))?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(parent)?;
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
+    let bytes = serde_json::to_vec_pretty(snapshot)?;
+    enzui_core::atomic_state::save_atomic_raw(path, &bytes)
+}
+
+pub(crate) fn watch_errors() -> impl iced::futures::Stream<Item = String> {
+    let receiver = crate::browser_profile::session().errors();
+    iced::futures::stream::unfold(receiver, |mut receiver| async move {
+        loop {
+            receiver.changed().await.ok()?;
+            let error = receiver.borrow_and_update().clone();
+            if let Some(error) = error {
+                return Some((error, receiver));
+            }
+        }
+    })
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn session_writer_coalesces_in_order_and_drains_on_shutdown() {
+        let (started, saved) = mpsc::channel();
+        let (release, stalled) = mpsc::channel();
+        let writer = Writer::spawn(move |snapshot| {
+            started.send(snapshot.active).expect("save observer");
+            if snapshot.active == 1 {
+                stalled
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("release first write");
+            }
+        })
+        .expect("start session writer");
+        let session = Session {
+            writer: Mutex::new(Some(writer)),
+            ..Session::default()
+        };
+        let path = Path::new("session.json");
+        let snapshot = |active| Saved {
+            active,
+            ..Saved::default()
+        };
+        session
+            .save(path, snapshot(1))
+            .expect("submit first session");
+        assert_eq!(
+            saved
+                .recv_timeout(Duration::from_secs(5))
+                .expect("first write"),
+            1
+        );
+        session
+            .save(path, snapshot(2))
+            .expect("submit second session");
+        session
+            .save(path, snapshot(3))
+            .expect("submit latest session");
+        let latest = session.latest().map(|value| value.active);
+        release.send(()).expect("release writer");
+        assert_eq!(latest, Some(3));
+        session.finish();
+        assert_eq!(saved.try_iter().collect::<Vec<_>>(), [3]);
+    }
+
+    #[test]
+    fn session_writer_publishes_last_snapshot_before_returning() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = std::env::temp_dir().join(format!(
+            "session-save-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock")
+                .as_nanos(),
+        ));
+        std::fs::create_dir(&path).expect("create isolated session directory");
+        let file = path.join("session.json");
+        let session = Session::default();
+        for active in 1..=4 {
+            session
+                .save(
+                    &file,
+                    Saved {
+                        active,
+                        ..Saved::default()
+                    },
+                )
+                .expect("submit session");
+        }
+        session.finish();
+
+        let payload = std::fs::read(&file).expect("read committed session");
+        let saved: Saved = serde_json::from_slice(&payload).expect("valid session");
+        assert_eq!(saved.active, 4);
+        let mode = std::fs::metadata(&file)
+            .expect("session file mode")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        std::fs::remove_file(file).expect("remove session fixture");
+        std::fs::remove_dir(path).expect("remove the session directory");
+    }
+}

@@ -658,9 +658,14 @@ impl Browser {
         #[cfg(test)]
         let mut saved = Saved::default();
         #[cfg(not(test))]
-        let mut saved: Saved = std::fs::read(state_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+        let mut saved: Saved = crate::browser_profile::session()
+            .latest()
+            .map(|latest| latest.as_ref().clone())
+            .or_else(|| {
+                std::fs::read(state_path())
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            })
             .unwrap_or_default();
         if saved.welcome_version.is_none() {
             saved.welcome_version = Some(if state_path().exists() { 1 } else { 0 });
@@ -827,34 +832,43 @@ impl Browser {
         }
         self.normalize_tab_order();
         self.saved.downloads = self.downloads.archive();
-        self.save_to(&state_path());
-    }
-    fn save_to(&mut self, path: &std::path::Path) {
         if self.private || !self.history_ready {
             return;
         }
-        let result = (|| -> std::io::Result<()> {
-            let parent = path
-                .parent()
-                .ok_or_else(|| std::io::Error::other("The session path has no parent."))?;
-            std::fs::create_dir_all(parent)?;
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
-            let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-            let mut saved = self.saved.clone();
-            for tab in &mut saved.tabs {
-                if tab.page_copy.take().is_some() {
-                    tab.url.clear();
-                    tab.title = "New tab".into();
-                }
+        if let Err(error) =
+            crate::browser_profile::session().save(&state_path(), self.session_snapshot())
+        {
+            self.session_save_error(&error.to_string());
+        }
+    }
+
+    fn session_snapshot(&self) -> Saved {
+        let mut saved = self.saved.clone();
+        saved.history = Vec::new();
+        for tab in &mut saved.tabs {
+            tab.favicon = None;
+            if tab.page_copy.take().is_some() {
+                tab.url.clear();
+                tab.title = "New tab".into();
             }
-            std::fs::write(&tmp, serde_json::to_vec_pretty(&saved)?)?;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-            std::fs::rename(tmp, path)
-        })();
-        if let Err(e) = result {
-            self.toasts
-                .error("session", format!("Could not save session: {e}"));
+        }
+        for bookmark in &mut saved.bookmarks {
+            bookmark.favicon = None;
+            bookmark.page_copy = None;
+        }
+        saved
+    }
+
+    pub(crate) fn session_save_error(&mut self, error: &str) {
+        self.toasts
+            .error("session", format!("Could not save session: {error}"));
+    }
+
+    #[cfg(test)]
+    fn save_to(&mut self, path: &std::path::Path) {
+        if !self.private && self.history_ready {
+            crate::session_save::publish(path, &self.session_snapshot())
+                .expect("persist test session");
         }
     }
 }

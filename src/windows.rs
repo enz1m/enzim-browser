@@ -28,6 +28,7 @@ pub(crate) enum Event {
     Close(window::Id),
     NativeReady,
     NotificationsRetired,
+    SessionSaveFailed(String),
     A11y(enzui_core::app_runtime::AccessibilityWake),
     #[cfg(feature = "center")]
     Agent(agent::AgentEvent),
@@ -358,6 +359,12 @@ impl Windows {
             }
             #[cfg(feature = "center")]
             Event::Agent(event) => self.agent_event(event),
+            Event::SessionSaveFailed(error) => {
+                for app in self.apps.values_mut().filter(|app| !app.browser.private) {
+                    app.browser.session_save_error(&error);
+                }
+                Task::none()
+            }
             Event::NotificationsRetired => {
                 self.retiring_notifications = self.retiring_notifications.saturating_sub(1);
                 if self.apps.is_empty() && self.retiring_notifications == 0 {
@@ -795,6 +802,13 @@ impl Windows {
                     webview_native::notification_subscription().map(|()| Event::NativeReady),
                     webview_native::main_thread_subscription().map(|()| Event::NativeReady),
                     enzui_core::app_runtime::accessibility_wake_subscription(Event::A11y),
+                    if self.chooser.is_none() && self.apps.values().any(|app| !app.browser.private)
+                    {
+                        iced::Subscription::run(crate::session_save::watch_errors)
+                            .map(Event::SessionSaveFailed)
+                    } else {
+                        Subscription::none()
+                    },
                     self.agent_subscription(),
                 ]),
         )

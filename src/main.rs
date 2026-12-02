@@ -43,6 +43,7 @@ mod profiles;
 mod routes;
 mod search;
 mod search_suggestions;
+mod session_save;
 mod site_permissions;
 mod update;
 mod web_fonts;
@@ -470,6 +471,7 @@ pub(crate) fn main() -> iced::Result {
         .subscription(windows::Windows::subscription)
         .run()
     });
+    browser_profile::finish_session_saves();
     let _ = enzui_clipboard_runtime::keep_clipboard_after_exit();
     result
 }
