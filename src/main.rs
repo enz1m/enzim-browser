@@ -84,12 +84,12 @@ pub(crate) fn main() -> iced::Result {
             std::env::var_os("XDG_CONFIG_HOME"),
             std::env::var_os("HOME"),
         )
-        && let Err(error) = appearance::link_desktop_theme(
+        && let Err(error) = appearance::remove_desktop_theme_link(
             std::path::Path::new(&config),
             std::path::Path::new(&home),
         )
     {
-        eprintln!("Could not follow the desktop theme: {error}");
+        eprintln!("Could not remove the old desktop theme link: {error}");
     }
     allocator::configure_startup();
     if let Some(index) = std::env::args().position(|arg| arg == "--write-desktop-entry") {
