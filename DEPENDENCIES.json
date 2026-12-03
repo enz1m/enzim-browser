@@ -29,6 +29,9 @@
     "source_pin": "../../enzui-webkit/runtime/engine.json",
     "source_pin_sha256": "87ce3d7bf7647879f909d01d405496eef656d9afe06f99b46bfde69636a6f244"
   },
+  "flatpak_runtime": {
+    "source_commit": "c4fec31cce55292933650882fcfe1aa11cc619e3"
+  },
   "bundled_connectors": {
     "bitwarden": {
       "manifest": "assets/connectors/bitwarden.json",

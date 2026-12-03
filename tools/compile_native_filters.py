@@ -92,7 +92,7 @@ def main():
         version = configparser.ConfigParser(interpolation=None)
         with (runtime / 'share/enzim-webkit/runtime.ini').open() as descriptor:
             version.read_file(descriptor)
-        if version['Runtime']['SourceCommit'] != metadata['native_runtime']['source_commit']:
+        if version['Runtime']['SourceCommit'] != metadata['flatpak_runtime']['source_commit']:
             raise ValueError('The Flatpak SDK does not match the Browser engine source pin')
         compile_filters(args.output.resolve(), runtime)
         return
