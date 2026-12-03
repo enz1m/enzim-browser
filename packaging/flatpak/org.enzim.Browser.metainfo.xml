@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.14" date="2026-12-03">
+      <description><p>Browser opens its window sooner while checking whether WebKit can start an isolated renderer.</p></description>
+    </release>
     <release version="0.1.13" date="2026-12-03">
       <description><p>Browser follows desktop theme changes while it is open, including light and dark mode and the accent colour.</p></description>
     </release>
