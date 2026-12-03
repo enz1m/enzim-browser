@@ -169,6 +169,7 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
         }
     };
     let lock = profile_lock(&paths)?;
+    crate::session_save::remove_stale_stages(&paths.config);
     remember_active(&entry);
     ACTIVE
         .set(Active {

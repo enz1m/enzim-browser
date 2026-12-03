@@ -141,6 +141,50 @@ pub(super) fn publish(path: &Path, snapshot: &Saved) -> io::Result<()> {
     enzui_core::atomic_state::save_atomic_raw(path, &bytes)
 }
 
+/// Removes staged session writes that a crashed instance left beside the
+/// session file: `session.json.tmp-<pid>-<seq>-<nanos>` from the atomic
+/// writer and `session.<pid>.tmp` from older versions. Call only while holding
+/// the profile lock, so no other instance can be writing them. Returns how many
+/// were removed.
+pub(crate) fn remove_stale_stages(dir: &Path) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let uid = rustix::process::getuid().as_raw();
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !stale_stage_name(name) {
+            continue;
+        }
+        let Ok(metadata) = entry.path().symlink_metadata() else {
+            continue;
+        };
+        if metadata.file_type().is_file()
+            && metadata.uid() == uid
+            && std::fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn stale_stage_name(name: &str) -> bool {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    if let Some(rest) = name.strip_prefix("session.json.tmp-") {
+        let parts: Vec<&str> = rest.split('-').collect();
+        return parts.len() == 3 && parts.iter().all(|part| digits(part));
+    }
+    name.strip_prefix("session.")
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(digits)
+}
+
 pub(crate) fn watch_errors() -> impl iced::futures::Stream<Item = String> {
     let receiver = crate::browser_profile::session().errors();
     iced::futures::stream::unfold(receiver, |mut receiver| async move {
@@ -247,5 +291,55 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_file(file).expect("remove session fixture");
         std::fs::remove_dir(path).expect("remove the session directory");
+    }
+
+    #[test]
+    fn stale_session_stages_are_removed_and_nothing_else() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!(
+            "session-stages-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock")
+                .as_nanos(),
+        ));
+        std::fs::create_dir(&dir).expect("create isolated session directory");
+        let stale = [
+            "session.json.tmp-4242-3-1764720000000000000",
+            "session.4242.tmp",
+        ];
+        let kept = [
+            "session.json",
+            "session.json.tmp-4242-3",
+            "session.json.tmp-abc-1-2",
+            "session.json.lock",
+            "session.x.tmp",
+            "bookmarks.json.tmp-4242-3-17",
+            "other.4242.tmp",
+        ];
+        for name in stale.iter().chain(&kept) {
+            std::fs::write(dir.join(name), b"{}").expect("write fixture");
+        }
+        let outside = dir.join("outside");
+        std::fs::write(&outside, b"keep").expect("write link target");
+        symlink(&outside, dir.join("session.json.tmp-1-2-3")).expect("link fixture");
+        assert_eq!(remove_stale_stages(&dir), 2);
+        for name in stale {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        for name in kept {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        assert!(
+            dir.join("session.json.tmp-1-2-3")
+                .symlink_metadata()
+                .is_ok()
+        );
+        assert_eq!(std::fs::read(&outside).expect("link target"), b"keep");
+        for name in kept.iter().chain(&["outside", "session.json.tmp-1-2-3"]) {
+            std::fs::remove_file(dir.join(name)).expect("remove fixture");
+        }
+        std::fs::remove_dir(dir).expect("remove the session directory");
     }
 }
