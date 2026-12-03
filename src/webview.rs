@@ -905,6 +905,10 @@ impl WebViewService {
         }
     }
 
+    pub(crate) fn navigation_error(&self) -> Option<&str> {
+        crate::startup::renderer_probe::failure().or(self.native_error.as_deref())
+    }
+
     pub(crate) fn apply_native_metadata(
         &mut self,
         metadata: std::sync::Arc<crate::webview_native::NativeMetadata>,

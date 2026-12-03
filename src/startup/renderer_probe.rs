@@ -52,6 +52,10 @@ pub(crate) fn wait() -> Result<(), String> {
     PROBE.get().map_or(Ok(()), |result| result.wait().clone())
 }
 
+pub(crate) fn failure() -> Option<&'static str> {
+    PROBE.get()?.get()?.as_ref().err().map(String::as_str)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

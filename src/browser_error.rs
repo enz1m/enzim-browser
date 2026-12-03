@@ -3,6 +3,25 @@ use iced::widget::{column, container, row, text};
 
 impl App {
     pub(super) fn navigation_error_view(&self, error: &str) -> Element<'_, Message> {
+        if let Some(reason) = crate::startup::renderer_probe::failure() {
+            let palette = &self.look().palette;
+            let body = column![
+                glyph("shield-alert", 38.),
+                text("WebKit could not start").size(28).font(
+                    enzui_theme::text_defaults::font(
+                        enzui_theme::FontRole::Ui,
+                        enzui_theme::WeightRung::Semibold,
+                    )
+                ),
+                text(reason).size(14).color(palette.text_muted),
+                text("Restart Browser to run the renderer check again.")
+                    .size(14)
+                    .color(palette.text_muted),
+            ]
+            .spacing(16)
+            .width(Length::Fill);
+            return self.error_page(body.into());
+        }
         match self.webview.borrow().native_worker_error.clone() {
             Some(crate::webview_native::NativeWorkerError::Renderer { memory }) => {
                 return self.page_stopped_view(memory);

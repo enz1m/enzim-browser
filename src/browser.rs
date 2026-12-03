@@ -3455,11 +3455,11 @@ impl App {
                         "loader",
                         "Certificate details appear after this connection is established.",
                     ));
-                } else if let Some(error) = &service.native_error {
+                } else if let Some(error) = service.navigation_error() {
                     body = body.push(popup_info(
                         "Connection unavailable",
                         "shield-alert",
-                        error.clone(),
+                        error.to_owned(),
                     ));
                 } else if let Some(tls) = &service.tls {
                     body = body.push(
@@ -4222,7 +4222,7 @@ impl App {
             InternalPage::from_url(&self.browser.saved.tabs[self.browser.saved.active].url)
         {
             self.internal_page_view(page)
-        } else if let Some(error) = self.webview.borrow().native_error.clone() {
+        } else if let Some(error) = self.webview.borrow().navigation_error().map(str::to_owned) {
             self.navigation_error_view(&error)
         } else {
             let page = self.webview.borrow().live_view.map_or_else(
