@@ -50,6 +50,7 @@ def launcher(target):
                 raise ValueError('invalid startup environment variable')
             lines.append(f'if [ "${{{name}+x}}" != x ]; then export {name}={shlex.quote(value)}; fi')
     binary = shlex.quote('/app/libexec/enzim-browser/' + target)
+    lines.append('export ENZIM_WEBKIT_DEFER_RENDERER_PROBE=1')
     lines.append(f'exec /usr/local/bin/enzim-webkit-run --abi=1 -- {binary} "$@"')
     return '\n'.join(lines) + '\n'
 

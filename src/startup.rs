@@ -1,6 +1,9 @@
 use crate::browser::{Saved, TabInfo, next_tab_key};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "wpe")]
+pub(crate) mod renderer_probe;
+
 #[cfg(target_os = "linux")]
 pub(crate) fn prepare_descriptor_table() {
     if std::env::var_os("ENZIM_PREPARE_FD_TABLE").is_some_and(|value| value == "1") {

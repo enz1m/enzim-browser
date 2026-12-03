@@ -92,6 +92,8 @@ pub(crate) fn main() -> iced::Result {
         eprintln!("Could not remove the old desktop theme link: {error}");
     }
     allocator::configure_startup();
+    #[cfg(feature = "wpe")]
+    startup::renderer_probe::start();
     if let Some(index) = std::env::args().position(|arg| arg == "--write-desktop-entry") {
         let Some(path) = std::env::args().nth(index + 1) else {
             eprintln!("--write-desktop-entry needs a path");
@@ -117,7 +119,8 @@ pub(crate) fn main() -> iced::Result {
     }
     #[cfg(feature = "benchmark")]
     if std::env::args().any(|arg| arg == "--filter-memory-bench") {
-        let result = webview_scratch::SecureScratch::open_for_native_webview()
+        let result = startup::renderer_probe::wait()
+            .and_then(|()| webview_scratch::SecureScratch::open_for_native_webview())
             .and_then(|scratch| filter_memory_bench::run(scratch.path().to_path_buf()));
         match result {
             Ok(value) => eprintln!("FILTER_MEMORY_BENCH {value}"),

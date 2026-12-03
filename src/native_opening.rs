@@ -87,6 +87,9 @@ impl OpeningWorkerLoop {
             return Err(None);
         }
         if self.resources.is_none() {
+            if !crate::startup::renderer_probe::finished() {
+                return Ok(None);
+            }
             self.resources = Some(opening_resources().map_err(Some)?);
         }
         let resources = self.resources.as_ref().expect("opening resources");

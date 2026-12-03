@@ -2023,6 +2023,7 @@ mod real {
     }
 
     fn shared_display() -> Result<std::rc::Rc<HeadlessDisplay>, String> {
+        crate::startup::renderer_probe::wait()?;
         std::thread_local! {
             static DISPLAY: std::cell::RefCell<std::rc::Weak<HeadlessDisplay>> = const { std::cell::RefCell::new(std::rc::Weak::new()) };
         }
