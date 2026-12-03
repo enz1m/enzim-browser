@@ -270,6 +270,7 @@ fn global(ip: IpAddr) -> bool {
 
 /// GETs `url` from a public address, following up to three redirects.
 fn get(url: &str, limit: usize, kind: &str) -> Option<(String, Vec<u8>)> {
+    crate::startup::renderer_probe::wait().ok()?;
     let mut current = url::Url::parse(url).ok()?;
     for _ in 0..4 {
         if !matches!(current.scheme(), "http" | "https") || !current.username().is_empty() {

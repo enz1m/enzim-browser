@@ -104,6 +104,7 @@ fn sign_in_with(
     save: impl Fn(&Value) -> Result<(), String>,
 ) {
     let outcome = (|| -> Result<String, String> {
+        crate::startup::renderer_probe::wait()?;
         let listener = std::net::TcpListener::bind(("127.0.0.1", PORT))
             .or_else(|_| std::net::TcpListener::bind(("127.0.0.1", 0)))
             .map_err(|_| "No loopback port for the sign-in.".to_owned())?;
@@ -344,6 +345,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
 }
 
 fn post(url: &str, body: &str) -> Result<(u32, Vec<u8>), String> {
+    crate::startup::renderer_probe::wait()?;
     let mut easy = curl::easy::Easy::new();
     let mut out = Vec::new();
     let run = |easy: &mut curl::easy::Easy, out: &mut Vec<u8>| -> Result<(), curl::Error> {
@@ -408,6 +410,7 @@ fn revoke(token: &str, client_id: &str) -> Result<(), String> {
 }
 
 fn discover() -> Result<Value, String> {
+    crate::startup::renderer_probe::wait()?;
     let mut easy = curl::easy::Easy::new();
     let mut out = Vec::new();
     let run = |easy: &mut curl::easy::Easy, out: &mut Vec<u8>| -> Result<(), curl::Error> {

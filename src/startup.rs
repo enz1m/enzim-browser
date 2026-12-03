@@ -1,7 +1,6 @@
 use crate::browser::{Saved, TabInfo, next_tab_key};
 use serde::{Deserialize, Serialize};
 
-#[cfg(feature = "wpe")]
 pub(crate) mod renderer_probe;
 
 #[cfg(target_os = "linux")]

@@ -299,6 +299,7 @@ pub(crate) fn stream(
     cancel: &AtomicBool,
     mut event: impl FnMut(&str) -> Result<bool, String>,
 ) -> Result<(), String> {
+    crate::startup::renderer_probe::wait()?;
     let (url, token) = match endpoint {
         Endpoint::Compatible { base, key } => (
             format!("{}/chat/completions", base.trim_end_matches('/')),
@@ -463,6 +464,7 @@ pub(crate) fn models(endpoint: &Endpoint) -> Result<Vec<String>, String> {
 }
 
 fn get(url: &str, token: &str) -> Result<(u32, Vec<u8>), String> {
+    crate::startup::renderer_probe::wait()?;
     let mut easy = curl::easy::Easy::new();
     let mut body = Vec::new();
     let run = |easy: &mut curl::easy::Easy, body: &mut Vec<u8>| -> Result<(), curl::Error> {

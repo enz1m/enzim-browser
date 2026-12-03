@@ -140,6 +140,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<String>, ()> {
     Ok(result)
 }
 fn fetch(request: &Request, cancel: &AtomicBool) -> Result<Vec<String>, ()> {
+    crate::startup::renderer_probe::wait().map_err(|_| ())?;
     if cancel.load(Ordering::Acquire) {
         return Ok(Vec::new());
     }

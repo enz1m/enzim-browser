@@ -23,6 +23,7 @@ pub(crate) fn start() {
         .name("renderer-probe".into())
         .spawn(move || {
             let _ = result.set(probe_status(pid));
+            #[cfg(feature = "wpe")]
             enzui_webkit::ffi::wake_native_event_loop();
         })
     {
@@ -42,10 +43,31 @@ fn probe_status(pid: Pid) -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "wpe")]
 pub(crate) fn finished() -> bool {
     PROBE.get().is_none_or(|result| result.get().is_some())
 }
 
 pub(crate) fn wait() -> Result<(), String> {
     PROBE.get().map_or(Ok(()), |result| result.wait().clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn only_a_successful_child_exit_grants_admission() {
+        for (command, succeeds) in [
+            ("exit 0", true),
+            ("exit 1", false),
+            ("kill -TERM $$", false),
+        ] {
+            let child = Command::new("sh").arg("-c").arg(command).spawn().unwrap();
+            let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+            assert_eq!(probe_status(pid).is_ok(), succeeds);
+            assert!(probe_status(pid).is_err());
+        }
+    }
 }

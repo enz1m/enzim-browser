@@ -92,7 +92,6 @@ pub(crate) fn main() -> iced::Result {
         eprintln!("Could not remove the old desktop theme link: {error}");
     }
     allocator::configure_startup();
-    #[cfg(feature = "wpe")]
     startup::renderer_probe::start();
     if let Some(index) = std::env::args().position(|arg| arg == "--write-desktop-entry") {
         let Some(path) = std::env::args().nth(index + 1) else {
