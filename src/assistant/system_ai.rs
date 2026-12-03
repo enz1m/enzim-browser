@@ -199,16 +199,19 @@ fn failure(result: &Options) -> String {
             .and_then(|value| <&str>::try_from(value).ok())
             .unwrap_or_default()
     };
-    match (text("error"), text("reason")) {
-        ("Denied", _) => "Browser was not allowed to use the system AI.".into(),
-        ("Disabled", _) => "System AI is turned off in Settings.".into(),
-        ("NotInstalled", _) => "System AI has no text model installed.".into(),
-        ("Busy", _) => "System AI is busy. Try again in a moment.".into(),
-        ("TooLarge", _) => "The conversation exceeds the system AI request limit.".into(),
-        ("Internal", "timeout") => "System AI took too long to answer. Try again.".into(),
-        ("Internal", "worker-out-of-memory") => {
-            "System AI ran out of memory. Close some apps and try again.".into()
+    match (text("error"), text("reason"), text("message")) {
+        ("Denied", _, _) => "Browser was not allowed to use the system AI.".into(),
+        ("Disabled", _, _) => "System AI is turned off in Settings.".into(),
+        ("NotInstalled", _, _) => "System AI has no text model installed.".into(),
+        ("Busy", _, "local AI memory headroom") | ("Internal", "worker-out-of-memory", _) => {
+            "Not enough memory for on-device AI right now. Close some apps or select a smaller model in Settings.".into()
         }
+        ("Busy", _, _) => "System AI is busy. Try again in a moment.".into(),
+        ("TooLarge", _, _) => "The conversation exceeds the system AI request limit.".into(),
+        ("InvalidInput", _, "text does not fit the local model") => {
+            "The conversation is too long for the on-device model. Start a new chat or increase the context length in Settings.".into()
+        }
+        ("Internal", "timeout", _) => "System AI took too long to answer.".into(),
         _ => "System AI could not complete the request.".into(),
     }
 }
@@ -222,18 +225,39 @@ mod tests {
         let text = |value: &str| {
             OwnedValue::try_from(zbus::zvariant::Value::from(value)).expect("string value")
         };
-        let result = |error: &str, reason: &str| -> Options {
+        let result = |error: &str, reason: &str, message: &str| -> Options {
             HashMap::from([
                 ("error".to_owned(), text(error)),
                 ("reason".to_owned(), text(reason)),
-                ("message".to_owned(), text("the request timed out")),
+                ("message".to_owned(), text(message)),
             ])
         };
         assert_eq!(
-            failure(&result("Internal", "timeout")),
-            "System AI took too long to answer. Try again."
+            failure(&result("Internal", "timeout", "timeout")),
+            "System AI took too long to answer."
         );
-        assert!(failure(&result("Denied", "")).starts_with("Browser was not allowed"));
+        assert!(failure(&result("Denied", "", "")).starts_with("Browser was not allowed"));
+        for details in [
+            result("Busy", "", "local AI memory headroom"),
+            result("Internal", "worker-out-of-memory", "worker-out-of-memory"),
+        ] {
+            let message = failure(&details);
+            assert!(message.starts_with("Not enough memory for on-device AI right now."));
+            assert!(!crate::assistant::provider::retryable(&message));
+        }
+        assert!(crate::assistant::provider::retryable(&failure(&result(
+            "Busy",
+            "",
+            "local text engine busy",
+        ))));
+        assert!(
+            failure(&result(
+                "InvalidInput",
+                "",
+                "text does not fit the local model"
+            ))
+            .starts_with("The conversation is too long for the on-device model.")
+        );
         assert_eq!(
             failure(&Options::new()),
             "System AI could not complete the request."

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.16
+
+- Explain when on-device AI has too little memory or conversation space to answer.
+
 ## 0.1.1 alpha
 
 - Install Browser from enzim Apps. Flatpak fetches the shared WebKit Platform
