@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.11" date="2026-12-03">
+      <description><p>Browser saves your sessions without pausing, explains on-device AI problems in plain sentences, and keeps the New Tab page margins when the Assistant panel is open.</p></description>
+    </release>
     <release version="0.1.10" date="2026-12-02">
       <description><p>Browser Assistant can use the enzimOS on-device AI model with your permission.</p></description>
     </release>
