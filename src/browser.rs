@@ -189,6 +189,8 @@ pub(crate) enum Command {
     GrowSelection(&'static str),
     /// Phone: ask the shell to put this site on the Home screen
     AddToHome,
+    /// Phone: the page's address to the phone's share sheet (people, apps, Android apps)
+    SharePage,
     ChromeContext(iced::Point),
     GroupContext(usize, iced::Point),
     Context(enzui_widgets::context_menu_host::ContextMenuEvent),
@@ -1374,6 +1376,7 @@ impl App {
                 }
                 self.add_to_home();
             }
+            SharePage => self.share_page(),
             GrowSelection(granularity) => return self.grow_selection(granularity),
             PageLongPressTarget(window, value) => self.page_long_press_target(window, value),
             TabContext(index, point) => {
@@ -3255,6 +3258,7 @@ fn menu_commands() -> Vec<(
             "",
             AddToHome,
         ),
+        ("share-page", "Share page", "share-2", "", SharePage),
         (
             "save",
             "Save page as…",
@@ -3460,7 +3464,7 @@ fn menu_model(
     use enzui_core::menu_model::{CheckState, MenuEntryModel, MenuModel};
     let mut entries = vec![];
     for (id, label, symbol, shortcut, _) in menu_commands() {
-        if matches!(id, "reader" | "translate" | "add-to-home") {
+        if matches!(id, "reader" | "translate" | "add-to-home" | "share-page") {
             // phone only, on a website (as the desktop-site switch)
             if desktop_site.is_some() {
                 entries.push(MenuEntryModel::command(id, label).icon(symbol));
@@ -3540,6 +3544,7 @@ fn command_icon(command: &Command) -> &'static str {
         Edit("redo") => "redo",
         Edit(_) | GrowSelection(_) => "scan-text",
         AddToHome => "square-plus",
+        SharePage => "share-2",
         Bookmark => "bookmark",
         Layout(crate::browser::Layout::Top) => "panel-top",
         Layout(crate::browser::Layout::Sidebar) => "panel-left",

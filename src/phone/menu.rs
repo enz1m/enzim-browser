@@ -48,6 +48,24 @@ impl App {
                 .error("home", "The Home screen did not answer.");
         }
     }
+    /// The page's address to the phone's share sheet: the browser's own bus can't reach the
+    /// shell's, its link socket can (`share-text <address>`, answered `ok`)
+    pub(crate) fn share_page(&mut self) {
+        use std::io::{BufRead, Write};
+        let url = self.browser.saved.tabs[self.browser.saved.active].url.clone();
+        let sent = (|| -> std::io::Result<bool> {
+            let mut s = std::os::unix::net::UnixStream::connect("/tmp/enzui-open-link.sock")?;
+            s.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+            writeln!(s, "share-text {}", url.replace(['\n', '\r'], ""))?;
+            let mut reply = String::new();
+            std::io::BufReader::new(s).read_line(&mut reply)?;
+            Ok(reply.trim() == "ok")
+        })()
+        .unwrap_or(false);
+        if !sent {
+            self.browser.toasts.error("share", "Sharing isn't available.");
+        }
+    }
     /// A phone says what a copy did (Android: "Copied to clipboard"); a desktop needs no word
     pub(crate) fn phone_copied(&mut self) {
         if enzui_widgets::phone::is_phone() {
