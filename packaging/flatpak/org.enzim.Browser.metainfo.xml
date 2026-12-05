@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.17" date="2026-12-05">
+      <description><p>Update WebKit with security backports.</p></description>
+    </release>
     <release version="0.1.16" date="2026-12-03">
       <description><p>Explain when on-device AI has too little memory or conversation space to answer.</p></description>
     </release>

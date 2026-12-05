@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+
+- Update the shared WebKit engine with security backports.
+
 ## 0.1.16
 
 - Explain when on-device AI has too little memory or conversation space to answer.
