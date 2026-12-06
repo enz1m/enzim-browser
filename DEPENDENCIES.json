@@ -21,16 +21,16 @@
     "branch": "main"
   },
   "native_runtime": {
-    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.4",
-    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.4-archlinux-x86_64",
-    "source_commit": "c9d60593ffc7b232f6ab4850482fa7415697b625",
-    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.4-archlinux-x86_64/source-runtime.json",
+    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.5",
+    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64",
+    "source_commit": "682a497b7d2c1b7bb7fad6c5a5811d7940655ae2",
+    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64/source-runtime.json",
     "encrypted_media": false,
-    "source_pin": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.4-archlinux-x86_64/runtime/engine.json",
-    "source_pin_sha256": "9847afe6b8bec3fa96d6b7607d617724262a467d82b5c9305e557ceb6de5359b"
+    "source_pin": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64/runtime/engine.json",
+    "source_pin_sha256": "b1a7f6ba257ad20d2de712b7d772a6d7a2e455ed18d3ed548d4a7ac17c943561"
   },
   "flatpak_runtime": {
-    "source_commit": "c9d60593ffc7b232f6ab4850482fa7415697b625"
+    "source_commit": "682a497b7d2c1b7bb7fad6c5a5811d7940655ae2"
   },
   "bundled_connectors": {
     "bitwarden": {
