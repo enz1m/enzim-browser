@@ -69,6 +69,24 @@ impl App {
             .permission_denied
             .retain(|denial| !(denial.container == container && denial.top == top));
     }
+    fn notification_profile_id(
+        &self,
+        container: Option<u64>,
+    ) -> Option<enzui_webkit::web::ProfileId> {
+        if self.browser.private {
+            return None;
+        }
+        match container {
+            None => Some(enzui_webkit::web::ProfileId::Shared),
+            Some(id) => self
+                .browser
+                .saved
+                .containers
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| enzui_webkit::web::ProfileId::Persistent(entry.storage_name())),
+        }
+    }
     pub(super) fn permission_command(&mut self, command: PermissionCommand) -> Task<Message> {
         match command {
             PermissionCommand::Reset(choice) => {
@@ -77,6 +95,15 @@ impl App {
                     .site_permissions
                     .retain(|saved| saved != &choice);
                 self.forget_denials(choice.container, &choice.top);
+                if choice.kind == "notifications"
+                    && let Some(profile) = self.notification_profile_id(choice.container)
+                {
+                    let relays = self
+                        .browser
+                        .desktop_notifications
+                        .revoke_origin(&profile, &choice.requesting);
+                    self.relay_notifications(relays);
+                }
                 self.apply_container_permissions(choice.container);
                 self.browser.save();
             }
@@ -145,12 +172,22 @@ impl App {
                         choices.push(crate::site_permissions::Choice {
                             container: tab.container,
                             requesting: origin.clone(),
-                            top: origin,
+                            top: origin.clone(),
                             kind: kind.into(),
                             allowed: index == 1,
                         });
                     }
                     let container = tab.container;
+                    if kind == "notifications"
+                        && index != 1
+                        && let Some(profile) = self.notification_profile_id(container)
+                    {
+                        let relays = self
+                            .browser
+                            .desktop_notifications
+                            .revoke_origin(&profile, &origin);
+                        self.relay_notifications(relays);
+                    }
                     let top = origin_for_denials(&self.browser.saved.tabs[self.browser.saved.active].url);
                     if let Some(top) = top {
                         self.forget_denials(container, &top);
