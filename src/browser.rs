@@ -292,7 +292,6 @@ pub(crate) enum Panel {
     Permissions,
     Shields,
     Settings,
-    Print,
     Export,
     History,
     Bookmarks,
@@ -605,7 +604,7 @@ pub(crate) struct Browser {
     /// The choice of the list on show that the keyboard is on.
     pub(crate) option_highlight: Option<usize>,
     pub(crate) fullscreen: fullscreen::Fullscreen,
-    pub(crate) print: print::PrintState,
+    pub(crate) print_pending: bool,
     pub(crate) bookmark_edit: Option<bookmarks::BookmarkEdit>,
     /// The folder of the bookmarks bar whose list is open.
     pub(crate) bar_open: Option<String>,
@@ -810,7 +809,7 @@ impl Browser {
             option_highlight: None,
             prompt_tab: None,
             fullscreen: fullscreen::Fullscreen::default(),
-            print: print::PrintState::default(),
+            print_pending: false,
             bookmark_edit: None,
             bar_open: None,
             download_ask: None,
@@ -3667,7 +3666,6 @@ impl App {
                 body = body.push(self.shields_panel());
             }
             Panel::Export => return self.export_panel(),
-            Panel::Print => body = body.push(self.print_view()),
             Panel::Find => {
                 body = body
                     .push(heading(
@@ -4377,7 +4375,6 @@ impl App {
                 | Panel::SignIn
                 | Panel::BookmarkEdit
                 | Panel::Color
-                | Panel::Print
                 | Panel::Export
                 | Panel::History => {
                     Some(

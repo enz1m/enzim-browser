@@ -165,9 +165,8 @@ resources WebKit archives. PNG exports include off-screen content within the
 native image dimension and memory limits. Oversized exports report an error.
 PDF preview keeps a bounded in-memory page cache and prepares the next page.
 The toolbar can open the original document in the default system PDF app.
-PDF reading requires Poppler's `pdfinfo` and `pdftoppm`; PDF printing uses CUPS
-`lp`. These programs must be installed. No physical printer is required to save
-PDF files.
+PDF reading requires Poppler's `pdfinfo` and `pdftoppm`. Printing uses the
+desktop Print portal. Saving PDF files works without a printer.
 
 Builds prepare the bundled Balanced and Strict native rule caches with the pinned
 WPE runtime. Fresh profiles load those entries before navigation. Custom site
@@ -435,11 +434,10 @@ bookmark opens in the tab on show, with the middle button in a tab behind; the
 right button edits it. A folder opens a list of its bookmarks. What does not
 fit is listed under the button at the end.
 
-**Print** (Ctrl+P) lists the printers CUPS knows, with its default chosen,
-and takes a number of copies and the pages (`1-3, 7`). A website is made into
-a PDF by the engine and sent to the printer; that file is kept in the
-session's runtime folder until `lp` has read it. A PDF is sent as it is.
-**Save as PDF…** remains for a file instead of paper.
+**Print** (Ctrl+P) opens the desktop print dialog, where you choose the
+printer, copies and page ranges. WebKit turns a web page into a PDF before
+opening the dialog. An open PDF is sent as it is. To export a web page to a
+file, use **Save page as…** and choose PDF.
 
 On the Bookmarks page the pencil beside a bookmark changes its name and its
 folder (`Work / Reading` for a folder in a folder); one folder's bookmarks
