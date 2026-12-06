@@ -88,17 +88,17 @@ From a workspace directory, clone the browser and the SDK launch tools:
 ```sh
 git clone https://github.com/enz1m/enzim-browser.git apps/enzim-browser
 git clone https://github.com/enz1m/enzim-webkit-rs.git enzui-webkit
-git -C enzui-webkit checkout --detach 9bf90d32cd450cdc7549ab9d98bf624ba6246cc2
+git -C enzui-webkit checkout --detach f7b471d7bc68f2c45c67934ff7000772469b1d12
 ```
 
-[Verify and unpack the WebKit v0.1.5 archives](docs/development.md#prepare-the-native-runtime)
+[Verify and unpack the WebKit v0.1.6 archives](docs/development.md#prepare-the-native-runtime)
 into `enz_browser-deps/` beside `apps/` and `enzui-webkit/`. Then build and run:
 
 ```sh
 cd apps/enzim-browser
 python3 tools/prepare_bitwarden.py
 cargo fetch --locked
-../../enz_browser-deps/enzim-webkit-sdk-v0.1.5-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
+../../enz_browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
 ./tools/browser https://example.org/
 ```
 

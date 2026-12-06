@@ -1,12 +1,12 @@
 {
   "artifacts_directory": "../../enz_browser-deps",
   "framework": {
-    "revision": "63046a9428e23e520211a68423e96f99fc94bca9",
+    "revision": "ad772c89604841e38001a09051c0d4370cab6f06",
     "repository": "https://github.com/enz1m/enzui.git",
     "branch": "main"
   },
   "iced": {
-    "revision": "2554d834b209f4807e610622f071286373132dae",
+    "revision": "7304ac2d13002d2ab1cb22954cf9463ea0fd123e",
     "repository": "https://github.com/enz1m/enzim-iced.git",
     "branch": "enzim"
   },
@@ -15,22 +15,22 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "81c0b91a86520e39f929b03d822cd4747822e51d",
+    "revision": "f7b471d7bc68f2c45c67934ff7000772469b1d12",
     "path": "../../enzui-webkit",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
   },
   "native_runtime": {
-    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.5",
-    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64",
-    "source_commit": "682a497b7d2c1b7bb7fad6c5a5811d7940655ae2",
-    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64/source-runtime.json",
+    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.6",
+    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64",
+    "source_commit": "ff7057de44ecd6b5105a703f1a8b06d6ff753436",
+    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/source-runtime.json",
     "encrypted_media": false,
-    "source_pin": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.5-archlinux-x86_64/runtime/engine.json",
-    "source_pin_sha256": "b1a7f6ba257ad20d2de712b7d772a6d7a2e455ed18d3ed548d4a7ac17c943561"
+    "source_pin": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/runtime/engine.json",
+    "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "682a497b7d2c1b7bb7fad6c5a5811d7940655ae2"
+    "source_commit": "ff7057de44ecd6b5105a703f1a8b06d6ff753436"
   },
   "bundled_connectors": {
     "bitwarden": {

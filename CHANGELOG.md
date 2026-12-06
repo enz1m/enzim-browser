@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.20
+
+- Update the shared WebKit engine with WebAssembly, process isolation and download security fixes.
+
 ## 0.1.19
 
 - Update the shared WebKit engine with JavaScript engine and web content security fixes.

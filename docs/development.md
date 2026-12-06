@@ -10,7 +10,7 @@ The separate SDK checkout supplies the native runtime verifier and launcher.
 
 ## Prepare the native runtime
 
-Use the [signed WebKit v0.1.5 release](https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.5).
+Use the [signed WebKit v0.1.6 release](https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.6).
 Its x86-64 archives are qualified for Arch Linux. From the workspace root,
 download and verify the native runtime and development SDK before unpacking
 them:
@@ -18,19 +18,19 @@ them:
 ```sh
 mkdir -p enz_browser-deps
 cd enz_browser-deps
-gh release download v0.1.5 --repo enz1m/enzim-webkit \
+gh release download v0.1.6 --repo enz1m/enzim-webkit \
   --pattern 'SHA256SUMS*' \
-  --pattern 'enzim-webkit-*-v0.1.5*.tar.xz'
+  --pattern 'enzim-webkit-*-v0.1.6*.tar.xz'
 
-tar -xOf enzim-webkit-native-build-v0.1.5.tar.xz \
-  enzim-webkit-native-build-v0.1.5/release-signing-key.pub > release-signing-key.pub
+tar -xOf enzim-webkit-native-build-v0.1.6.tar.xz \
+  enzim-webkit-native-build-v0.1.6/release-signing-key.pub > release-signing-key.pub
 test "$(ssh-keygen -lf release-signing-key.pub | awk '{print $2}')" = \
   'SHA256:mdB+43CW4AixBQ3tFzDkmy56FAPog25xxCPw9KnxRmQ' &&
 printf 'enz1m %s\n' "$(cat release-signing-key.pub)" > allowed_signers &&
 ssh-keygen -Y verify -f allowed_signers -I enz1m -n file -s SHA256SUMS.sig < SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
-tar -xf enzim-webkit-runtime-v0.1.5-archlinux-x86_64.tar.xz &&
-tar -xf enzim-webkit-sdk-v0.1.5-archlinux-x86_64.tar.xz
+tar -xf enzim-webkit-runtime-v0.1.6-archlinux-x86_64.tar.xz &&
+tar -xf enzim-webkit-sdk-v0.1.6-archlinux-x86_64.tar.xz
 ```
 
 For other hosts, see the engine release's native build instructions and
@@ -45,7 +45,7 @@ From the browser checkout:
 ```sh
 python3 tools/prepare_bitwarden.py
 cargo fetch --locked
-../../enz_browser-deps/enzim-webkit-sdk-v0.1.5-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
+../../enz_browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
 ./tools/browser https://example.org/
 ```
 
