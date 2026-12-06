@@ -3,13 +3,13 @@ use std::fs::File;
 use std::sync::Arc;
 
 #[path = "browser_print/portal.rs"]
-mod portal;
+pub(crate) mod portal;
 
 #[derive(Debug, Clone)]
 pub(crate) enum PrintCommand {
     Open,
     Exported(String, Result<Arc<Vec<u8>>, String>),
-    Sent(Result<bool, String>),
+    Sent(Result<bool, portal::Failure>),
 }
 
 fn submit(
@@ -20,8 +20,8 @@ fn submit(
         async move {
             let file = tokio::task::spawn_blocking(document)
                 .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| portal::Failure::Failed(error.to_string()))?
+                .map_err(|error| portal::Failure::Failed(error.to_string()))?;
             portal::print(&title, &file).await
         },
         |result| c(Command::PrintJob(PrintCommand::Sent(result))),
@@ -60,17 +60,38 @@ impl App {
                         crate::native_jobs::Payload::Pdf(document) => {
                             Ok(Arc::new(document.into_bytes()))
                         }
-                        _ => Err("The page could not be made into a PDF.".into()),
+                        _ => Err("The page could not be prepared for printing.".into()),
                     });
                     c(Command::PrintJob(Exported(title, document)))
                 });
             }
             Exported(title, Ok(bytes)) => return submit(title, move || portal::pdf_file(&bytes)),
-            Exported(_, Err(error)) | Sent(Err(error)) => {
+            Exported(_, Err(error)) | Sent(Err(portal::Failure::Failed(error))) => {
                 self.browser.print_pending = false;
                 self.browser
                     .toasts
-                    .error("print", format!("Printing: {error}"));
+                    .error("print", format!("Could not print: {error}"));
+            }
+            Sent(Err(portal::Failure::Refused(reason))) => {
+                self.browser.print_pending = false;
+                self.browser.toasts.error(
+                    "print",
+                    reason.map_or_else(
+                        || "Could not print. Check the printer in Settings.".to_owned(),
+                        |reason| format!("Could not print: {reason}"),
+                    ),
+                );
+            }
+            Sent(Err(portal::Failure::Unavailable)) => {
+                self.browser.print_pending = false;
+                self.browser.toasts.error(
+                    "print",
+                    if self.browser.pdf.is_some() {
+                        "Printing is not available on this desktop."
+                    } else {
+                        "Printing is not available on this desktop. To keep a copy, use Save page as… and choose PDF."
+                    },
+                );
             }
             Sent(Ok(printed)) => {
                 self.browser.print_pending = false;
