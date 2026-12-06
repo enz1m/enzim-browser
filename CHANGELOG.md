@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18
+
+- Update the shared WebKit engine with further security backports.
+
 ## 0.1.17
 
 - Update the shared WebKit engine with security backports.
