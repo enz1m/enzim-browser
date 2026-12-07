@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21
+
+- Website notifications go through the desktop notification service, so the first one arrives reliably and permission changes apply without closing open alerts. Printing uses the desktop print dialog.
+
 ## 0.1.20
 
 - Update the shared WebKit engine with WebAssembly, process isolation and download security fixes.

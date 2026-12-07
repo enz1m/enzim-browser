@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.21" date="2026-12-07">
+      <description><p>Website notifications go through the desktop notification service, so the first one arrives reliably and permission changes apply without closing open alerts. Printing uses the desktop print dialog.</p></description>
+    </release>
     <release version="0.1.20" date="2026-12-06">
       <description><p>Update WebKit with WebAssembly, process isolation and download security fixes.</p></description>
     </release>
