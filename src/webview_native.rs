@@ -2073,36 +2073,31 @@ mod real {
             &mut self,
             choices: Vec<crate::site_permissions::Choice>,
         ) -> Result<(), enzui_webkit::ffi::runtime::SessionError> {
-            if choices != self.permission_choices {
-                let devices_changed = self
-                    .permission_choices
-                    .iter()
-                    .filter(|choice| choice.kind != "notifications")
-                    .ne(choices
-                        .iter()
-                        .filter(|choice| choice.kind != "notifications"));
-                if devices_changed {
-                    self.session.reset_origin_permissions()?;
-                } else {
-                    self.session.reset_notification_permissions();
+            struct SessionSink<'a>(&'a WebSession);
+            impl super::PermissionSink for SessionSink<'_> {
+                type Error = enzui_webkit::ffi::runtime::SessionError;
+                fn reset_origin_permissions(&mut self) -> Result<(), Self::Error> {
+                    self.0.reset_origin_permissions()
                 }
-                for choice in choices
-                    .iter()
-                    .filter(|choice| devices_changed || choice.kind == "notifications")
-                {
-                    if let Some(permission) = choice.native()
-                        && !self
-                            .session
-                            .set_site_permission(permission, choice.allowed)?
-                    {
-                        return Err(
-                            enzui_webkit::ffi::runtime::SessionError::OriginPermissionsUnsupported,
-                        );
-                    }
+                fn reset_notification_permissions(&mut self) {
+                    self.0.reset_notification_permissions();
                 }
-                self.permission_choices = choices;
+                fn set_site_permission(
+                    &mut self,
+                    permission: enzui_webkit::site_permissions::SitePermission,
+                    allowed: bool,
+                ) -> Result<bool, Self::Error> {
+                    self.0.set_site_permission(permission, allowed)
+                }
+                fn unsupported() -> Self::Error {
+                    enzui_webkit::ffi::runtime::SessionError::OriginPermissionsUnsupported
+                }
             }
-            Ok(())
+            super::apply_permission_update(
+                &mut SessionSink(&self.session),
+                &mut self.permission_choices,
+                choices,
+            )
         }
         fn install_scripts(
             session: &mut WebSession,
@@ -5692,6 +5687,89 @@ pub(crate) fn run_opening_gate() -> Result<serde_json::Value, String> {
     real::run_opening_gate()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PermissionUpdateMode {
+    NoChange,
+    ResetAll,
+    ResetNotifications,
+    UpdateNotificationsInPlace,
+}
+
+trait PermissionSink {
+    type Error;
+    fn reset_origin_permissions(&mut self) -> Result<(), Self::Error>;
+    fn reset_notification_permissions(&mut self);
+    fn set_site_permission(
+        &mut self,
+        permission: enzui_webkit::site_permissions::SitePermission,
+        allowed: bool,
+    ) -> Result<bool, Self::Error>;
+    fn unsupported() -> Self::Error;
+}
+
+fn permission_update_mode(
+    previous: &[crate::site_permissions::Choice],
+    next: &[crate::site_permissions::Choice],
+) -> PermissionUpdateMode {
+    if previous == next {
+        return PermissionUpdateMode::NoChange;
+    }
+    let devices_changed = previous
+        .iter()
+        .filter(|choice| choice.kind != "notifications")
+        .ne(next.iter().filter(|choice| choice.kind != "notifications"));
+    if devices_changed {
+        return PermissionUpdateMode::ResetAll;
+    }
+    let notification_removed = previous
+        .iter()
+        .filter(|choice| choice.kind == "notifications")
+        .any(|old| {
+            !next.iter().any(|new| {
+                new.kind == "notifications"
+                    && new.container == old.container
+                    && new.requesting == old.requesting
+                    && new.top == old.top
+            })
+        });
+    if notification_removed {
+        PermissionUpdateMode::ResetNotifications
+    } else {
+        PermissionUpdateMode::UpdateNotificationsInPlace
+    }
+}
+
+fn apply_permission_update<S: PermissionSink>(
+    sink: &mut S,
+    stored: &mut Vec<crate::site_permissions::Choice>,
+    choices: Vec<crate::site_permissions::Choice>,
+) -> Result<(), S::Error> {
+    let mode = permission_update_mode(stored, &choices);
+    match mode {
+        PermissionUpdateMode::NoChange => return Ok(()),
+        PermissionUpdateMode::ResetAll => sink.reset_origin_permissions()?,
+        PermissionUpdateMode::ResetNotifications => sink.reset_notification_permissions(),
+        // Adding or flipping a notification choice must not call
+        // `reset_notification_permissions`, which closes every live
+        // WebKitNotification and races a site's first notification right after
+        // `PermissionAnswer` resolves `Notification.requestPermission()`.
+        PermissionUpdateMode::UpdateNotificationsInPlace => {}
+    }
+    let apply_all = mode == PermissionUpdateMode::ResetAll;
+    for choice in choices
+        .iter()
+        .filter(|choice| apply_all || choice.kind == "notifications")
+    {
+        if let Some(permission) = choice.native()
+            && !sink.set_site_permission(permission, choice.allowed)?
+        {
+            return Err(S::unsupported());
+        }
+    }
+    *stored = choices;
+    Ok(())
+}
+
 #[cfg(test)]
 mod load_failure_tests {
     use super::*;
@@ -5707,5 +5785,122 @@ mod load_failure_tests {
             NativeWorkerError::load_failure("HTTP response 404 could not be displayed."),
             NativeWorkerError::Http { status: 404 }
         ));
+    }
+}
+
+#[cfg(test)]
+mod permission_update_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct RecordingSink {
+        origin_resets: usize,
+        notification_resets: usize,
+        applied: Vec<(String, enzui_webkit::web::policy::PermissionKind, bool)>,
+    }
+
+    impl PermissionSink for RecordingSink {
+        type Error = &'static str;
+        fn reset_origin_permissions(&mut self) -> Result<(), Self::Error> {
+            self.origin_resets += 1;
+            Ok(())
+        }
+        fn reset_notification_permissions(&mut self) {
+            self.notification_resets += 1;
+        }
+        fn set_site_permission(
+            &mut self,
+            permission: enzui_webkit::site_permissions::SitePermission,
+            allowed: bool,
+        ) -> Result<bool, Self::Error> {
+            self.applied.push((
+                permission.requesting_origin.as_str().to_owned(),
+                permission.kind,
+                allowed,
+            ));
+            Ok(true)
+        }
+        fn unsupported() -> Self::Error {
+            "unsupported"
+        }
+    }
+
+    fn choice(origin: &str, kind: &str, allowed: bool) -> crate::site_permissions::Choice {
+        crate::site_permissions::Choice {
+            container: None,
+            requesting: origin.to_owned(),
+            top: origin.to_owned(),
+            kind: kind.to_owned(),
+            allowed,
+        }
+    }
+
+    #[test]
+    fn granting_or_blocking_notifications_updates_in_place_without_closing_live_notifications() {
+        let mut sink = RecordingSink::default();
+        let mut stored = Vec::new();
+
+        // First prompt granted: remembered choice arrives right after PermissionAnswer.
+        // Must not call reset_notification_permissions(), which would close the
+        // notification the page just constructed.
+        let alpha_allow = choice("http://127.0.0.1:18251", "notifications", true);
+        apply_permission_update(&mut sink, &mut stored, vec![alpha_allow.clone()]).expect("allow");
+        assert_eq!(sink.origin_resets, 0);
+        assert_eq!(sink.notification_resets, 0);
+        assert_eq!(
+            sink.applied,
+            vec![(
+                "http://127.0.0.1:18251".to_owned(),
+                enzui_webkit::web::policy::PermissionKind::Notifications,
+                true,
+            )]
+        );
+
+        // Granting a second origin also updates in place without resetting existing notifications.
+        sink.applied.clear();
+        let beta_allow = choice("http://localhost:18251", "notifications", true);
+        apply_permission_update(
+            &mut sink,
+            &mut stored,
+            vec![alpha_allow.clone(), beta_allow.clone()],
+        )
+        .expect("allow second");
+        assert_eq!(sink.notification_resets, 0);
+        assert_eq!(sink.applied.len(), 2);
+
+        // Flipping alpha from Allow to Block updates in place (WebKit closes only alpha).
+        sink.applied.clear();
+        let alpha_block = choice("http://127.0.0.1:18251", "notifications", false);
+        apply_permission_update(
+            &mut sink,
+            &mut stored,
+            vec![alpha_block.clone(), beta_allow.clone()],
+        )
+        .expect("block alpha");
+        assert_eq!(sink.notification_resets, 0);
+        assert_eq!(sink.applied[0].2, false);
+
+        // Removing a remembered notification choice back to Ask resets notification grants
+        // and re-applies remaining notification choices.
+        sink.applied.clear();
+        apply_permission_update(&mut sink, &mut stored, vec![beta_allow.clone()])
+            .expect("reset alpha");
+        assert_eq!(sink.notification_resets, 1);
+        assert_eq!(
+            sink.applied,
+            vec![(
+                "http://localhost:18251".to_owned(),
+                enzui_webkit::web::policy::PermissionKind::Notifications,
+                true,
+            )]
+        );
+
+        // Device permission changes still reset all origin permissions and re-apply everything.
+        sink.applied.clear();
+        let cam = choice("https://example.test", "camera", true);
+        apply_permission_update(&mut sink, &mut stored, vec![beta_allow, cam]).expect("camera");
+        assert_eq!(sink.origin_resets, 1);
+        assert_eq!(sink.notification_resets, 1);
+        assert_eq!(sink.applied.len(), 2);
     }
 }
