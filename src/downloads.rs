@@ -203,6 +203,23 @@ pub(crate) fn validator(
         })
 }
 impl Entry {
+    pub(crate) fn can_run_code(&self) -> bool {
+        [Some(std::path::Path::new(&self.name)), self.path.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(std::path::Path::extension)
+            .any(|ext| {
+                [
+                    "appimage", "bin", "run", "elf", "out", "desktop", "sh", "bash", "zsh", "fish",
+                    "csh", "ksh", "command", "py", "pyw", "pl", "rb", "lua", "js", "mjs", "cjs",
+                    "jar", "flatpak", "deb", "rpm", "exe", "msi", "com", "bat", "cmd", "ps1",
+                    "vbs", "scr", "hta", "app", "pkg",
+                ]
+                .iter()
+                .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+            })
+    }
+
     pub(crate) fn is_pdf(&self) -> bool {
         self.path.as_ref().is_some_and(|path| {
             path.extension()
@@ -229,6 +246,10 @@ impl Store {
         self.entries
             .iter_mut()
             .filter_map(|entry| {
+                if entry.can_run_code() {
+                    entry.open_when_finished = false;
+                    return None;
+                }
                 if entry.model.phase != Phase::Complete
                     || entry.path.is_none()
                     // Not before it is where it stays.
@@ -1007,6 +1028,44 @@ mod tests {
 #[cfg(test)]
 mod opening_tests {
     use super::*;
+    #[test]
+    fn executable_downloads_stay_closed_even_if_opening_was_queued() {
+        let mut store = Store::default();
+        for name in [
+            "setup.sh",
+            "Launcher.DESKTOP",
+            "Demo.AppImage",
+            "install.run",
+            "setup.py",
+        ] {
+            store.completed(PathBuf::from(name), 12, "example.test".into());
+        }
+        store.completed(PathBuf::from("setup.sh.txt"), 12, "example.test".into());
+
+        let (ordinary, executable) = store.entries.split_last_mut().expect("downloads");
+        assert!(!ordinary.can_run_code());
+        ordinary.open_when_finished = true;
+        ordinary.auto_opened = false;
+        let ordinary_id = ordinary.model.id.0;
+        for entry in executable {
+            assert!(entry.can_run_code(), "{}", entry.name);
+            entry.open_when_finished = true;
+            entry.auto_opened = false;
+        }
+        assert_eq!(store.ready_to_open(), vec![ordinary_id]);
+        assert!(store.entries.iter().all(|entry| !entry.open_when_finished));
+
+        let restored = Store::from_archive(&store.archive());
+        assert_eq!(
+            restored
+                .entries
+                .iter()
+                .filter(|entry| entry.can_run_code())
+                .count(),
+            5
+        );
+    }
+
     #[test]
     fn new_pdfs_open_once_after_completion_but_restored_files_stay_closed() {
         let mut store = Store::default();

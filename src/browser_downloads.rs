@@ -395,7 +395,7 @@ impl App {
                     .downloads
                     .entries
                     .iter_mut()
-                    .find(|entry| entry.model.id.0 == id)
+                    .find(|entry| entry.model.id.0 == id && !entry.can_run_code())
                 {
                     entry.open_when_finished = !entry.open_when_finished;
                 }
@@ -621,6 +621,7 @@ impl App {
             } else {
                 detail
             };
+            let can_run_code = entry.can_run_code();
             let name = row![
                 glyph(
                     if entry.is_pdf() {
@@ -656,6 +657,13 @@ impl App {
             ]
             .spacing(4)
             .width(Length::Fill);
+            if can_run_code {
+                info = info.push(
+                    text("This file can run code. Open only if you trust its source.")
+                        .size(11)
+                        .color(p.danger),
+                );
+            }
             if entry.active() {
                 info = info.push(
                     enzui_widgets::progress_bar::enz_progress_bar(
@@ -670,14 +678,19 @@ impl App {
                 c(Command::Download(DownloadCommand::Open(id))),
             )
             .on_press_maybe(
-                (entry.active() || phase == Phase::Complete)
+                ((entry.active() && !can_run_code) || phase == Phase::Complete)
                     .then(|| c(Command::Download(DownloadCommand::Open(id)))),
             )
             .padding([7, 8])
             .width(Length::Fill)
             .semantics(
-                enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
-                    .label(format!("Open {}", entry.name)),
+                enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button).label(
+                    if can_run_code {
+                        format!("Open {}. This file can run code.", entry.name)
+                    } else {
+                        format!("Open {}", entry.name)
+                    },
+                ),
             )
             .style_focus(|theme, _| iced::widget::button::Style {
                 background: None,
@@ -769,7 +782,7 @@ pub(super) fn download_actions(
 ) -> Vec<(&'static str, &'static str, DownloadCommand)> {
     let id = entry.model.id.0;
     let mut items = Vec::new();
-    if entry.active() {
+    if entry.active() && !entry.can_run_code() {
         items.push((
             if entry.open_when_finished {
                 "Cancel opening when finished"
@@ -782,7 +795,9 @@ pub(super) fn download_actions(
     }
     if entry.model.phase == Phase::Complete {
         items.push((
-            if entry.is_pdf() {
+            if entry.can_run_code() {
+                "Open file that can run code"
+            } else if entry.is_pdf() {
                 "Open in browser"
             } else {
                 "Open file"
