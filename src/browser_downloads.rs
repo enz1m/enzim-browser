@@ -659,9 +659,21 @@ impl App {
             .width(Length::Fill);
             if can_run_code {
                 info = info.push(
-                    text("This file can run code. Open only if you trust its source.")
-                        .size(11)
-                        .color(p.danger),
+                    row![
+                        iced::widget::container(
+                            enzui_widgets::icon::enz_icon("triangle-alert")
+                                .size(12.)
+                                .tint_theme_tone(enzui_widgets::icon::IconTone::Warning)
+                                .into_element()
+                        )
+                        .padding([1, 0]),
+                        text("Can run programs. Open only if you trust its source.")
+                            .size(11)
+                            .color(p.text_muted)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Start),
                 );
             }
             if entry.active() {
@@ -686,7 +698,7 @@ impl App {
             .semantics(
                 enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button).label(
                     if can_run_code {
-                        format!("Open {}. This file can run code.", entry.name)
+                        format!("Open {}. This file can run programs.", entry.name)
                     } else {
                         format!("Open {}", entry.name)
                     },
@@ -796,7 +808,7 @@ pub(super) fn download_actions(
     if entry.model.phase == Phase::Complete {
         items.push((
             if entry.can_run_code() {
-                "Open file that can run code"
+                "Open file that can run programs"
             } else if entry.is_pdf() {
                 "Open in browser"
             } else {
