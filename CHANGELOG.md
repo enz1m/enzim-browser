@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.23
+
+- Local network devices such as a NAS or router open when they redirect to HTTPS or need a certificate exception, and links between devices on your network ask instead of showing a blank page. A new setting opens local network addresses without asking.
+
 ## 0.1.22
 
 - Downloads that can run as programs show a caution, including those with no filename extension.

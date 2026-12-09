@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.23" date="2026-12-09">
+      <description><p>Local network devices such as a NAS or router open when they redirect to HTTPS or need a certificate exception, and links between devices on your network ask instead of showing a blank page. A new setting opens local network addresses without asking.</p></description>
+    </release>
     <release version="0.1.22" date="2026-12-09">
       <description><p>Downloads that can run as programs show a caution, including those with no filename extension.</p></description>
     </release>
