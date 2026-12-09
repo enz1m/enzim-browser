@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.22
+
+- Downloads that can run as programs show a caution, including those with no filename extension.
+
 ## 0.1.21
 
 - Website notifications go through the desktop notification service, so the first one arrives reliably and permission changes apply without closing open alerts. Printing uses the desktop print dialog.
