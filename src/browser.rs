@@ -3671,7 +3671,7 @@ impl App {
                         settings_divider(),
                         enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
                             .icon("house-wifi")
-                            .subtitle("Addresses such as 192.168.1.10 or nas.local open directly when you return to them or follow a link on your network. Links from websites and other apps still ask.")
+                            .subtitle("Addresses like 192.168.1.10 or nas.local open directly when you go to them or follow a link on your network. Websites and other apps still ask.")
                             .switch(self.browser.saved.local_without_asking, |value| c(Command::LocalWithoutAsking(value)))
                             .into_element(),
                         settings_divider(),
