@@ -186,6 +186,31 @@ pub(crate) struct Entry {
     pub(crate) range_decision: Option<enzui_core::download::RangeDecision>,
     pub(crate) resume_requested: bool,
     pub(crate) assembly: Option<(enzui_webkit::page::PartialDownload, Option<PathBuf>)>,
+    inspected: std::cell::RefCell<Option<(PathBuf, bool)>>,
+}
+/// Whether a saved file can run as a program without a telling extension:
+/// an ELF image, a `#!` script or a file with an execute bit.
+fn runnable_content(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if file
+        .metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    {
+        return true;
+    }
+    let mut magic = [0u8; 4];
+    let mut read = 0;
+    while read < magic.len() {
+        match file.read(&mut magic[read..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => read += n,
+        }
+    }
+    magic[..read].starts_with(b"\x7fELF") || magic[..read].starts_with(b"#!")
 }
 pub(crate) fn validator(
     response: &enzui_webkit::page::DownloadResponse,
@@ -204,6 +229,28 @@ pub(crate) fn validator(
 }
 impl Entry {
     pub(crate) fn can_run_code(&self) -> bool {
+        self.runnable_name() || self.runnable_file()
+    }
+    // A finished file is inspected once per path; the view asks every frame.
+    fn runnable_file(&self) -> bool {
+        let Some(path) = self
+            .path
+            .as_ref()
+            .filter(|_| self.model.phase == Phase::Complete)
+        else {
+            return false;
+        };
+        let mut inspected = self.inspected.borrow_mut();
+        match inspected.as_ref() {
+            Some((known, runs)) if known == path => *runs,
+            _ => {
+                let runs = runnable_content(path);
+                *inspected = Some((path.clone(), runs));
+                runs
+            }
+        }
+    }
+    fn runnable_name(&self) -> bool {
         [Some(std::path::Path::new(&self.name)), self.path.as_deref()]
             .into_iter()
             .flatten()
@@ -333,6 +380,7 @@ impl Store {
             range_decision: None,
             resume_requested: false,
             assembly: None,
+            inspected: std::cell::RefCell::default(),
         }
     }
     /// Settles, once for each download that has a file, whether the person
@@ -1064,6 +1112,42 @@ mod opening_tests {
                 .count(),
             5
         );
+    }
+
+    #[test]
+    fn extensionless_programs_are_recognised_by_content_or_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("enzim-runnable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8], mode: u32| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path
+        };
+        let mut store = Store::default();
+        for (path, runs) in [
+            (write("tool", b"\x7fELF\x02\x01\x01", 0o644), true),
+            (write("install", b"#!/bin/sh\necho hi\n", 0o644), true),
+            (write("launcher", b"plain bytes", 0o755), true),
+            (write("notes", b"#  heading\n", 0o644), false),
+            (write("empty", b"", 0o644), false),
+        ] {
+            store.completed(path, 12, "example.test".into());
+            assert_eq!(store.entries.last().unwrap().can_run_code(), runs);
+        }
+
+        let mut active = store.fresh(None, "https://example.test/tool".into());
+        active.name = "tool".into();
+        active.path = Some(dir.join("tool"));
+        active.open_when_finished = true;
+        assert!(!active.can_run_code(), "partial bytes are not judged");
+        active.model.finish(active.model.attempt, Phase::Complete);
+        active.place = Place::Folder;
+        store.entries.push(active);
+        assert!(store.ready_to_open().is_empty());
+        assert!(store.entries.last().unwrap().can_run_code());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
