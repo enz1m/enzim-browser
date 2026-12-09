@@ -444,6 +444,10 @@ pub(crate) struct Saved {
     /// Local network addresses open without the Open address step when the
     /// Browser or a page on the local network opens them.
     pub(crate) local_without_asking: bool,
+    /// Tabs whose address an agent or another app chose last; they never
+    /// open a local address without asking, also once restored.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) delegated_tabs: std::collections::BTreeSet<u64>,
     pub(crate) site_permissions: Vec<crate::site_permissions::Choice>,
     pub(crate) middle_autoscroll: bool,
     pub(crate) external_pdfs: bool,
@@ -495,6 +499,7 @@ impl Default for Saved {
             search: crate::search::Search::default(),
             local_sites: Vec::new(),
             local_without_asking: false,
+            delegated_tabs: std::collections::BTreeSet::new(),
             site_permissions: Vec::new(),
             middle_autoscroll: false,
             external_pdfs: false,
@@ -557,9 +562,6 @@ pub(crate) struct Browser {
     pub(crate) local_elsewhere: Vec<local::Claim>,
     /// The interstitial's "Don't ask again" box, until it is acted on.
     pub(crate) local_dont_ask: bool,
-    /// Tabs whose address an agent or another app chose last; they never
-    /// open a local address without asking.
-    pub(crate) delegated_tabs: std::collections::BTreeSet<u64>,
     pub(crate) container_notice: String,
     pub(crate) new_tab_container: Option<u64>,
     pub(crate) history_store: crate::history::Store,
@@ -773,7 +775,6 @@ impl Browser {
             local_grants: Vec::new(),
             local_elsewhere: Vec::new(),
             local_dont_ask: false,
-            delegated_tabs: std::collections::BTreeSet::new(),
             container_notice: String::new(),
             new_tab_container: None,
             history_filter: String::new(),

@@ -67,7 +67,7 @@ impl App {
     /// address without asking goes.
     fn local_initiator(&self) -> LocalInitiator {
         let key = self.browser.saved.tabs[self.browser.saved.active].key;
-        if self.browser.delegated_tabs.contains(&key) {
+        if self.browser.saved.delegated_tabs.contains(&key) {
             return LocalInitiator::Delegated;
         }
         if let Some(opener) = self.browser.popup_openers.get(&key) {
@@ -127,14 +127,14 @@ impl App {
         self.new_tab_in_container(url, container);
         let opened: Vec<u64> =
             self.browser.saved.tabs.iter().map(|tab| tab.key).filter(|key| !before.contains(key)).collect();
-        self.browser.delegated_tabs.extend(opened);
+        self.browser.saved.delegated_tabs.extend(opened);
     }
 
     /// Allows the local destination of `address` for the selected tab's container;
     /// only for an address the person chose, never one a page or agent opened.
     pub(super) fn grant_chosen_local(&mut self, address: &str) {
         let key = self.browser.saved.tabs[self.browser.saved.active].key;
-        self.browser.delegated_tabs.remove(&key);
+        self.browser.saved.delegated_tabs.remove(&key);
         if let Some(origin) = network_origin(address) {
             self.grant_local(self.browser.saved.tabs[self.browser.saved.active].container, origin);
         }
@@ -144,7 +144,7 @@ impl App {
     /// this window allows: its grants and the origins of its local documents.
     pub(crate) fn local_claims(&mut self) -> Vec<Claim> {
         let tabs = &self.browser.saved.tabs;
-        self.browser.delegated_tabs.retain(|key| tabs.iter().any(|tab| tab.key == *key));
+        self.browser.saved.delegated_tabs.retain(|key| tabs.iter().any(|tab| tab.key == *key));
         let sign_in = self.assistant.sign_in_return.as_deref();
         // A page that failed to load, such as one behind a certificate
         // warning, leaves the tab on its last document while the address bar
@@ -599,7 +599,7 @@ mod lan_redirect_tests {
             a.address = "https://example.org/".into();
             if delegated {
                 let key = a.browser.saved.tabs[a.browser.saved.active].key;
-                a.browser.delegated_tabs.insert(key);
+                a.browser.saved.delegated_tabs.insert(key);
             }
             refused(&mut a, url, host_navigation, location);
             let _ = a.open_local_without_asking();
@@ -622,6 +622,22 @@ mod lan_redirect_tests {
         refused(&mut a, "http://192.168.2.86:8123/", false, Some("https://192.168.2.86/Docker"));
         let _ = a.open_local_without_asking();
         assert_eq!(a.browser.local_grants, vec![(None, "http://192.168.2.86:8123".into())]);
+    }
+
+    #[test]
+    fn a_tab_another_app_chose_still_asks_once_restored() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.browser.saved.local_without_asking = true;
+        let key = a.browser.saved.tabs[a.browser.saved.active].key;
+        a.browser.saved.delegated_tabs.insert(key);
+        let saved: crate::browser::Saved =
+            serde_json::from_value(serde_json::to_value(&a.browser.saved).expect("session")).expect("session");
+        assert!(saved.delegated_tabs.contains(&key));
+        a.address = "http://192.168.1.1/".into();
+        refused(&mut a, "http://192.168.1.1/admin", true, None);
+        let _ = a.open_local_without_asking();
+        assert!(a.browser.local_grants.is_empty());
     }
 
     #[test]
