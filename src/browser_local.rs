@@ -27,6 +27,9 @@ impl App {
         let Some(origin) = origin(&target) else {
             return Task::none();
         };
+        if std::mem::take(&mut self.browser.local_dont_ask) && names_local_network(&target) {
+            self.set_local_without_asking(true);
+        }
         self.open_granted(origin, target)
     }
 
@@ -36,6 +39,11 @@ impl App {
         self.browser.address_suggestions_open = false;
         self.address = target;
         self.update(Message::BrowserGo)
+    }
+
+    pub(super) fn set_local_without_asking(&mut self, value: bool) {
+        self.browser.saved.local_without_asking = value;
+        self.browser.save();
     }
 
     /// The local address the page on show was refused, when the error is
@@ -55,15 +63,69 @@ impl App {
             .filter(|address| names_local_network(address))
     }
 
+    /// What started the selected tab's navigation, as far as opening a local
+    /// address without asking goes.
+    fn local_initiator(&self) -> LocalInitiator {
+        let key = self.browser.saved.tabs[self.browser.saved.active].key;
+        if self.browser.delegated_tabs.contains(&key) {
+            return LocalInitiator::Delegated;
+        }
+        if let Some(opener) = self.browser.popup_openers.get(&key) {
+            return LocalInitiator::Page(
+                self.browser.saved.tabs.iter().find(|tab| tab.key == *opener).map(|tab| tab.url.clone()),
+            );
+        }
+        let webview = self.webview.borrow();
+        if webview.host_navigation {
+            LocalInitiator::Browser
+        } else {
+            LocalInitiator::Page(webview.location.clone())
+        }
+    }
+
+    /// Opens a refused local address straight away when the person's setting
+    /// allows it for this navigation. A destination that is already allowed
+    /// and still fails is a real failure and stays on show.
+    pub(crate) fn open_local_without_asking(&mut self) -> Task<Message> {
+        if !self.browser.saved.local_without_asking {
+            return Task::none();
+        }
+        let Some(target) = self.refused_local_address() else {
+            return Task::none();
+        };
+        let Some(origin) = network_origin(&target) else {
+            return Task::none();
+        };
+        let container = self.browser.saved.tabs[self.browser.saved.active].container;
+        if self.local_origins(container).contains(&origin) {
+            return Task::none();
+        }
+        if !opens_without_asking(true, &target, &self.local_initiator()) {
+            return Task::none();
+        }
+        self.open_granted(origin, target)
+    }
+
     pub(super) fn grant_local(&mut self, container: Option<u64>, origin: String) {
         if !self.browser.local_grants.iter().any(|grant| *grant == (container, origin.clone())) {
             self.browser.local_grants.push((container, origin));
         }
     }
 
+    /// A tab for an address another app or an agent chose.
+    pub(super) fn delegated_new_tab(&mut self, url: String, container: Option<u64>) {
+        let before: std::collections::BTreeSet<u64> = self.browser.saved.tabs.iter().map(|tab| tab.key).collect();
+        self.new_tab_in_container(url, container);
+        let opened: Vec<u64> =
+            self.browser.saved.tabs.iter().map(|tab| tab.key).filter(|key| !before.contains(key)).collect();
+        self.browser.delegated_tabs.extend(opened);
+    }
+
     /// Allows the local destination of `address` for the selected tab's container;
     /// only for an address the person chose, never one a page or agent opened.
     pub(super) fn grant_chosen_local(&mut self, address: &str) {
+        let key = self.browser.saved.tabs[self.browser.saved.active].key;
+        self.browser.delegated_tabs.remove(&key);
         if let Some(origin) = network_origin(address) {
             self.grant_local(self.browser.saved.tabs[self.browser.saved.active].container, origin);
         }
@@ -73,6 +135,7 @@ impl App {
     /// this window allows: its grants and the origins of its local documents.
     pub(crate) fn local_claims(&mut self) -> Vec<Claim> {
         let tabs = &self.browser.saved.tabs;
+        self.browser.delegated_tabs.retain(|key| tabs.iter().any(|tab| tab.key == *key));
         let sign_in = self.assistant.sign_in_return.as_deref();
         // A page that failed to load, such as one behind a certificate
         // warning, leaves the tab on its last document while the address bar
@@ -183,6 +246,37 @@ pub(crate) fn grant_covers(grant: &str, shown: &str) -> bool {
 /// answer is private does not count, so a rebinding name never qualifies.
 pub(crate) fn names_local_network(address: &str) -> bool {
     network_origin(address).is_some()
+}
+
+/// Where the navigation that reached a local address came from, for opening
+/// it without asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LocalInitiator {
+    /// The Browser itself: the address bar, a bookmark, history, a restored
+    /// or woken tab, reload, back or forward, or a redirect on the way.
+    Browser,
+    /// A link, script or form on the page at this address.
+    Page(Option<String>),
+    /// An agent, or a window a page opened.
+    Delegated,
+}
+
+/// Whether a refused local destination may open without asking: only with
+/// the person's setting on, only for an address that names a local device by
+/// its own text, and never when a website on the internet started the
+/// navigation or an agent did.
+pub(crate) fn opens_without_asking(enabled: bool, target: &str, initiator: &LocalInitiator) -> bool {
+    if !enabled || !names_local_network(target) {
+        return false;
+    }
+    match initiator {
+        LocalInitiator::Browser => true,
+        LocalInitiator::Page(page) => page.as_deref().is_none_or(|page| {
+            !matches!(url::Url::parse(page).map(|url| url.scheme().to_owned()).as_deref(), Ok("http" | "https"))
+                || names_local_network(page)
+        }),
+        LocalInitiator::Delegated => false,
+    }
 }
 
 pub(crate) fn loopback_origin(address: &str) -> Option<String> {
@@ -324,7 +418,7 @@ mod lan_tests {
 
 #[cfg(test)]
 mod lan_redirect_tests {
-    use super::{grant_covers, https_companion, names_local_network};
+    use super::{LocalInitiator, grant_covers, https_companion, names_local_network, opens_without_asking};
     use crate::browser::{Command, browser_tests::app, c};
     use crate::webview_native::NativeWorkerError;
 
@@ -413,14 +507,108 @@ mod lan_redirect_tests {
     }
 
     #[test]
+    fn local_addresses_open_without_asking_only_for_the_browser_and_local_pages() {
+        let target = "http://192.168.2.86:8080/";
+        assert!(!opens_without_asking(false, target, &LocalInitiator::Browser));
+        assert!(opens_without_asking(true, target, &LocalInitiator::Browser));
+        assert!(opens_without_asking(true, target, &LocalInitiator::Page(None)));
+        assert!(opens_without_asking(true, target, &LocalInitiator::Page(Some("http://192.168.2.86/Docker".into()))));
+        assert!(opens_without_asking(true, target, &LocalInitiator::Page(Some("about:blank".into()))));
+        assert!(!opens_without_asking(true, target, &LocalInitiator::Page(Some("https://example.org/".into()))));
+        assert!(!opens_without_asking(true, target, &LocalInitiator::Delegated));
+        assert!(!opens_without_asking(true, "https://nas.example.com/", &LocalInitiator::Browser));
+        assert!(!opens_without_asking(true, "https://8.8.8.8/", &LocalInitiator::Browser));
+    }
+
+    #[test]
     fn opening_a_refused_redirect_allows_its_own_target() {
         let mut a = app();
         a.browser_mode = true;
         a.address = "http://192.168.2.86/".into();
         a.webview.borrow_mut().native_worker_error =
-            Some(crate::webview_native::NativeWorkerError::LocalRefused { url: "https://192.168.2.86:8443/".into() });
+            Some(NativeWorkerError::LocalRefused { url: "https://192.168.2.86:8443/".into() });
         let _ = a.update(c(Command::OpenLocal));
         assert_eq!(a.browser.local_grants, vec![(None, "https://192.168.2.86:8443".into())]);
         assert_eq!(a.address, "https://192.168.2.86:8443/");
+        assert!(!a.browser.saved.local_without_asking, "the box was not ticked");
+    }
+
+    fn refused(a: &mut crate::App, url: &str, host_navigation: bool, location: Option<&str>) {
+        let mut webview = a.webview.borrow_mut();
+        webview.native_worker_error = Some(NativeWorkerError::LocalRefused { url: url.into() });
+        webview.host_navigation = host_navigation;
+        webview.location = location.map(Into::into);
+    }
+
+    #[test]
+    fn a_refused_local_redirect_opens_without_asking_once_the_setting_is_on() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "http://192.168.2.86/".into();
+        refused(&mut a, "https://192.168.2.86:8443/", true, None);
+        let _ = a.open_local_without_asking();
+        assert!(a.local_origins(None).is_empty(), "the setting is off");
+
+        a.browser.saved.local_without_asking = true;
+        refused(&mut a, "https://192.168.2.86:8443/", true, None);
+        let _ = a.open_local_without_asking();
+        assert_eq!(a.browser.local_grants, vec![(None, "https://192.168.2.86:8443".into())]);
+        assert_eq!(a.address, "https://192.168.2.86:8443/");
+    }
+
+    #[test]
+    fn a_restored_local_tab_opens_without_asking_once_the_setting_is_on() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.browser.saved.local_without_asking = true;
+        a.address = "http://192.168.2.86/".into();
+        a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Command {
+            operation: "navigation",
+            detail: "destination REFUSED before any request: destination-not-public".into(),
+        });
+        let _ = a.open_local_without_asking();
+        assert_eq!(a.browser.local_grants, vec![(None, "http://192.168.2.86".into())]);
+    }
+
+    #[test]
+    fn websites_agents_and_rebinding_names_still_ask_with_the_setting_on() {
+        for (url, host_navigation, location, delegated) in [
+            ("http://192.168.1.1/admin", false, Some("https://example.org/"), false),
+            ("http://192.168.1.1/admin", true, None, true),
+            ("https://abc.myunraid.net/", true, None, false),
+        ] {
+            let mut a = app();
+            a.browser_mode = true;
+            a.browser.saved.local_without_asking = true;
+            if delegated {
+                let key = a.browser.saved.tabs[a.browser.saved.active].key;
+                a.browser.delegated_tabs.insert(key);
+            }
+            refused(&mut a, url, host_navigation, location);
+            let _ = a.open_local_without_asking();
+            assert!(a.browser.local_grants.is_empty(), "{url}");
+        }
+        // A link on a page of the local network opens another device on it.
+        let mut a = app();
+        a.browser_mode = true;
+        a.browser.saved.local_without_asking = true;
+        refused(&mut a, "http://192.168.2.86:8123/", false, Some("https://192.168.2.86/Docker"));
+        let _ = a.open_local_without_asking();
+        assert_eq!(a.browser.local_grants, vec![(None, "http://192.168.2.86:8123".into())]);
+    }
+
+    #[test]
+    fn opening_a_refused_address_with_dont_ask_again_turns_the_setting_on() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "http://192.168.2.86/".into();
+        refused(&mut a, "https://192.168.2.86:8443/", true, None);
+        let _ = a.update(c(Command::LocalDontAsk(true)));
+        let _ = a.update(c(Command::OpenLocal));
+        assert!(a.browser.saved.local_without_asking);
+        assert!(!a.browser.local_dont_ask);
+        assert_eq!(a.browser.local_grants, vec![(None, "https://192.168.2.86:8443".into())]);
+        let _ = a.update(c(Command::LocalWithoutAsking(false)));
+        assert!(!a.browser.saved.local_without_asking);
     }
 }

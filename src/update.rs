@@ -187,6 +187,9 @@ impl App {
                 .chain(task);
             }
         }
+        if self.browser_mode && self.browser.saved.local_without_asking {
+            task = Task::batch([task, self.open_local_without_asking()]);
+        }
         task = Task::batch(std::iter::once(task).chain(std::mem::take(&mut self.pending_tasks)));
         self.browser.toasts.sync();
         if self.allow_quiet

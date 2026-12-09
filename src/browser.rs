@@ -152,6 +152,11 @@ pub(crate) enum Command {
     Container(ContainerCommand),
     Import(ImportCommand),
     OpenLocal,
+    /// The interstitial's "Don't ask again for local network addresses",
+    /// applied when the person opens the address.
+    LocalDontAsk(bool),
+    /// The setting that opens local network addresses without asking.
+    LocalWithoutAsking(bool),
     /// The address bar's address, chosen by the person.
     AddressSubmit,
     ChooseProfile,
@@ -436,6 +441,9 @@ pub(crate) struct Saved {
     pub(crate) containers: Vec<crate::profiles::Container>,
     pub(crate) search: crate::search::Search,
     pub(crate) local_sites: Vec<local::LocalSite>,
+    /// Local network addresses open without the Open address step when the
+    /// Browser or a page on the local network opens them.
+    pub(crate) local_without_asking: bool,
     pub(crate) site_permissions: Vec<crate::site_permissions::Choice>,
     pub(crate) middle_autoscroll: bool,
     pub(crate) external_pdfs: bool,
@@ -486,6 +494,7 @@ impl Default for Saved {
             containers: crate::profiles::defaults(),
             search: crate::search::Search::default(),
             local_sites: Vec::new(),
+            local_without_asking: false,
             site_permissions: Vec::new(),
             middle_autoscroll: false,
             external_pdfs: false,
@@ -546,6 +555,11 @@ pub(crate) struct Browser {
     pub(crate) local_grants: Vec<(Option<u64>, String)>,
     /// Local destinations the other windows allow, kept by the window list.
     pub(crate) local_elsewhere: Vec<local::Claim>,
+    /// The interstitial's "Don't ask again" box, until it is acted on.
+    pub(crate) local_dont_ask: bool,
+    /// Tabs whose address an agent or another app chose last; they never
+    /// open a local address without asking.
+    pub(crate) delegated_tabs: std::collections::BTreeSet<u64>,
     pub(crate) container_notice: String,
     pub(crate) new_tab_container: Option<u64>,
     pub(crate) history_store: crate::history::Store,
@@ -758,6 +772,8 @@ impl Browser {
             address_suggestion_highlight: None,
             local_grants: Vec::new(),
             local_elsewhere: Vec::new(),
+            local_dont_ask: false,
+            delegated_tabs: std::collections::BTreeSet::new(),
             container_notice: String::new(),
             new_tab_container: None,
             history_filter: String::new(),
@@ -980,6 +996,8 @@ impl App {
             Network(command) => return self.network_command(command),
             Inspect(command) => return self.inspector_command(command),
             OpenLocal => return self.open_local_site(),
+            LocalDontAsk(value) => self.browser.local_dont_ask = value,
+            LocalWithoutAsking(value) => self.set_local_without_asking(value),
             AddressSubmit => {
                 let address = self
                     .selected_address_suggestion()
@@ -1512,11 +1530,11 @@ impl App {
                     self.open_launch_urls(vec![url]);
                     return Task::none();
                 }
-                self.new_tab_in_container(url, None);
+                self.delegated_new_tab(url, None);
             }
             ExternalVisitIn(url, container) => {
                 let url = self.browser.saved.search.resolve(&url);
-                self.new_tab_in_container(url, container);
+                self.delegated_new_tab(url, container);
             }
             Visit(url) => {
                 if self.browser.panel == crate::browser::Panel::New {
@@ -3648,6 +3666,12 @@ impl App {
                         enzui_widgets::preferences_row::enz_preferences_row("Browsing history")
                             .icon("history")
                             .action("Manage", c(Command::Panel(Panel::History)))
+                            .into_element(),
+                        settings_divider(),
+                        enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
+                            .icon("house-wifi")
+                            .subtitle("Addresses such as 192.168.1.10 or nas.local open directly when you return to them or follow a link on your network. Links from websites and other apps still ask.")
+                            .switch(self.browser.saved.local_without_asking, |value| c(Command::LocalWithoutAsking(value)))
                             .into_element(),
                         settings_divider(),
                         enzui_widgets::preferences_row::enz_preferences_row("Site permissions")

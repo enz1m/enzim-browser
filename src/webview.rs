@@ -189,6 +189,9 @@ pub(crate) struct WebViewService {
     pub(crate) dom_report: Option<String>,
     // The address of the document on show, not of a pending load.
     pub(crate) location: Option<String>,
+    /// The Browser, not the page, started the load under way: set by its
+    /// own navigations and by a new view, cleared when a document commits.
+    pub(crate) host_navigation: bool,
     // Native titles can follow Finished; bind refreshes to the exact inserted visit.
     pub(crate) history_visit: Option<crate::history::RecordedVisit>,
     pub(crate) can_go_back: bool,
@@ -363,6 +366,7 @@ impl WebViewService {
             sandbox_checks: 0,
             dom_report: None,
             location: None,
+            host_navigation: true,
             history_visit: None,
             can_go_back: false,
             can_go_forward: false,
@@ -996,6 +1000,9 @@ impl WebViewService {
                         self.loading = true;
                         self.history_visit = None;
                     }
+                    enzui_webkit::page::PageEvent::Load(
+                        enzui_webkit::page::LoadStage::Committed,
+                    ) => self.host_navigation = false,
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,
                     )

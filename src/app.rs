@@ -479,7 +479,11 @@ impl App {
                 | crate::webview_native::BrowserAction::Back
                 | crate::webview_native::BrowserAction::Forward
         ) {
-            self.webview.borrow_mut().cancel_pending_paste();
+            {
+                let mut webview = self.webview.borrow_mut();
+                webview.cancel_pending_paste();
+                webview.host_navigation = true;
+            }
             self.browser.input.anchor = None;
             self.browser.input.hovered_link = None;
             let key = self.browser.saved.tabs[self.browser.saved.active].key;

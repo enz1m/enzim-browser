@@ -396,6 +396,8 @@ impl Windows {
                             );
                         };
                         // An agent's address is not the person's choice, so it grants no local access.
+                        let key = app.browser.saved.tabs[app.browser.saved.active].key;
+                        app.browser.delegated_tabs.insert(key);
                         app.browser.address_suggestions_open = false;
                         app.address = url;
                         app.update(Message::BrowserGo)
@@ -1372,6 +1374,7 @@ impl Windows {
             .last()
             .map(|tab| tab.key)
             .ok_or_else(|| failure("unavailable", "The tab was not opened."))?;
+        app.browser.delegated_tabs.insert(key);
         Ok((
             crate::page_ids::page_of(key),
             task.map(move |message| Event::App(id, message)),

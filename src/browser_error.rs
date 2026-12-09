@@ -102,15 +102,27 @@ impl App {
         );
         let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
         if status.is_none() && local::origin(&target).is_some() {
-            body = body.push(
-                column![
-                    action("Open address", "arrow-right", Command::OpenLocal),
-                    text("Allows this destination in this container while a tab shows it.")
-                        .size(12)
-                        .color(p.text_muted),
-                ]
-                .spacing(8),
-            );
+            let mut open = column![
+                action("Open address", "arrow-right", Command::OpenLocal),
+                text("Allows this destination in this container while a tab shows it.")
+                    .size(12)
+                    .color(p.text_muted),
+            ]
+            .spacing(8);
+            // Only an address that names a local device by itself; a public
+            // name that resolved to the local network is asked every time.
+            if local::names_local_network(&target) {
+                open = open.push(
+                    enzui_widgets::checkbox::enz_checkbox(
+                        self.browser.local_dont_ask,
+                        "Don't ask again for local network addresses",
+                        |value| c(Command::LocalDontAsk(value)),
+                    )
+                    .size(enzui_widgets::checkbox::CheckboxSize::Sm)
+                    .into_element(),
+                );
+            }
+            body = body.push(open);
         } else if status.is_none() && (error.contains("Cleartext") || error.contains("cleartext")) {
             body = body.push(
                 text("This address uses HTTP. Try its HTTPS address if one is available.")
