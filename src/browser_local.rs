@@ -71,15 +71,24 @@ impl App {
             return LocalInitiator::Delegated;
         }
         if let Some(opener) = self.browser.popup_openers.get(&key) {
-            return LocalInitiator::Page(
-                self.browser.saved.tabs.iter().find(|tab| tab.key == *opener).map(|tab| tab.url.clone()),
+            // A window whose opener has closed is treated as the opener's.
+            return self.browser.saved.tabs.iter().find(|tab| tab.key == *opener).map_or(
+                LocalInitiator::Delegated,
+                |tab| LocalInitiator::Page(Some(tab.url.clone())),
             );
         }
         let webview = self.webview.borrow();
-        if webview.host_navigation {
+        if !webview.host_navigation {
+            return LocalInitiator::Page(webview.location.clone());
+        }
+        // The Browser's own load counts only while the address bar shows the
+        // local address it went to: a public address that redirects to the
+        // local network, or a page still on show behind an unfinished load,
+        // is the website's doing.
+        if !self.address_dirty && names_local_network(&self.address) {
             LocalInitiator::Browser
         } else {
-            LocalInitiator::Page(webview.location.clone())
+            LocalInitiator::Page(Some(self.address.clone()))
         }
     }
 
@@ -271,9 +280,11 @@ pub(crate) fn opens_without_asking(enabled: bool, target: &str, initiator: &Loca
     }
     match initiator {
         LocalInitiator::Browser => true,
+        // Only a local page or one of the Browser's own; a `blob:`, `data:`
+        // or file document can carry a website's script.
         LocalInitiator::Page(page) => page.as_deref().is_none_or(|page| {
-            !matches!(url::Url::parse(page).map(|url| url.scheme().to_owned()).as_deref(), Ok("http" | "https"))
-                || names_local_network(page)
+            names_local_network(page)
+                || matches!(url::Url::parse(page).map(|url| url.scheme().to_owned()).as_deref(), Ok("about" | "enzim"))
         }),
         LocalInitiator::Delegated => false,
     }
@@ -515,6 +526,9 @@ mod lan_redirect_tests {
         assert!(opens_without_asking(true, target, &LocalInitiator::Page(Some("http://192.168.2.86/Docker".into()))));
         assert!(opens_without_asking(true, target, &LocalInitiator::Page(Some("about:blank".into()))));
         assert!(!opens_without_asking(true, target, &LocalInitiator::Page(Some("https://example.org/".into()))));
+        for page in ["blob:https://example.org/0b1c", "data:text/html,x", "file:///home/a/Downloads/x.html"] {
+            assert!(!opens_without_asking(true, target, &LocalInitiator::Page(Some(page.into()))), "{page}");
+        }
         assert!(!opens_without_asking(true, target, &LocalInitiator::Delegated));
         assert!(!opens_without_asking(true, "https://nas.example.com/", &LocalInitiator::Browser));
         assert!(!opens_without_asking(true, "https://8.8.8.8/", &LocalInitiator::Browser));
@@ -576,10 +590,13 @@ mod lan_redirect_tests {
             ("http://192.168.1.1/admin", false, Some("https://example.org/"), false),
             ("http://192.168.1.1/admin", true, None, true),
             ("https://abc.myunraid.net/", true, None, false),
+            // A typed public address that redirects to the local network.
+            ("http://192.168.1.1/admin", true, None, false),
         ] {
             let mut a = app();
             a.browser_mode = true;
             a.browser.saved.local_without_asking = true;
+            a.address = "https://example.org/".into();
             if delegated {
                 let key = a.browser.saved.tabs[a.browser.saved.active].key;
                 a.browser.delegated_tabs.insert(key);
@@ -588,6 +605,16 @@ mod lan_redirect_tests {
             let _ = a.open_local_without_asking();
             assert!(a.browser.local_grants.is_empty(), "{url}");
         }
+        // A window a website opened, after the website's tab closed.
+        let mut a = app();
+        a.browser_mode = true;
+        a.browser.saved.local_without_asking = true;
+        a.address = "http://192.168.1.1/".into();
+        let key = a.browser.saved.tabs[a.browser.saved.active].key;
+        a.browser.popup_openers.insert(key, key + 1000);
+        refused(&mut a, "http://192.168.1.1/admin", true, None);
+        let _ = a.open_local_without_asking();
+        assert!(a.browser.local_grants.is_empty());
         // A link on a page of the local network opens another device on it.
         let mut a = app();
         a.browser_mode = true;
