@@ -72,7 +72,18 @@ impl App {
                 38.
             ),
             text(title).size(28).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
-            text(detail).size(14).color(p.text_muted),
+            text(
+                // A local address the Browser refused names itself: the
+                // address bar still shows the page the link was on.
+                self.refused_local_address()
+                    .and_then(|address| local::network_origin(&address))
+                    .map_or_else(
+                        || detail.to_owned(),
+                        |origin| format!("{origin} is on your local network. Browser opens it only when you allow it."),
+                    )
+            )
+            .size(14)
+            .color(p.text_muted),
         ]
         .spacing(16)
         .width(Length::Fill);
@@ -89,7 +100,8 @@ impl App {
             ]
             .spacing(10),
         );
-        if status.is_none() && local::origin(&self.address).is_some() {
+        let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
+        if status.is_none() && local::origin(&target).is_some() {
             body = body.push(
                 column![
                     action("Open address", "arrow-right", Command::OpenLocal),

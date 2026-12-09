@@ -261,6 +261,11 @@ pub(crate) enum NativeWorkerError {
         // The host as the engine keys its exception.
         host: String,
     },
+    // A local-network address the view's profile may not reach, refused
+    // before any request reached it: opened from a page, or a redirect.
+    LocalRefused {
+        url: String,
+    },
     // The page's own process ended; a reload starts a fresh one.
     Renderer {
         // It was ended for the memory it took, rather than crashing.
@@ -315,6 +320,9 @@ impl core::fmt::Display for NativeWorkerError {
             Self::Http { status } => write!(f, "HTTP response {status} could not be displayed."),
             Self::Certificate { host } => {
                 write!(f, "The certificate of {host} could not be verified.")
+            }
+            Self::LocalRefused { url } => {
+                write!(f, "The local network address {url} was not opened.")
             }
             Self::Renderer { memory: false } => f.write_str("The page's process ended unexpectedly."),
             Self::Renderer { memory: true } => {
@@ -1865,6 +1873,10 @@ mod real {
         trusted_hosts: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
         // Certificate failures of this view already reported.
         certificate_refusals: u64,
+        // Policy observations already looked at, and until when a click or
+        // key press may still have started a navigation worth looking for.
+        policy_seen: u64,
+        policy_watch: Option<std::time::Instant>,
         credential_private: bool,
         defer_prepared_scripts: bool,
         credential_active: bool,
@@ -2870,6 +2882,67 @@ mod real {
                     .is_some_and(|frame| crate::native_interest::import_pending(&frame.status()))
         }
 
+        /// Starts looking for a navigation the policy refused after a click,
+        /// key press or tap; the engine drops it without a load event.
+        fn watch_policy(&mut self, event: &enzui_webkit::input::InputEvent) {
+            use enzui_webkit::input::InputEvent;
+            if !matches!(
+                event,
+                InputEvent::PointerReleased { .. } | InputEvent::KeyPressed { .. } | InputEvent::TouchUp { .. }
+            ) {
+                return;
+            }
+            let now = std::time::Instant::now();
+            if self.policy_watch.is_none_or(|until| now >= until) {
+                self.policy_seen = self
+                    .session
+                    .native_policy_observations()
+                    .map_or(0, |seen| seen.dropped() + seen.len() as u64);
+            }
+            self.policy_watch = Some(now + Duration::from_secs(2));
+        }
+
+        /// A local-network address the person's click opened and the policy
+        /// refused, because no grant covers it.
+        fn refused_local_navigation(&mut self) -> Option<String> {
+            if self.policy_watch.is_none_or(|until| std::time::Instant::now() >= until) {
+                self.policy_watch = None;
+                return None;
+            }
+            let observations = self.session.native_policy_observations()?;
+            let total = observations.dropped() + observations.len() as u64;
+            let fresh = usize::try_from(total.saturating_sub(self.policy_seen))
+                .unwrap_or(usize::MAX)
+                .min(observations.len());
+            self.policy_seen = total;
+            let skip = observations.len() - fresh;
+            observations.iter().skip(skip).find_map(|observation| match &observation.request.kind {
+                enzui_webkit::web::policy::RequestKind::Navigation(navigation)
+                    if navigation.user_initiated
+                        && matches!(
+                            observation.outcome,
+                            enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
+                                enzui_webkit::web::policy::Decision::Deny(_)
+                            )
+                        )
+                        && crate::browser::local::names_local_network(navigation.url.as_str())
+                        && !self.local_destination_allowed(navigation.url.as_str()) =>
+                {
+                    Some(navigation.url.as_str().to_owned())
+                }
+                _ => None,
+            })
+        }
+
+        /// Whether a grant on this view's network session lets `url` reach
+        /// the local network.
+        fn local_destination_allowed(&self, url: &str) -> bool {
+            self.session.local_origins().is_some_and(|list| {
+                list.policy_for_url(enzui_webkit::web::DestinationPolicy::DEFAULT, url)
+                    .permits_private_network()
+            })
+        }
+
         /// Whether the page's host has a certificate exception, which any tab
         /// sharing this network session may have installed.
         fn certificate_exception_covers(&self, location: Option<&str>) -> bool {
@@ -3177,6 +3250,8 @@ mod real {
                 sign_in_sent: false,
                 trusted_hosts,
                 certificate_refusals: 0,
+                policy_seen: 0,
+                policy_watch: None,
                 snapshot_ack: None,
                 gpu_last: None,
                 gpu_formats_set,
@@ -3576,6 +3651,9 @@ mod real {
                     error.get_or_insert(NativeWorkerError::Certificate { host: refused.key });
                 }
             }
+            if let Some(url) = self.refused_local_navigation() {
+                error.get_or_insert(NativeWorkerError::LocalRefused { url });
+            }
             for event in &page_events {
                 match event {
                     enzui_webkit::page::PageEvent::LoadFailed { message, .. }
@@ -3586,6 +3664,17 @@ mod real {
                         // Once: the reload carries the credentials, and a
                         // second failure is the page's own.
                         let _ = self.session.reload(false);
+                    }
+                    // The policy refuses a local destination no grant covers by
+                    // cancelling its load, which would otherwise leave an empty
+                    // page; a redirect from an allowed address ends this way.
+                    enzui_webkit::page::PageEvent::LoadFailed { url, .. }
+                        if crate::browser::local::names_local_network(url.as_str())
+                            && !self.local_destination_allowed(url.as_str()) =>
+                    {
+                        error.get_or_insert_with(|| NativeWorkerError::LocalRefused {
+                            url: url.as_str().to_owned(),
+                        });
                     }
                     enzui_webkit::page::PageEvent::LoadFailed {
                         message,
@@ -4586,6 +4675,7 @@ mod real {
                         // A release can outlive its input batch and still change pixels.
                         for pt in terminals {
                             let accepted = worker.session.forward_input(&pt.event);
+                            worker.watch_policy(&pt.event);
                             if accepted {
                                 worker.settle(10);
                                 input_frame_due.get_or_insert_with(|| {
@@ -4599,6 +4689,7 @@ mod real {
                     ArbitrationStep::Drain { terminals } => {
                         for pt in terminals {
                             let accepted = worker.session.forward_input(&pt.event);
+                            worker.watch_policy(&pt.event);
                             if accepted {
                                 worker.settle(10);
                                 input_frame_due.get_or_insert_with(|| {
@@ -4632,6 +4723,7 @@ mod real {
                             // Blocked-while pushes with lower `seq` still run first.
                             for pt in drain_before_cmd(&cmd, admission) {
                                 let accepted = worker.session.forward_input(&pt.event);
+                                worker.watch_policy(&pt.event);
                                 if accepted {
                                     worker.settle(10);
                                     input_frame_due.get_or_insert_with(|| {
@@ -5053,6 +5145,7 @@ mod real {
                     ) {
                         trace_frame_event("wheel", 0);
                     }
+                    worker.watch_policy(&event);
                     if worker.session.forward_input(&event) {
                         if matches!(event, InputEvent::FocusGained { .. }) {
                             // Settle native focus before a subsequent DOM click can request IME ownership.

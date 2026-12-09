@@ -23,13 +23,36 @@ pub(crate) type Claim = (bool, Option<u64>, String);
 
 impl App {
     pub(super) fn open_local_site(&mut self) -> Task<Message> {
-        let Some(origin) = origin(&self.address) else {
+        let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
+        let Some(origin) = origin(&target) else {
             return Task::none();
         };
+        self.open_granted(origin, target)
+    }
+
+    fn open_granted(&mut self, origin: String, target: String) -> Task<Message> {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
         self.grant_local(container, origin);
         self.browser.address_suggestions_open = false;
+        self.address = target;
         self.update(Message::BrowserGo)
+    }
+
+    /// The local address the page on show was refused, when the error is
+    /// one: a refused link or redirect names its own target.
+    pub(super) fn refused_local_address(&self) -> Option<String> {
+        let webview = self.webview.borrow();
+        // The Browser's own navigation, refused before it started: a
+        // restored tab, or a reload after the grant ended.
+        let own = match &webview.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::LocalRefused { url }) => return Some(url.clone()),
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => detail,
+            Some(_) => return None,
+            None => webview.native_error.as_deref()?,
+        };
+        own.contains("destination REFUSED")
+            .then(|| self.address.clone())
+            .filter(|address| names_local_network(address))
     }
 
     pub(super) fn grant_local(&mut self, container: Option<u64>, origin: String) {
@@ -51,11 +74,19 @@ impl App {
     pub(crate) fn local_claims(&mut self) -> Vec<Claim> {
         let tabs = &self.browser.saved.tabs;
         let sign_in = self.assistant.sign_in_return.as_deref();
+        // A page that failed to load, such as one behind a certificate
+        // warning, leaves the tab on its last document while the address bar
+        // still shows the address the grant is for.
+        let active = (tabs[self.browser.saved.active].container, network_origin(&self.address));
         self.browser.local_grants.retain(|(container, origin)| {
             Some(origin.as_str()) == sign_in
+                || (active.0 == *container && active.1.as_deref().is_some_and(|shown| grant_covers(origin, shown)))
                 || tabs
                     .iter()
-                    .any(|tab| tab.container == *container && network_origin(&tab.url).as_deref() == Some(origin))
+                    .any(|tab| {
+                        tab.container == *container
+                            && network_origin(&tab.url).is_some_and(|shown| grant_covers(origin, &shown))
+                    })
         });
         let private = self.browser.private;
         let mut claims: Vec<Claim> =
@@ -88,6 +119,8 @@ impl App {
                     .map(|site| site.origin.clone()),
             )
             .collect();
+        let companions: Vec<String> = origins.iter().filter_map(|origin| https_companion(origin)).collect();
+        origins.extend(companions);
         origins.sort();
         origins.dedup();
         origins
@@ -120,6 +153,36 @@ impl App {
             }
         }
     }
+}
+
+/// The HTTPS origin of the same host as a granted HTTP origin. Home servers,
+/// routers and printers commonly answer plain HTTP with a redirect to HTTPS
+/// on the default port; a grant for the address the person chose covers that
+/// step on the same host, and nothing on another host or port.
+pub(crate) fn https_companion(origin: &str) -> Option<String> {
+    let url = url::Url::parse(origin).ok()?;
+    if url.scheme() != "http" {
+        return None;
+    }
+    let host = match url.host()? {
+        url::Host::Domain(name) => name.to_owned(),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => format!("[{ip}]"),
+    };
+    self::origin(&format!("https://{host}/"))
+}
+
+/// Whether a grant for origin `grant` covers a page shown at origin `shown`.
+pub(crate) fn grant_covers(grant: &str, shown: &str) -> bool {
+    grant == shown || https_companion(grant).as_deref() == Some(shown)
+}
+
+/// Whether the address names a local-network device by its own text: a
+/// private, link-local or unique-local IP literal, or a local name such as
+/// `nas.local`, `router.lan` or a single-label host. A public name whose DNS
+/// answer is private does not count, so a rebinding name never qualifies.
+pub(crate) fn names_local_network(address: &str) -> bool {
+    network_origin(address).is_some()
 }
 
 pub(crate) fn loopback_origin(address: &str) -> Option<String> {
@@ -206,11 +269,14 @@ mod grant_tests {
 
         a.address = "192.168.50.1:8080".into();
         let _ = a.update(c(Command::AddressSubmit));
-        assert_eq!(a.local_origins(None), ["http://192.168.50.1:8080"]);
+        assert_eq!(a.local_origins(None), ["http://192.168.50.1:8080", "https://192.168.50.1"]);
         assert!(a.local_origins(Some(7)).is_empty(), "other containers stay closed");
 
         a.browser.local_elsewhere = vec![(false, None, "http://nas.local".into()), (true, None, "http://printer.local".into())];
-        assert_eq!(a.local_origins(None), ["http://192.168.50.1:8080", "http://nas.local"]);
+        assert_eq!(
+            a.local_origins(None),
+            ["http://192.168.50.1:8080", "http://nas.local", "https://192.168.50.1", "https://nas.local"]
+        );
         a.browser.local_elsewhere.clear();
 
         a.address = "https://example.org/".into();
@@ -253,5 +319,108 @@ mod lan_tests {
             assert!(super::network_origin(address).is_none(), "{address}");
         }
         assert!(search.resolve("rust").contains("duckduckgo.com"));
+    }
+}
+
+#[cfg(test)]
+mod lan_redirect_tests {
+    use super::{grant_covers, https_companion, names_local_network};
+    use crate::browser::{Command, browser_tests::app, c};
+    use crate::webview_native::NativeWorkerError;
+
+    #[test]
+    fn a_bare_private_address_opens_over_http_and_public_ones_over_https() {
+        let search = crate::search::Search::default();
+        assert_eq!(search.resolve("192.168.2.86"), "http://192.168.2.86");
+        assert_eq!(search.resolve(" 192.168.2.86/Main "), "http://192.168.2.86/Main");
+        assert_eq!(search.resolve("tower.local"), "http://tower.local");
+        assert_eq!(search.resolve("169.254.10.1"), "http://169.254.10.1");
+        assert_eq!(search.resolve("8.8.8.8"), "https://8.8.8.8");
+        assert_eq!(search.resolve("nas.example.com"), "https://nas.example.com");
+    }
+
+    #[test]
+    fn only_addresses_that_name_a_local_device_by_their_text_count_as_local() {
+        for address in [
+            "http://192.168.2.86/",
+            "http://10.0.0.1/",
+            "http://172.16.4.2:8080/",
+            "http://169.254.1.1/",
+            "http://[fd00::2]/",
+            "http://[fe80::1]/",
+            "http://127.0.0.1:3000/",
+            "http://localhost:3000/",
+            "http://tower.local/",
+            "https://router.lan/",
+            "http://printer.home.arpa/",
+            "http://nas/",
+        ] {
+            assert!(names_local_network(address), "{address}");
+        }
+        for address in [
+            "http://8.8.8.8/",
+            "https://example.com/",
+            // A public name that resolves to a private address: DNS rebinding.
+            "https://0123456789abcdef.myunraid.net/",
+            "http://192.168.2.86.example.com/",
+            "http://user:secret@192.168.2.86/",
+            "file:///etc/hosts",
+        ] {
+            assert!(!names_local_network(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_local_grant_covers_the_same_host_over_https_and_nothing_else() {
+        assert_eq!(https_companion("http://192.168.2.86").as_deref(), Some("https://192.168.2.86"));
+        assert_eq!(https_companion("http://tower.local:81").as_deref(), Some("https://tower.local"));
+        assert_eq!(https_companion("http://[fd00::2]:8080").as_deref(), Some("https://[fd00::2]"));
+        assert_eq!(https_companion("https://192.168.2.86"), None);
+        assert!(grant_covers("http://192.168.2.86", "https://192.168.2.86"));
+        assert!(!grant_covers("http://192.168.2.86", "https://192.168.2.87"));
+        assert!(!grant_covers("http://192.168.2.86", "https://192.168.2.86:8443"));
+        assert!(!grant_covers("https://192.168.2.86", "http://192.168.2.86"));
+    }
+
+    #[test]
+    fn a_typed_local_address_keeps_its_grant_through_a_redirect_to_https() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "192.168.2.86".into();
+        let _ = a.update(c(Command::AddressSubmit));
+        assert_eq!(a.local_origins(None), ["http://192.168.2.86", "https://192.168.2.86"]);
+        // The server answered with a redirect, and the tab now shows its target.
+        let active = a.browser.saved.active;
+        a.browser.saved.tabs[active].url = "https://192.168.2.86/Main".into();
+        assert_eq!(a.local_origins(None), ["http://192.168.2.86", "https://192.168.2.86"]);
+        a.address = "https://example.org/".into();
+        a.browser.saved.tabs[active].url = "https://example.org/".into();
+        assert!(a.local_origins(None).is_empty());
+    }
+
+    #[test]
+    fn a_grant_outlasts_a_failed_load_while_the_address_bar_shows_it() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://192.168.2.86/".into();
+        let _ = a.update(c(Command::AddressSubmit));
+        // A certificate warning: the tab is still on the document before it.
+        let active = a.browser.saved.active;
+        a.browser.saved.tabs[active].url = "about:blank".into();
+        assert_eq!(a.local_origins(None), ["https://192.168.2.86"]);
+        a.address = "https://example.org/".into();
+        assert!(a.local_origins(None).is_empty());
+    }
+
+    #[test]
+    fn opening_a_refused_redirect_allows_its_own_target() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "http://192.168.2.86/".into();
+        a.webview.borrow_mut().native_worker_error =
+            Some(crate::webview_native::NativeWorkerError::LocalRefused { url: "https://192.168.2.86:8443/".into() });
+        let _ = a.update(c(Command::OpenLocal));
+        assert_eq!(a.browser.local_grants, vec![(None, "https://192.168.2.86:8443".into())]);
+        assert_eq!(a.address, "https://192.168.2.86:8443/");
     }
 }
