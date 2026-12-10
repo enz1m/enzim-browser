@@ -88,7 +88,7 @@ From a workspace directory, clone the browser and the SDK launch tools:
 ```sh
 git clone https://github.com/enz1m/enzim-browser.git apps/enzim-browser
 git clone https://github.com/enz1m/enzim-webkit-rs.git enzui-webkit
-git -C enzui-webkit checkout --detach f7b471d7bc68f2c45c67934ff7000772469b1d12
+git -C enzui-webkit checkout --detach 9f93b0647d9aed01b6167ee1a6ba52ac5a4cb250
 ```
 
 [Verify and unpack the WebKit v0.1.6 archives](docs/development.md#prepare-the-native-runtime)

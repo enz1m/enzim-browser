@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25
+
+- Interface and accessibility improvements.
+
 ## 0.1.24
 
 - Built for WebKit engine 0.1.8, the version the Browser runs on, which starts live camera video smoothly. Build dependencies are updated.
