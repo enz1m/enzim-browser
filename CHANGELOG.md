@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.24
+
+- Built for WebKit engine 0.1.8, the version the Browser runs on, which starts live camera video smoothly. Build dependencies are updated.
+
 ## 0.1.23
 
 - Local network devices such as a NAS or router open when they redirect to HTTPS or need a certificate exception, and links between devices on your network ask instead of showing a blank page. A new setting opens local network addresses without asking.
