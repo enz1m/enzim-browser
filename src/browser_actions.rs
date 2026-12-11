@@ -65,13 +65,14 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
+    // An article that opens with its own heading, the document title or its short form
+    // ("Budapest" of "Budapest - Wikipedia"), is titled by that heading alone instead of showing
+    // it twice
     let title = escape(title);
-    let html = html
-        .trim_start()
-        .strip_prefix("<h1>")
-        .and_then(|leading| leading.split_once("</h1>"))
-        .filter(|(heading, _)| *heading == title)
-        .map_or(html, |(_, rest)| rest.trim_start());
+    let (title, html) = match leading_heading(html) {
+        Some((heading, rest)) if title_form(&title, &heading) => (heading, rest.trim_start()),
+        _ => (title, html),
+    };
     Some(format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\n\
          :root {{ color-scheme: light dark; }}\n\
@@ -88,6 +89,34 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
          </style>\n<p class=\"site\">{site}</p>\n<h1 class=\"title\">{title}</h1>\n{html}\n",
         site = escape(site),
     ))
+}
+
+/// Whether `heading` is the whole document title or one part of it, set apart by a separator.
+fn title_form(title: &str, heading: &str) -> bool {
+    !heading.is_empty()
+        && (title == heading
+            || [" - ", " – ", " — ", " | ", " · ", ": "].iter().any(|separator| {
+                title.starts_with(&format!("{heading}{separator}"))
+                    || title.ends_with(&format!("{separator}{heading}"))
+            }))
+}
+
+/// `<h1>heading</h1>rest` at the start of extracted HTML: the heading's text (already escaped,
+/// tags dropped) and what follows.
+fn leading_heading(html: &str) -> Option<(String, &str)> {
+    let rest = html.trim_start().strip_prefix("<h1>")?;
+    let (inner, after) = rest.split_once("</h1>")?;
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in inner.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    Some((text.trim().to_owned(), after))
 }
 
 /// The address at which a translation service shows `page` in `language`.
@@ -573,6 +602,26 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reader_page_is_titled_once_by_the_articles_own_heading() {
+        let page = |title: &str, html: &str| {
+            reader_page(&serde_json::json!({ "title": title, "site": "example", "html": html }).to_string())
+                .unwrap()
+        };
+        let short = page("Budapest - Wikipedia", "<h1>Budapest</h1><p>Capital.</p>");
+        assert!(short.contains("<title>Budapest</title>"));
+        assert_eq!(short.matches("Budapest").count(), 2);
+        let site_first = page("Example News | A storm", "<h1>A storm</h1><p>Rain.</p>");
+        assert!(site_first.contains("<title>A storm</title>"));
+        assert_eq!(site_first.matches("<h1").count(), 1);
+        let other = page("News", "<h1>Something else</h1><p>Text.</p>");
+        assert!(other.contains("<title>News</title>"));
+        assert!(other.contains("<h1>Something else</h1>"));
+        let escaped = page("<b> & co", "<h1>&lt;b&gt; &amp; co</h1>");
+        assert!(escaped.contains("<title>&lt;b&gt; &amp; co</title>"));
+        assert_eq!(escaped.matches("<h1").count(), 1);
+    }
 
     fn tabs(count: usize) -> App {
         let mut app = browser_tests::app();
