@@ -1456,7 +1456,7 @@ dependencies = [
 [[package]]
 name = "enzui-webkit"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=e4c53a8cd37eef1385481c33e6ba820d92eba5c7#e4c53a8cd37eef1385481c33e6ba820d92eba5c7"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=e5462ef46bea5651c12e9a415c51d9db2d36e9c2#e5462ef46bea5651c12e9a415c51d9db2d36e9c2"
 dependencies = [
  "enzui-security",
  "memchr",
@@ -1469,7 +1469,7 @@ dependencies = [
 [[package]]
 name = "enzui-webview"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=e4c53a8cd37eef1385481c33e6ba820d92eba5c7#e4c53a8cd37eef1385481c33e6ba820d92eba5c7"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=e5462ef46bea5651c12e9a415c51d9db2d36e9c2#e5462ef46bea5651c12e9a415c51d9db2d36e9c2"
 dependencies = [
  "enzui-core",
  "enzui-external-image",
