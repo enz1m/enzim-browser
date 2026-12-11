@@ -1925,6 +1925,8 @@ mod real {
         // Set once the garbage of the last load was collected in this hidden period.
         idle_collected: bool,
         last_activity: std::time::Instant,
+        // Until when a video was last heard playing (the page's heartbeat, once a second)
+        video_playing_until: Option<std::time::Instant>,
         metadata_cache: Option<CachedMetadata>,
         cache_metadata: bool,
         metadata_builds: u64,
@@ -2146,6 +2148,7 @@ mod real {
             let _ = session.register_message_handler("enzimTabEdits", &edit_world);
             let _ = session.register_message_handler("enzimExternalLink", &edit_world);
             let _ = session.register_message_handler("enzimDateField", &edit_world);
+            let _ = session.register_message_handler("enzimVideoPlaying", &edit_world);
             let phone = enzui_widgets::phone::is_phone();
             if phone {
                 let _ = session.register_message_handler("enzimPullRefresh", &edit_world);
@@ -2154,6 +2157,7 @@ mod real {
                 include_str!("tab_edits.js"),
                 include_str!("external_links.js"),
                 include_str!("date_fields.js"),
+                include_str!("video_playing.js"),
             ]
             .into_iter()
             .chain(phone.then_some(include_str!("pull_refresh.js")))
@@ -2166,9 +2170,9 @@ mod real {
                 });
             }
             if phone {
-                // YouTube in H.264 at most 30 fps: software decoding is what a phone can afford
+                // YouTube in the codecs this phone decodes in hardware; H.264 at 30 fps otherwise
                 let _ = session.add_user_script(&enzui_webkit::page::UserScript {
-                    source: include_str!("youtube_h264.js").into(),
+                    source: include_str!("youtube_codecs.js").into(),
                     world: enzui_webkit::page::ScriptWorld::Page,
                     timing: enzui_webkit::page::ScriptTiming::DocumentStart,
                     frames: enzui_webkit::page::ScriptFrames::AllFrames,
@@ -2955,9 +2959,13 @@ mod real {
                         #[cfg(feature = "benchmark")]
                         trace_frame_event("frame", frame.content_info().serial());
                         self.last_activity = std::time::Instant::now();
-                        // (a page playing media gets every frame, not the idle cap's: the
-                        // signal WebKit gives is its audio)
-                        if self.session.is_playing_audio() {
+                        // (a page playing media gets every frame, not the idle cap's: its
+                        // audio, as WebKit tells, or a video, as the page's heartbeat tells)
+                        if self.session.is_playing_audio()
+                            || self
+                                .video_playing_until
+                                .is_some_and(|until| std::time::Instant::now() < until)
+                        {
                             iced::keep_full_frame_rate();
                         }
                         let allocation = frame.buffer_id();
@@ -3223,6 +3231,7 @@ mod real {
                 background_memory: Default::default(),
                 idle_collected: false,
                 last_activity: std::time::Instant::now(),
+                video_playing_until: None,
                 metadata_cache: None,
                 cache_metadata: std::env::var_os("ENZUI_PROBE_METADATA_CACHE")
                     .is_none_or(|value| value != "0"),
@@ -3419,6 +3428,12 @@ mod real {
                     && json == "true"
                 {
                     self.edited = true;
+                    false
+                } else if let enzui_webkit::page::PageEvent::ScriptMessage { handler, .. } = event
+                    && handler == "enzimVideoPlaying"
+                {
+                    self.video_playing_until =
+                        Some(std::time::Instant::now() + Duration::from_millis(1500));
                     false
                 } else if let enzui_webkit::page::PageEvent::ScriptMessage { handler, json } = event
                     && handler == "enzimCosmetics"
