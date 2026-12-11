@@ -382,6 +382,19 @@ impl App {
 
     pub(super) fn close_tabs(&mut self, doomed: impl Fn(usize) -> bool) -> Task<Message> {
         let mut tasks = Vec::new();
+        // The tab on show among them: go to the nearest one that stays first. Closing them one by
+        // one with it on show would bring each next doomed tab up (a page view each) and leave the
+        // kept tab on a view already closed.
+        let closes = |index: usize| doomed(index) && !self.browser.saved.tabs[index].pinned;
+        let active = self.browser.saved.active;
+        if active < self.browser.saved.tabs.len()
+            && closes(active)
+            && let Some(keep) = (0..self.browser.saved.tabs.len())
+                .filter(|index| !closes(*index))
+                .min_by_key(|index| index.abs_diff(active))
+        {
+            tasks.push(self.browser_command(Command::Select(keep)));
+        }
         // From the end, so that the indices still to come stay valid.
         for index in (0..self.browser.saved.tabs.len()).rev() {
             // Closing leaves a pinned tab where it is.
@@ -775,6 +788,26 @@ mod tests {
                 "https://tab4.example/"
             ]
         );
+    }
+
+    #[test]
+    fn closing_the_other_tabs_from_a_background_tab_shows_the_kept_one_at_once() {
+        let mut app = tabs(5);
+        app.browser.saved.active = 0;
+        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(3))));
+        assert_eq!(addresses(&app), ["https://tab3.example/"]);
+        assert_eq!(app.browser.saved.active, 0);
+
+        // A pinned tab on show stays on show.
+        let mut app = tabs(4);
+        app.browser.saved.tabs[0].pinned = true;
+        app.browser.saved.active = 0;
+        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(2))));
+        assert_eq!(
+            addresses(&app),
+            ["https://tab0.example/", "https://tab2.example/"]
+        );
+        assert_eq!(app.browser.saved.active, 0);
     }
 
     #[test]
