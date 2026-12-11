@@ -3665,6 +3665,17 @@ mod real {
                         // second failure is the page's own.
                         let _ = self.session.reload(false);
                     }
+                    // A link or script that leaves for a local destination no
+                    // grant covers is dropped before it starts; it is told
+                    // rather than leaving the page waiting.
+                    enzui_webkit::page::PageEvent::NavigationRefused { url, .. }
+                        if crate::browser::local::names_local_network(url.as_str())
+                            && !self.local_destination_allowed(url.as_str()) =>
+                    {
+                        error.get_or_insert_with(|| NativeWorkerError::LocalRefused {
+                            url: url.as_str().to_owned(),
+                        });
+                    }
                     // The policy refuses a local destination no grant covers by
                     // cancelling its load, which would otherwise leave an empty
                     // page; a redirect from an allowed address ends this way.

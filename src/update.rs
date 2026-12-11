@@ -187,6 +187,9 @@ impl App {
                 .chain(task);
             }
         }
+        if self.browser_mode {
+            task = Task::batch([task, self.open_loopback_navigation()]);
+        }
         if self.browser_mode && self.browser.saved.local_without_asking {
             task = Task::batch([task, self.open_local_without_asking()]);
         }

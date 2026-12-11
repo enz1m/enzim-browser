@@ -115,6 +115,31 @@ impl App {
         self.open_granted(origin, target)
     }
 
+    /// Opens a refused address on this computer (`localhost`, `127.0.0.0/8`,
+    /// `[::1]`) in the tab, whoever started the navigation. Apps that sign in
+    /// through the Browser wait there for the sign-in's answer (RFC 8252); the
+    /// grant lasts while a tab shows that origin. Pages still cannot reach it
+    /// from their own requests or frames.
+    pub(crate) fn open_loopback_navigation(&mut self) -> Task<Message> {
+        // A grant covers every page of the container, so a window a page
+        // opened asks: its opener could otherwise grant itself the address.
+        let key = self.browser.saved.tabs[self.browser.saved.active].key;
+        if self.popup_window || self.browser.popup_openers.contains_key(&key) {
+            return Task::none();
+        }
+        let Some(target) = self.refused_local_address() else {
+            return Task::none();
+        };
+        let Some(origin) = loopback_origin(&target) else {
+            return Task::none();
+        };
+        let container = self.browser.saved.tabs[self.browser.saved.active].container;
+        if self.local_origins(container).contains(&origin) {
+            return Task::none();
+        }
+        self.open_granted(origin, target)
+    }
+
     pub(super) fn grant_local(&mut self, container: Option<u64>, origin: String) {
         if !self.browser.local_grants.iter().any(|grant| *grant == (container, origin.clone())) {
             self.browser.local_grants.push((container, origin));
@@ -622,6 +647,76 @@ mod lan_redirect_tests {
         refused(&mut a, "http://192.168.2.86:8123/", false, Some("https://192.168.2.86/Docker"));
         let _ = a.open_local_without_asking();
         assert_eq!(a.browser.local_grants, vec![(None, "http://192.168.2.86:8123".into())]);
+    }
+
+    #[test]
+    fn a_sign_in_that_answers_on_this_computer_opens_from_a_public_page() {
+        let callback = "http://127.0.0.1:1455/auth/callback?code=abc&state=xyz";
+        // A redirect from the sign-in page, a script on it, and a tab another app opened.
+        for (host_navigation, location, delegated) in
+            [(true, None, false), (false, Some("https://auth.example.com/authorize"), false), (true, None, true)]
+        {
+            let mut a = app();
+            a.browser_mode = true;
+            a.address = "https://auth.example.com/authorize".into();
+            if delegated {
+                let key = a.browser.saved.tabs[a.browser.saved.active].key;
+                a.browser.saved.delegated_tabs.insert(key);
+            }
+            refused(&mut a, callback, host_navigation, location);
+            let _ = a.open_loopback_navigation();
+            assert_eq!(a.browser.local_grants, vec![(None, "http://127.0.0.1:1455".into())]);
+            assert_eq!(a.address, callback);
+            // Allowed and still failing is a real failure: no second attempt.
+            refused(&mut a, callback, true, None);
+            let _ = a.open_loopback_navigation();
+            assert_eq!(a.browser.local_grants.len(), 1);
+            // Leaving the page ends the grant.
+            a.address = "https://example.org/".into();
+            let active = a.browser.saved.active;
+            a.browser.saved.tabs[active].url = "https://example.org/".into();
+            assert!(a.local_origins(None).is_empty());
+        }
+        for local in ["http://localhost:8976/cb", "http://[::1]:9000/cb", "http://app.localhost:3000/cb"] {
+            let mut a = app();
+            a.browser_mode = true;
+            a.address = "https://auth.example.com/".into();
+            refused(&mut a, local, false, Some("https://auth.example.com/"));
+            let _ = a.open_loopback_navigation();
+            assert_eq!(a.browser.local_grants.len(), 1, "{local}");
+        }
+    }
+
+    #[test]
+    fn a_sign_in_callback_in_a_window_a_page_opened_still_asks() {
+        let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://auth.example.com/".into();
+        let key = a.browser.saved.tabs[a.browser.saved.active].key;
+        a.browser.popup_openers.insert(key, key + 1000);
+        refused(&mut a, callback, true, None);
+        let _ = a.open_loopback_navigation();
+        assert!(a.browser.local_grants.is_empty());
+        assert_eq!(a.refused_local_address().as_deref(), Some(callback));
+
+        let mut a = app();
+        a.browser_mode = true;
+        a.popup_window = true;
+        refused(&mut a, callback, false, Some("https://auth.example.com/"));
+        let _ = a.open_loopback_navigation();
+        assert!(a.browser.local_grants.is_empty());
+    }
+
+    #[test]
+    fn other_local_network_addresses_still_ask() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://example.org/".into();
+        refused(&mut a, "http://192.168.1.1/admin", false, Some("https://example.org/"));
+        let _ = a.open_loopback_navigation();
+        assert!(a.browser.local_grants.is_empty());
+        assert_eq!(a.refused_local_address().as_deref(), Some("http://192.168.1.1/admin"));
     }
 
     #[test]
