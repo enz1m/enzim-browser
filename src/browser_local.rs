@@ -35,6 +35,7 @@ impl App {
 
     fn open_granted(&mut self, origin: String, target: String) -> Task<Message> {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
+        self.webview.borrow_mut().discard_local_refusal();
         self.grant_local(container, origin);
         self.browser.address_suggestions_open = false;
         self.address = target;
@@ -116,10 +117,11 @@ impl App {
     }
 
     /// Opens a refused address on this computer (`localhost`, `127.0.0.0/8`,
-    /// `[::1]`) in the tab, whoever started the navigation. Apps that sign in
-    /// through the Browser wait there for the sign-in's answer (RFC 8252); the
-    /// grant lasts while a tab shows that origin. Pages still cannot reach it
-    /// from their own requests or frames.
+    /// `[::1]`) in the tab, once, when a page on the internet or another app
+    /// sent the tab there. Apps that sign in through the Browser wait there
+    /// for the sign-in's answer (RFC 8252). The grant ends as soon as that
+    /// page has loaded: other pages of the container can reach the address
+    /// only meanwhile, and never from their own frames or scripts.
     pub(crate) fn open_loopback_navigation(&mut self) -> Task<Message> {
         // A grant covers every page of the container, so a window a page
         // opened asks: its opener could otherwise grant itself the address.
@@ -137,7 +139,57 @@ impl App {
         if self.local_origins(container).contains(&origin) {
             return Task::none();
         }
-        self.open_granted(origin, target)
+        let from = {
+            let webview = self.webview.borrow();
+            if webview.host_navigation {
+                // Back, forward or a reload goes to an address this tab
+                // already showed; opening it again asks first.
+                if webview.history_navigation {
+                    return Task::none();
+                }
+                Some(self.address.clone())
+            } else {
+                webview.location.clone()
+            }
+        };
+        // Only the step from the internet or another app to this computer
+        // opens by itself; one local service sending the tab to another asks.
+        if from.as_deref().and_then(network_origin).is_some_and(|from| from != origin) {
+            return Task::none();
+        }
+        let task = self.open_granted(origin.clone(), target);
+        let key = self.browser.saved.tabs[self.browser.saved.active].key;
+        self.browser.loopback_answer = Some((key, container, origin));
+        task
+    }
+
+    /// Ends the grant of a sign-in answer that opened without asking, once
+    /// its page has loaded, failed, or the tab has gone elsewhere.
+    pub(crate) fn end_loopback_answer(&mut self) {
+        let Some((key, container, origin)) = self.browser.loopback_answer.clone() else {
+            return;
+        };
+        let index = self.browser.saved.tabs.iter().position(|tab| tab.key == key);
+        let settled = index.is_none_or(|index| {
+            let (host, address) = if index == self.browser.saved.active {
+                (Some(&self.webview), self.address.as_str())
+            } else {
+                (
+                    self.browser.sleeping.get(index).and_then(Option::as_ref).map(|tab| &tab.host),
+                    self.browser.saved.tabs[index].url.as_str(),
+                )
+            };
+            let shows = |address: &str| network_origin(address).as_deref() == Some(origin.as_str());
+            host.is_none_or(|host| {
+                let host = host.borrow();
+                !host.loading && (host.location.as_deref().is_some_and(shows) || !shows(address))
+            })
+        });
+        if settled {
+            self.browser.loopback_answer = None;
+            self.browser.local_grants.retain(|grant| *grant != (container, origin.clone()));
+            self.sync_local_origins();
+        }
     }
 
     pub(super) fn grant_local(&mut self, container: Option<u64>, origin: String) {
@@ -454,6 +506,7 @@ mod lan_tests {
 
 #[cfg(test)]
 mod lan_redirect_tests {
+    use crate::Message;
     use super::{LocalInitiator, grant_covers, https_companion, names_local_network, opens_without_asking};
     use crate::browser::{Command, browser_tests::app, c};
     use crate::webview_native::NativeWorkerError;
@@ -577,6 +630,9 @@ mod lan_redirect_tests {
         webview.native_worker_error = Some(NativeWorkerError::LocalRefused { url: url.into() });
         webview.host_navigation = host_navigation;
         webview.location = location.map(Into::into);
+        // The page on show is one the window already knew.
+        a.last_location.clone_from(&webview.location);
+        webview.note_failure();
     }
 
     #[test]
@@ -685,6 +741,123 @@ mod lan_redirect_tests {
             let _ = a.open_loopback_navigation();
             assert_eq!(a.browser.local_grants.len(), 1, "{local}");
         }
+    }
+
+    #[test]
+    fn a_sign_in_answer_opens_once_and_the_tab_can_leave_it() {
+        let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
+        for (host_navigation, location) in [(true, None), (false, Some("https://auth.example.com/authorize"))] {
+            let mut a = app();
+            a.browser_mode = true;
+            a.address = "https://auth.example.com/authorize".into();
+            refused(&mut a, callback, host_navigation, location);
+            let _ = a.open_loopback_navigation();
+            assert_eq!(a.address, callback);
+            assert_eq!(a.browser.local_grants, vec![(None, "http://127.0.0.1:1455".into())]);
+            assert!(a.refused_local_address().is_none(), "the refusal is used up");
+            // The person types another address, or goes back.
+            a.address = "https://example.org/".into();
+            let _ = a.update(Message::BrowserGo);
+            assert_eq!(a.address, "https://example.org/", "the tab is not sent back to the answer");
+            assert!(a.browser.local_grants.is_empty());
+            // A late report of the first refusal does not send it back either.
+            refused(&mut a, callback, true, None);
+            a.address = "https://example.net/".into();
+            let _ = a.update(Message::BrowserGo);
+            assert_eq!(a.address, "https://example.net/");
+            assert!(a.browser.local_grants.is_empty());
+            let _ = a.update(Message::BrowserBack);
+            assert!(a.browser.local_grants.is_empty());
+            assert_ne!(a.address, callback);
+        }
+    }
+
+    #[test]
+    fn going_back_or_reloading_to_a_sign_in_answer_asks() {
+        let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = callback.into();
+        refused(&mut a, callback, true, None);
+        a.webview.borrow_mut().history_navigation = true;
+        let _ = a.open_loopback_navigation();
+        assert!(a.browser.local_grants.is_empty());
+        assert_eq!(a.refused_local_address().as_deref(), Some(callback), "the prompt still offers it");
+    }
+
+    #[test]
+    fn one_local_service_sending_the_tab_to_another_asks() {
+        // A redirect, and a script on the first service's page.
+        for (host_navigation, location) in [(true, None), (false, Some("http://127.0.0.1:18455/hop"))] {
+            let mut a = app();
+            a.browser_mode = true;
+            a.address = "http://127.0.0.1:18455/hop".into();
+            refused(&mut a, "http://localhost:18455/cb?code=b", host_navigation, location);
+            let _ = a.open_loopback_navigation();
+            assert!(a.browser.local_grants.is_empty());
+        }
+        // Another app opening the service's own address still opens it.
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "http://localhost:18455/start".into();
+        refused(&mut a, "http://localhost:18455/start", true, None);
+        let _ = a.open_loopback_navigation();
+        assert_eq!(a.browser.local_grants, vec![(None, "http://localhost:18455".into())]);
+    }
+
+    #[test]
+    fn a_refusal_is_judged_once_as_it_arrives() {
+        // One local service sent the tab to another: the person is asked.
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "http://127.0.0.1:18455/hop".into();
+        refused(&mut a, "http://localhost:18455/cb?code=b", true, None);
+        let _ = a.update(Message::BrowserAddress("http://127.0.0.1:18455/hop".into()));
+        assert!(a.browser.local_grants.is_empty());
+        // Typing in the address bar meanwhile opens nothing.
+        let _ = a.update(Message::BrowserAddress("h".into()));
+        assert!(a.browser.local_grants.is_empty());
+        assert_eq!(a.address, "h");
+        assert_eq!(a.refused_local_address().as_deref(), Some("http://localhost:18455/cb?code=b"));
+        // A sign-in answer reached from the internet opens on that update.
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://auth.example.com/authorize".into();
+        refused(&mut a, "http://127.0.0.1:1455/cb?code=c", true, None);
+        let _ = a.update(Message::BrowserAddress("https://auth.example.com/authorize".into()));
+        assert_eq!(a.address, "http://127.0.0.1:1455/cb?code=c");
+    }
+
+    #[test]
+    fn a_sign_in_answer_keeps_its_grant_only_until_its_page_has_loaded() {
+        let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://auth.example.com/authorize".into();
+        refused(&mut a, callback, true, None);
+        let _ = a.open_loopback_navigation();
+        let grant = (None, "http://127.0.0.1:1455".to_owned());
+        assert!(a.browser.loopback_answer.is_some());
+        a.webview.borrow_mut().loading = true;
+        a.end_loopback_answer();
+        assert_eq!(a.browser.local_grants, vec![grant.clone()], "kept while the page loads");
+        {
+            let mut webview = a.webview.borrow_mut();
+            webview.loading = false;
+            webview.location = Some(callback.into());
+        }
+        a.end_loopback_answer();
+        assert!(a.browser.local_grants.is_empty(), "ended once it has loaded");
+        assert!(a.browser.loopback_answer.is_none());
+        assert!(a.local_origins(None).is_empty());
+        // A grant the person chose is not ended this way.
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "localhost:1455".into();
+        let _ = a.update(c(Command::AddressSubmit));
+        a.webview.borrow_mut().loading = false;
+        a.end_loopback_answer();
+        assert_eq!(a.browser.local_grants, vec![(None, "http://localhost:1455".into())]);
     }
 
     #[test]

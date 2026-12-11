@@ -80,6 +80,9 @@ impl App {
                             service.native_error =
                                 native.browse(&service.router, view, action).err();
                             navigated = service.native_error.is_none();
+                            if !navigated {
+                                service.note_failure();
+                            }
                         }
                         drop(service);
                         if navigated {

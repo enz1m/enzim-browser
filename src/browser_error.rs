@@ -35,6 +35,15 @@ impl App {
             Some(crate::webview_native::NativeWorkerError::Http { status }) => Some(status),
             _ => None,
         };
+        let not_allowed = match &self.webview.borrow().native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::DestinationRefused { url }) => Some(
+                url::Url::parse(url)
+                    .ok()
+                    .and_then(|url| url.host_str().map(str::to_owned))
+                    .unwrap_or_else(|| url.clone()),
+            ),
+            _ => None,
+        };
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -75,12 +84,16 @@ impl App {
             text(
                 // A local address the Browser refused names itself: the
                 // address bar still shows the page the link was on.
-                self.refused_local_address()
-                    .and_then(|address| local::network_origin(&address))
-                    .map_or_else(
-                        || detail.to_owned(),
-                        |origin| format!("{origin} is on your local network. Browser opens it only when you allow it."),
-                    )
+                if let Some(host) = &not_allowed {
+                    format!("Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network.")
+                } else {
+                    self.refused_local_address()
+                        .and_then(|address| local::network_origin(&address))
+                        .map_or_else(
+                            || detail.to_owned(),
+                            |origin| format!("{origin} is on your local network. Browser opens it only when you allow it."),
+                        )
+                }
             )
             .size(14)
             .color(p.text_muted),
@@ -101,7 +114,8 @@ impl App {
             .spacing(10),
         );
         let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
-        if status.is_none() && local::origin(&target).is_some() {
+        // A refused address is never offered: no grant could open it.
+        if not_allowed.is_none() && status.is_none() && local::origin(&target).is_some() {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
                 text("Allows this destination in this container while a tab shows it.")

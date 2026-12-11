@@ -483,6 +483,11 @@ impl App {
                 let mut webview = self.webview.borrow_mut();
                 webview.cancel_pending_paste();
                 webview.host_navigation = true;
+                webview.history_navigation =
+                    !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                // The tab is going elsewhere: a refusal on the page it leaves
+                // must not send it back there.
+                webview.discard_local_refusal();
             }
             self.browser.input.anchor = None;
             self.browser.input.hovered_link = None;

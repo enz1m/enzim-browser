@@ -192,6 +192,12 @@ pub(crate) struct WebViewService {
     /// The Browser, not the page, started the load under way: set by its
     /// own navigations and by a new view, cleared when a document commits.
     pub(crate) host_navigation: bool,
+    /// The Browser's load under way goes back, forward or reloads, rather
+    /// than to an address someone chose or a page asked for.
+    pub(crate) history_navigation: bool,
+    /// Names the latest failure, so a refused local destination is acted
+    /// on once, as it arrives, and never again on a later update.
+    pub(crate) failure_serial: u64,
     // Native titles can follow Finished; bind refreshes to the exact inserted visit.
     pub(crate) history_visit: Option<crate::history::RecordedVisit>,
     pub(crate) can_go_back: bool,
@@ -271,6 +277,29 @@ impl Default for WebViewService {
 }
 
 impl WebViewService {
+    /// Marks a new failure on show; see [`Self::failure_serial`].
+    pub(crate) fn note_failure(&mut self) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.failure_serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Forgets a local destination the page was refused, once it has been
+    /// opened or the tab has gone elsewhere, so it is never acted on twice.
+    pub(crate) fn discard_local_refusal(&mut self) {
+        let refused = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::LocalRefused { .. }) => true,
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.contains("destination REFUSED")
+            }
+            Some(_) => false,
+            None => self.native_error.as_deref().is_some_and(|error| error.contains("destination REFUSED")),
+        };
+        if refused {
+            self.native_worker_error = None;
+            self.native_error = None;
+        }
+    }
+
     /// Whether the page's process ended under it. The page is gone but its
     /// tab still stands for it: the title it had stays.
     pub(crate) fn page_stopped(&self) -> bool {
@@ -367,6 +396,8 @@ impl WebViewService {
             dom_report: None,
             location: None,
             host_navigation: true,
+            history_navigation: false,
+            failure_serial: 0,
             history_visit: None,
             can_go_back: false,
             can_go_forward: false,
@@ -953,8 +984,10 @@ impl WebViewService {
                 continue;
             }
             let mut visual_changed = false;
+            let refused_now = update.error.is_some();
             if let Some(error) = update.error {
                 visual_changed = true;
+                self.note_failure();
                 self.loading = false;
                 self.native_error = Some(error.to_string());
                 self.native_worker_error = Some(error.clone());
@@ -1002,7 +1035,13 @@ impl WebViewService {
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Committed,
-                    ) => self.host_navigation = false,
+                    ) => {
+                        self.host_navigation = false;
+                        // A new document leaves an earlier refusal behind.
+                        if !refused_now {
+                            self.discard_local_refusal();
+                        }
+                    }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,
                     )

@@ -266,6 +266,11 @@ pub(crate) enum NativeWorkerError {
     LocalRefused {
         url: String,
     },
+    // An address the destination policy never opens, such as a public name
+    // or an unusual spelling that leads to this computer or the local network.
+    DestinationRefused {
+        url: String,
+    },
     // The page's own process ended; a reload starts a fresh one.
     Renderer {
         // It was ended for the memory it took, rather than crashing.
@@ -323,6 +328,9 @@ impl core::fmt::Display for NativeWorkerError {
             }
             Self::LocalRefused { url } => {
                 write!(f, "The local network address {url} was not opened.")
+            }
+            Self::DestinationRefused { url } => {
+                write!(f, "The address {url} was not opened.")
             }
             Self::Renderer { memory: false } => f.write_str("The page's process ended unexpectedly."),
             Self::Renderer { memory: true } => {
@@ -2934,6 +2942,25 @@ mod real {
             })
         }
 
+        /// Whether the destination policy refused a navigation to `url`
+        /// among the latest decisions: a refused redirect ends as a
+        /// cancelled load and would otherwise leave an empty page.
+        fn policy_refused(&self, url: &str) -> bool {
+            self.session.native_policy_observations().is_some_and(|observations| {
+                observations.iter().skip(observations.len().saturating_sub(16)).any(|observation| {
+                    matches!(
+                        (&observation.request.kind, &observation.outcome),
+                        (
+                            enzui_webkit::web::policy::RequestKind::Navigation(navigation),
+                            enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
+                                enzui_webkit::web::policy::Decision::Deny(_)
+                            ),
+                        ) if navigation.url.as_str() == url
+                    )
+                })
+            })
+        }
+
         /// Whether a grant on this view's network session lets `url` reach
         /// the local network.
         fn local_destination_allowed(&self, url: &str) -> bool {
@@ -3684,6 +3711,15 @@ mod real {
                             && !self.local_destination_allowed(url.as_str()) =>
                     {
                         error.get_or_insert_with(|| NativeWorkerError::LocalRefused {
+                            url: url.as_str().to_owned(),
+                        });
+                    }
+                    enzui_webkit::page::PageEvent::LoadFailed {
+                        url,
+                        cancelled: true,
+                        ..
+                    } if self.policy_refused(url.as_str()) => {
+                        error.get_or_insert_with(|| NativeWorkerError::DestinationRefused {
                             url: url.as_str().to_owned(),
                         });
                     }

@@ -558,6 +558,11 @@ pub(crate) struct Browser {
     pub(crate) start_suggestions_open: bool,
     pub(crate) address_suggestion_highlight: Option<usize>,
     pub(crate) local_grants: Vec<(Option<u64>, String)>,
+    /// A sign-in answer on this computer that opened without asking: the
+    /// tab it opened in, and its grant, which ends once that page has loaded.
+    pub(crate) loopback_answer: Option<(u64, Option<u64>, String)>,
+    /// The failure the selected tab's local destination checks last saw.
+    pub(crate) failure_checked: u64,
     /// Local destinations the other windows allow, kept by the window list.
     pub(crate) local_elsewhere: Vec<local::Claim>,
     /// The interstitial's "Don't ask again" box, until it is acted on.
@@ -773,6 +778,8 @@ impl Browser {
             start_suggestions_open: false,
             address_suggestion_highlight: None,
             local_grants: Vec::new(),
+            loopback_answer: None,
+            failure_checked: 0,
             local_elsewhere: Vec::new(),
             local_dont_ask: false,
             container_notice: String::new(),
