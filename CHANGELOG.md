@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26
+
+- Desktop and command-line apps that sign in through the Browser and wait for the answer on this computer finish signing in. Built for WebKit engine 0.1.10. Web pages that animate or play video draw the next frame while the last one is still on screen. Reader view leaves out a page's navigation tabs and a repeated title. Closing other tabs from a tab in the background shows the kept tab at once, and a tab that only started a download no longer downloads the file again when the session is restored.
+
 ## 0.1.25
 
 - Interface and accessibility improvements.
