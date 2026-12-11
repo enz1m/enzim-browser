@@ -2955,6 +2955,11 @@ mod real {
                         #[cfg(feature = "benchmark")]
                         trace_frame_event("frame", frame.content_info().serial());
                         self.last_activity = std::time::Instant::now();
+                        // (a page playing media gets every frame, not the idle cap's: the
+                        // signal WebKit gives is its audio)
+                        if self.session.is_playing_audio() {
+                            iced::keep_full_frame_rate();
+                        }
                         let allocation = frame.buffer_id();
                         let frame =
                             enzui_webview::gpu::GpuFrame::from_shared_native(frame, allocation);
