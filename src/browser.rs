@@ -861,9 +861,19 @@ impl Browser {
     fn session_snapshot(&self) -> Saved {
         let mut saved = self.saved.clone();
         saved.history = Vec::new();
+        // Files fetched as downloads, not shown in a tab
+        let fetched: Vec<&str> = self
+            .downloads
+            .entries
+            .iter()
+            .filter(|entry| !entry.shown && !entry.viewed)
+            .map(|entry| entry.url.as_str())
+            .collect();
         for tab in &mut saved.tabs {
             tab.favicon = None;
-            if tab.page_copy.take().is_some() {
+            // A tab that only ever held a download is saved as a new tab: restoring it would
+            // fetch the file again.
+            if tab.page_copy.take().is_some() || download_only_tab(tab, &fetched) {
                 tab.url.clear();
                 tab.title = "New tab".into();
             }
@@ -2763,6 +2773,14 @@ pub(crate) fn focus(id: &'static str) -> Task<Message> {
         iced::advanced::widget::Id::new(id),
     ))
 }
+/// A tab still on a download's address with the title it was opened with (no page came): it
+/// stands for the download, not for a page
+pub(crate) fn download_only_tab(tab: &TabInfo, fetched: &[&str]) -> bool {
+    !tab.url.is_empty()
+        && fetched.contains(&tab.url.as_str())
+        && (tab.title.is_empty() || tab.title == tab.url || tab.title == site_name(&tab.url))
+}
+
 pub(crate) fn site_name(url: &str) -> String {
     if let Some(path) = crate::desktop_files::file_path(url) {
         return path.file_name().map_or_else(
@@ -4560,6 +4578,27 @@ fn navigation_button<'a>(
 #[cfg(test)]
 pub(crate) mod browser_tests {
     use super::*;
+    #[test]
+    fn download_only_tabs_are_not_restored_onto_the_file() {
+        let tab = |url: &str, title: &str| TabInfo {
+            key: 1,
+            favicon: None,
+            page_copy: None,
+            url: url.into(),
+            title: title.into(),
+            pinned: false,
+            group: None,
+            container: None,
+        };
+        let file = "https://files.example/big.zip";
+        let fetched = [file];
+        assert!(download_only_tab(&tab(file, &site_name(file)), &fetched));
+        assert!(download_only_tab(&tab(file, ""), &fetched));
+        assert!(download_only_tab(&tab(file, file), &fetched));
+        // a page with that address (a PDF shown, then saved) keeps it
+        assert!(!download_only_tab(&tab(file, "Annual report"), &fetched));
+        assert!(!download_only_tab(&tab("https://files.example/", "files.example"), &fetched));
+    }
     pub(crate) fn app() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
         app.browser.saved = Saved::default();
