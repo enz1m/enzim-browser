@@ -78,6 +78,12 @@ fn marker(node: &Path) -> Option<PathBuf> {
             .as_encoded_bytes(),
     );
     hash.update(fs::read("/proc/sys/kernel/osrelease").ok()?);
+    // (a Vulkan driver chosen for the process: one driver's failure says nothing of another's)
+    for name in ["ENZ_GPU_DRIVER", "VK_ICD_FILENAMES"] {
+        if let Some(value) = std::env::var_os(name) {
+            hash.update(value.as_encoded_bytes());
+        }
+    }
     if let Ok(flatpak) = fs::read_to_string("/.flatpak-info") {
         // Includes the exact Platform and graphics extension commits.
         for line in flatpak.lines().filter(|line| {
