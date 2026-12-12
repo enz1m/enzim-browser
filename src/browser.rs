@@ -558,9 +558,12 @@ pub(crate) struct Browser {
     pub(crate) start_suggestions_open: bool,
     pub(crate) address_suggestion_highlight: Option<usize>,
     pub(crate) local_grants: Vec<(Option<u64>, String)>,
-    /// A sign-in answer on this computer that opened without asking: the
-    /// tab it opened in, and its grant, which ends once that page has loaded.
-    pub(crate) loopback_answer: Option<(u64, Option<u64>, String)>,
+    /// Sign-in answers on this computer that opened without asking: the tab
+    /// each opened in, and its grant, which ends once that page has loaded.
+    pub(crate) loopback_answers: Vec<(u64, Option<u64>, String)>,
+    /// The addresses of tabs restored from the last session that have not
+    /// loaded since: loading one again repeats an earlier visit.
+    pub(crate) restored_addresses: std::collections::HashMap<u64, String>,
     /// The failure the selected tab's local destination checks last saw.
     pub(crate) failure_checked: u64,
     /// Local destinations the other windows allow, kept by the window list.
@@ -740,6 +743,12 @@ impl Browser {
             saved.history = history_store.query("", 0).unwrap_or_default();
         }
         let downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        let restored_addresses = saved
+            .tabs
+            .iter()
+            .filter(|tab| !tab.url.is_empty())
+            .map(|tab| (tab.key, tab.url.clone()))
+            .collect();
         Self {
             remote_search: Default::default(),
             credentials: Default::default(),
@@ -778,7 +787,8 @@ impl Browser {
             start_suggestions_open: false,
             address_suggestion_highlight: None,
             local_grants: Vec::new(),
-            loopback_answer: None,
+            loopback_answers: Vec::new(),
+            restored_addresses,
             failure_checked: 0,
             local_elsewhere: Vec::new(),
             local_dont_ask: false,
@@ -2405,6 +2415,8 @@ impl App {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
+        } else if let Some(title) = service.refusal_title(&self.address) {
+            current.title = title;
         } else if let Some(title) = service.dom_report.as_ref()
             && !title.is_empty()
         {

@@ -87,6 +87,17 @@ fn demo_page() -> CannedAtspiNode {
 // never reads as asked-and-satisfied.
 pub(crate) const NEVER_CHECKED: &str = "not checked yet";
 
+/// Why a back or forward step was refused; see [`WebViewService::history_refusal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryRefusal {
+    /// The entry is a sign-in answer that has already been sent.
+    SignInExpired,
+    /// Another entry on this computer or the local network.
+    Local,
+    /// An entry the destination policy refused for another reason.
+    Other,
+}
+
 #[derive(Debug)]
 #[allow(
     dead_code,
@@ -195,6 +206,11 @@ pub(crate) struct WebViewService {
     /// The Browser's load under way goes back, forward or reloads, rather
     /// than to an address someone chose or a page asked for.
     pub(crate) history_navigation: bool,
+    /// The Browser's load under way goes back or forward: its target is an
+    /// entry of the tab's history, which the address bar does not show.
+    pub(crate) history_step: bool,
+    /// A sign-in answer on this computer opened in this tab without asking.
+    pub(crate) sign_in_answered: bool,
     /// Names the latest failure, so a refused local destination is acted
     /// on once, as it arrives, and never again on a later update.
     pub(crate) failure_serial: u64,
@@ -300,6 +316,70 @@ impl WebViewService {
         }
     }
 
+    /// A back or forward step the destination policy refused, and why. The
+    /// refusal does not name the entry, and the address bar still shows the
+    /// page the tab was leaving.
+    pub(crate) fn history_refusal(&self) -> Option<HistoryRefusal> {
+        if !self.history_step {
+            return None;
+        }
+        let detail = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => detail.as_str(),
+            Some(_) => return None,
+            None => self.native_error.as_deref()?,
+        };
+        if !detail.contains("destination REFUSED") {
+            return None;
+        }
+        // An address on this computer is refused for plain HTTP once no
+        // grant allows it, or for its address when it uses HTTPS.
+        let local = detail.contains("destination-not-public");
+        let this_computer = detail.contains("Loopback") || detail.contains("cleartext-refused");
+        // Only a sign-in answer opens on this computer without asking, and
+        // its code has been used: going back to it can only fail.
+        Some(if self.sign_in_answered && this_computer {
+            HistoryRefusal::SignInExpired
+        } else if local {
+            HistoryRefusal::Local
+        } else {
+            HistoryRefusal::Other
+        })
+    }
+
+    /// The tab's title while its page shows a refused address: the page
+    /// behind it, and so its title, is still the one the tab came from.
+    pub(crate) fn refusal_title(&self, address: &str) -> Option<String> {
+        let host = |url: &str| {
+            url::Url::parse(url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| url.to_owned())
+        };
+        match &self.native_worker_error {
+            Some(
+                crate::webview_native::NativeWorkerError::LocalRefused { url }
+                | crate::webview_native::NativeWorkerError::DestinationRefused { url, .. },
+            ) => return Some(host(url)),
+            Some(crate::webview_native::NativeWorkerError::Command { .. }) | None => {}
+            Some(_) => return None,
+        }
+        match self.history_refusal() {
+            Some(HistoryRefusal::SignInExpired) => return Some("Sign-in page expired".to_owned()),
+            Some(HistoryRefusal::Local | HistoryRefusal::Other) => return Some("Page not opened".to_owned()),
+            None => {}
+        }
+        // The Browser's own load refused before it started names its
+        // address in the address bar.
+        let detail = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => detail.as_str(),
+            _ => self.native_error.as_deref()?,
+        };
+        (detail.contains("destination REFUSED")
+            && !self.history_step
+            && crate::browser::local::names_local_network(address))
+            .then(|| host(address))
+    }
+
     /// Whether the page's process ended under it. The page is gone but its
     /// tab still stands for it: the title it had stays.
     pub(crate) fn page_stopped(&self) -> bool {
@@ -397,6 +477,8 @@ impl WebViewService {
             location: None,
             host_navigation: true,
             history_navigation: false,
+            history_step: false,
+            sign_in_answered: false,
             failure_serial: 0,
             history_visit: None,
             can_go_back: false,
@@ -1037,6 +1119,7 @@ impl WebViewService {
                         enzui_webkit::page::LoadStage::Committed,
                     ) => {
                         self.host_navigation = false;
+                        self.history_step = false;
                         // A new document leaves an earlier refusal behind.
                         if !refused_now {
                             self.discard_local_refusal();

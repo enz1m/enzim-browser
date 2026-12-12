@@ -479,12 +479,22 @@ impl App {
                 | crate::webview_native::BrowserAction::Back
                 | crate::webview_native::BrowserAction::Forward
         ) {
+            // A restored tab's first load visits its address again, as a
+            // history step does.
+            let key = self.browser.saved.tabs[self.browser.saved.active].key;
+            let repeated = self.browser.restored_addresses.remove(&key).is_some_and(|saved| {
+                matches!(&action, crate::webview_native::BrowserAction::Navigate(url) if same_origin(url, &saved))
+            });
             {
                 let mut webview = self.webview.borrow_mut();
                 webview.cancel_pending_paste();
                 webview.host_navigation = true;
                 webview.history_navigation =
-                    !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                    repeated || !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                webview.history_step = matches!(
+                    action,
+                    crate::webview_native::BrowserAction::Back | crate::webview_native::BrowserAction::Forward
+                );
                 // The tab is going elsewhere: a refusal on the page it leaves
                 // must not send it back there.
                 webview.discard_local_refusal();
@@ -905,6 +915,10 @@ impl App {
         }
         publish.then_some(Message::WebViewNativeReady)
     }
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    matches!((url::Url::parse(a), url::Url::parse(b)), (Ok(a), Ok(b)) if a.origin() == b.origin())
 }
 
 fn browser_shortcut(event: iced::Event) -> Option<Message> {

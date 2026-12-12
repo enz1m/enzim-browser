@@ -36,14 +36,12 @@ impl App {
             _ => None,
         };
         let not_allowed = match &self.webview.borrow().native_worker_error {
-            Some(crate::webview_native::NativeWorkerError::DestinationRefused { url }) => Some(
-                url::Url::parse(url)
-                    .ok()
-                    .and_then(|url| url.host_str().map(str::to_owned))
-                    .unwrap_or_else(|| url.clone()),
-            ),
+            Some(crate::webview_native::NativeWorkerError::DestinationRefused { url, why }) => {
+                Some(refusal_text(&host_of(url), *why))
+            }
             _ => None,
         };
+        let history = self.webview.borrow().history_refusal();
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -65,10 +63,24 @@ impl App {
                 "The request could not be completed",
                 "This website rejected the request. Check the address or try again later.",
             ),
-            None => (
-                "This page could not be opened",
-                "Check the address and your connection, then try again.",
-            ),
+            None => match history {
+                Some(crate::webview::HistoryRefusal::SignInExpired) => (
+                    "This sign-in page has expired",
+                    "The app that asked you to sign in has already received this answer. If it still needs you, start signing in again from the app.",
+                ),
+                Some(crate::webview::HistoryRefusal::Local) => (
+                    "This page could not be opened",
+                    "The page you went to in this tab's history is on this computer or your local network, and this tab no longer allows it. Open its address again to allow it.",
+                ),
+                Some(crate::webview::HistoryRefusal::Other) => (
+                    "This page could not be opened",
+                    "Browser no longer opens the page you went to in this tab's history.",
+                ),
+                None => (
+                    "This page could not be opened",
+                    "Check the address and your connection, then try again.",
+                ),
+            },
         };
         let p = &self.look().palette;
         let mut body = column![
@@ -84,8 +96,8 @@ impl App {
             text(
                 // A local address the Browser refused names itself: the
                 // address bar still shows the page the link was on.
-                if let Some(host) = &not_allowed {
-                    format!("Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network.")
+                if let Some(refused) = not_allowed.clone() {
+                    refused
                 } else {
                     self.refused_local_address()
                         .and_then(|address| local::network_origin(&address))
@@ -103,19 +115,29 @@ impl App {
         if let Some(status) = status {
             body = body.push(text(format!("HTTP {status}")).size(12).color(p.text_muted));
         }
+        // After a refused back or forward step the tab still holds the page
+        // in the address bar; the step itself cannot be tried again.
+        let retry = if history.is_some() {
+            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload).icon("arrow-right")
+        } else {
+            enzui_widgets::button::enz_button("Try again", Message::BrowserGo).icon("rotate-cw")
+        };
         body = body.push(
             row![
-                enzui_widgets::button::enz_button("Try again", Message::BrowserGo)
-                    .icon("rotate-cw")
-                    .kind(enzui_widgets::button::ButtonKind::Accent)
-                    .into_element(),
+                retry.kind(enzui_widgets::button::ButtonKind::Accent).into_element(),
                 action("Details", "info", Command::Panel(Panel::Security)),
             ]
             .spacing(10),
         );
         let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
-        // A refused address is never offered: no grant could open it.
-        if not_allowed.is_none() && status.is_none() && local::origin(&target).is_some() {
+        // A refused address is never offered: no grant could open it. Nor is
+        // the address bar's page after a refused history step: it is not the
+        // address that was refused.
+        if not_allowed.is_none()
+            && history.is_none()
+            && status.is_none()
+            && local::origin(&target).is_some()
+        {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
                 text("Allows this destination in this container while a tab shows it.")
@@ -137,7 +159,7 @@ impl App {
                 );
             }
             body = body.push(open);
-        } else if status.is_none() && (error.contains("Cleartext") || error.contains("cleartext")) {
+        } else if status.is_none() && history.is_none() && (error.contains("Cleartext") || error.contains("cleartext")) {
             body = body.push(
                 text("This address uses HTTP. Try its HTTPS address if one is available.")
                     .size(13)
@@ -227,6 +249,53 @@ impl App {
             .into()
         } else {
             container(body).padding(24).center(Length::Fill).into()
+        }
+    }
+}
+
+fn host_of(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| url.to_owned())
+}
+
+// What the error page says about an address the destination policy refused.
+fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
+    use crate::webview_native::Refusal;
+    match why {
+        Refusal::Local => format!(
+            "Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network."
+        ),
+        Refusal::NotFound => format!("Browser could not find {host}. Check the address for a typing mistake."),
+        Refusal::Cleartext => {
+            format!("Browser does not open {host} because it does not use a secure (HTTPS) connection.")
+        }
+        Refusal::Credentials => "Browser does not open addresses that contain a user name or password.".to_owned(),
+        Refusal::Scheme => "Browser does not open this kind of address from a website.".to_owned(),
+        Refusal::Redirects => format!("{host} sent this tab to other addresses too many times in a row."),
+        Refusal::Other => format!("Browser did not open {host}."),
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::refusal_text;
+    use crate::webview_native::Refusal;
+
+    #[test]
+    fn only_a_local_refusal_mentions_this_computer() {
+        let local = "this computer or your local network";
+        assert!(refusal_text("127-0-0-1.nip.io", Refusal::Local).contains(local));
+        for why in [
+            Refusal::NotFound,
+            Refusal::Cleartext,
+            Refusal::Credentials,
+            Refusal::Scheme,
+            Refusal::Redirects,
+            Refusal::Other,
+        ] {
+            assert!(!refusal_text("example.org", why).contains(local), "{why:?}");
         }
     }
 }

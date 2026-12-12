@@ -266,10 +266,10 @@ pub(crate) enum NativeWorkerError {
     LocalRefused {
         url: String,
     },
-    // An address the destination policy never opens, such as a public name
-    // or an unusual spelling that leads to this computer or the local network.
+    // An address the destination policy refused to open, and why.
     DestinationRefused {
         url: String,
+        why: Refusal,
     },
     // The page's own process ended; a reload starts a fresh one.
     Renderer {
@@ -281,6 +281,70 @@ pub(crate) enum NativeWorkerError {
         operation: &'static str,
         detail: String,
     },
+}
+
+/// Why the destination policy refused a page's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// It leads to this computer or the local network, such as a public
+    /// name or an unusual spelling of a local address.
+    Local,
+    /// Its name has no address.
+    NotFound,
+    /// Plain HTTP where only HTTPS is allowed.
+    Cleartext,
+    /// It carries a user name or password.
+    Credentials,
+    /// Not a web address.
+    Scheme,
+    /// The site redirected too many times.
+    Redirects,
+    /// Not a valid address, or any other refusal.
+    Other,
+}
+
+impl Refusal {
+    #[cfg_attr(not(feature = "wpe"), allow(dead_code))]
+    pub(crate) fn of(reason: enzui_webkit::web::policy::DenyReason, url: &str) -> Self {
+        use enzui_security::url_policy::UrlVerdict;
+        use enzui_webkit::web::{DestinationDenial, policy::DenyReason};
+        match reason {
+            DenyReason::DestinationRefused(DestinationDenial::Address { .. }) => Self::Local,
+            // Plain HTTP to a local address spelled another way is refused
+            // for its missing encryption before its address is looked at.
+            DenyReason::SchemeRefused(UrlVerdict::CleartextRefused) if spells_local_address(url) => Self::Local,
+            DenyReason::DestinationRefused(DestinationDenial::Unresolvable) => Self::NotFound,
+            DenyReason::SchemeRefused(UrlVerdict::CleartextRefused) => Self::Cleartext,
+            DenyReason::SchemeRefused(UrlVerdict::CredentialsInUrl) => Self::Credentials,
+            DenyReason::SchemeRefused(UrlVerdict::SchemeRefused { .. }) => Self::Scheme,
+            DenyReason::SchemeRefused(UrlVerdict::TooManyRedirects { .. }) => Self::Redirects,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Whether the address's host spells an address on this computer or the
+/// local network in a form the local-name check does not take: a mapped
+/// IPv6 or unspecified address, or a name that embeds such an address or
+/// `localhost`, as wildcard DNS services offer (`127-0-0-1.nip.io`).
+pub(crate) fn spells_local_address(url: &str) -> bool {
+    let local = |ip: std::net::Ipv4Addr| ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified();
+    let Some(host) = url::Url::parse(url).ok().and_then(|url| url.host().map(|host| host.to_owned())) else {
+        return false;
+    };
+    match host {
+        url::Host::Ipv4(ip) => local(ip),
+        url::Host::Ipv6(ip) => ip.is_unspecified() || ip.to_ipv4_mapped().is_some_and(local),
+        url::Host::Domain(name) => {
+            let name = name.to_ascii_lowercase();
+            let parts: Vec<&str> = name.split(['.', '-']).collect();
+            parts.contains(&"localhost")
+                || parts.windows(4).any(|quad| {
+                    quad.iter().all(|part| !part.is_empty() && part.len() <= 3 && part.bytes().all(|b| b.is_ascii_digit()))
+                        && quad.join(".").parse().is_ok_and(local)
+                })
+        }
+    }
 }
 
 impl NativeWorkerError {
@@ -329,7 +393,7 @@ impl core::fmt::Display for NativeWorkerError {
             Self::LocalRefused { url } => {
                 write!(f, "The local network address {url} was not opened.")
             }
-            Self::DestinationRefused { url } => {
+            Self::DestinationRefused { url, .. } => {
                 write!(f, "The address {url} was not opened.")
             }
             Self::Renderer { memory: false } => f.write_str("The page's process ended unexpectedly."),
@@ -2942,23 +3006,22 @@ mod real {
             })
         }
 
-        /// Whether the destination policy refused a navigation to `url`
-        /// among the latest decisions: a refused redirect ends as a
+        /// Why the destination policy refused a navigation to `url`, when
+        /// one of the latest decisions did: a refused redirect ends as a
         /// cancelled load and would otherwise leave an empty page.
-        fn policy_refused(&self, url: &str) -> bool {
-            self.session.native_policy_observations().is_some_and(|observations| {
-                observations.iter().skip(observations.len().saturating_sub(16)).any(|observation| {
-                    matches!(
-                        (&observation.request.kind, &observation.outcome),
-                        (
-                            enzui_webkit::web::policy::RequestKind::Navigation(navigation),
-                            enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
-                                enzui_webkit::web::policy::Decision::Deny(_)
-                            ),
-                        ) if navigation.url.as_str() == url
-                    )
-                })
-            })
+        fn policy_refused(&self, url: &str) -> Option<super::Refusal> {
+            let observations = self.session.native_policy_observations()?;
+            observations.iter().skip(observations.len().saturating_sub(16)).filter_map(|observation| {
+                match (&observation.request.kind, &observation.outcome) {
+                    (
+                        enzui_webkit::web::policy::RequestKind::Navigation(navigation),
+                        enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
+                            enzui_webkit::web::policy::Decision::Deny(reason),
+                        ),
+                    ) if navigation.url.as_str() == url => Some(super::Refusal::of(*reason, url)),
+                    _ => None,
+                }
+            }).last()
         }
 
         /// Whether a grant on this view's network session lets `url` reach
@@ -3718,10 +3781,13 @@ mod real {
                         url,
                         cancelled: true,
                         ..
-                    } if self.policy_refused(url.as_str()) => {
-                        error.get_or_insert_with(|| NativeWorkerError::DestinationRefused {
-                            url: url.as_str().to_owned(),
-                        });
+                    } => {
+                        if let Some(why) = self.policy_refused(url.as_str()) {
+                            error.get_or_insert_with(|| NativeWorkerError::DestinationRefused {
+                                url: url.as_str().to_owned(),
+                                why,
+                            });
+                        }
                     }
                     enzui_webkit::page::PageEvent::LoadFailed {
                         message,
@@ -5925,6 +5991,51 @@ mod load_failure_tests {
             NativeWorkerError::load_failure("HTTP response 404 could not be displayed."),
             NativeWorkerError::Http { status: 404 }
         ));
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::Refusal;
+    use enzui_security::url_policy::{AddressClass, UrlVerdict};
+    use enzui_webkit::web::{DestinationDenial, policy::DenyReason};
+
+    #[test]
+    fn only_an_address_that_is_not_public_counts_as_local() {
+        for class in [AddressClass::Loopback, AddressClass::Private, AddressClass::LinkLocal, AddressClass::Special] {
+            assert_eq!(
+                Refusal::of(DenyReason::DestinationRefused(DestinationDenial::Address { class }), "https://a.example/"),
+                Refusal::Local
+            );
+        }
+        for (reason, why) in [
+            (DenyReason::DestinationRefused(DestinationDenial::Unresolvable), Refusal::NotFound),
+            (DenyReason::SchemeRefused(UrlVerdict::CleartextRefused), Refusal::Cleartext),
+            (DenyReason::SchemeRefused(UrlVerdict::CredentialsInUrl), Refusal::Credentials),
+            (DenyReason::SchemeRefused(UrlVerdict::TooManyRedirects { limit: 20 }), Refusal::Redirects),
+            (DenyReason::SchemeRefused(UrlVerdict::Malformed), Refusal::Other),
+            (DenyReason::PopupBlocked, Refusal::Other),
+        ] {
+            assert_eq!(Refusal::of(reason, "http://example.org/"), why, "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn plain_http_to_a_local_address_spelled_another_way_counts_as_local() {
+        let cleartext = DenyReason::SchemeRefused(UrlVerdict::CleartextRefused);
+        for url in [
+            "http://127-0-0-1.nip.io:18455/cb",
+            "http://127.0.0.1.nip.io:18455/cb",
+            "http://localhost.127-0-0-1.nip.io:18455/cb",
+            "http://[::ffff:127.0.0.1]:18455/cb",
+            "http://app-192-168-1-20.sslip.io/",
+            "http://0.0.0.0:8080/",
+        ] {
+            assert_eq!(Refusal::of(cleartext, url), Refusal::Local, "{url}");
+        }
+        for url in ["http://example.org/", "http://93-184-216-34.nip.io/", "http://v1-2-3-4567.example/"] {
+            assert_eq!(Refusal::of(cleartext, url), Refusal::Cleartext, "{url}");
+        }
     }
 }
 
