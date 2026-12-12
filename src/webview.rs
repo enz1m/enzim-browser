@@ -349,6 +349,9 @@ impl WebViewService {
     /// The tab's title while its page shows a refused address: the page
     /// behind it, and so its title, is still the one the tab came from.
     pub(crate) fn refusal_title(&self, address: &str) -> Option<String> {
+        // Only while the error page shows: a later load clears the page's
+        // error but can leave the refusal that caused it behind.
+        self.native_error.as_ref()?;
         let host = |url: &str| {
             url::Url::parse(url)
                 .ok()

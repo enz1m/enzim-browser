@@ -951,12 +951,14 @@ mod lan_redirect_tests {
     fn going_back_to_a_used_sign_in_answer_says_it_has_expired() {
         use crate::webview::HistoryRefusal;
         let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
+        let fail = |a: &mut crate::App, detail: &str| {
+            let error = NativeWorkerError::Command { operation: "navigation", detail: detail.into() };
+            let mut webview = a.webview.borrow_mut();
+            webview.native_error = Some(error.to_string());
+            webview.native_worker_error = Some(error);
+        };
         let refusal = |a: &mut crate::App| {
-            a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Command {
-                operation: "navigation",
-                detail: "destination REFUSED before any request: destination-not-public (Address { class: Loopback })"
-                    .into(),
-            });
+            fail(a, "destination REFUSED before any request: destination-not-public (Address { class: Loopback })");
         };
         let mut a = app();
         a.browser_mode = true;
@@ -971,10 +973,7 @@ mod lan_redirect_tests {
         assert_eq!(a.webview.borrow().history_refusal(), Some(HistoryRefusal::SignInExpired));
         assert!(a.refused_local_address().is_none(), "the address bar's page is not what was refused");
         // Its plain HTTP address is refused before its address is looked at.
-        a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Command {
-            operation: "navigation",
-            detail: "destination REFUSED before any request: cleartext-refused (Url(CleartextRefused))".into(),
-        });
+        fail(&mut a, "destination REFUSED before any request: cleartext-refused (Url(CleartextRefused))");
         assert_eq!(a.webview.borrow().history_refusal(), Some(HistoryRefusal::SignInExpired));
         assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("Sign-in page expired"));
         // A tab that never opened a sign-in answer is told only that the
@@ -1003,12 +1002,18 @@ mod lan_redirect_tests {
         let mut a = app();
         a.browser_mode = true;
         a.address = "https://auth.example.com/s/302".into();
-        a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::DestinationRefused {
+        let error = NativeWorkerError::DestinationRefused {
             url: "https://127-0-0-1.nip.io/cb".into(),
             why: crate::webview_native::Refusal::Local,
-        });
+        };
+        a.webview.borrow_mut().native_error = Some(error.to_string());
+        a.webview.borrow_mut().native_worker_error = Some(error);
         assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("127-0-0-1.nip.io"));
+        // The next page loads: the tab takes its title again.
+        a.webview.borrow_mut().native_error = None;
+        assert_eq!(a.webview.borrow().refusal_title(&a.address), None);
         refused(&mut a, "http://192.168.79.10/", true, None);
+        a.webview.borrow_mut().native_error = Some("refused".into());
         assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("192.168.79.10"));
         a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Http { status: 404 });
         assert_eq!(a.webview.borrow().refusal_title(&a.address), None);
