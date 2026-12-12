@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.28
+
+- A sign-in answer restored with your tabs asks before it is opened again, and two sign-ins at once each keep their short access. A refused address now says why and the tab shows its name. Going back to a sign-in answer that was already used says that it has expired.
+
 ## 0.1.27
 
 - Signing in through an app that waits on this computer no longer keeps its tab on the sign-in answer: the tab can go to another address or back, and the answer is sent once. A website that sends you to this computer under another name now says so instead of showing an empty page.
