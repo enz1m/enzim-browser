@@ -899,14 +899,19 @@ pub(crate) fn open_download(path: std::path::PathBuf, folder: bool) -> Result<()
             .start(backend.as_mut(), |_| false)
     };
     let mut pending = started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while std::time::Instant::now() < end {
+    let started_at = std::time::Instant::now();
+    while open_request_pending(folder, started_at.elapsed()) {
         if let Some(result) = pending.poll(backend.as_mut()) {
             return open_failure(&result, folder).map_or(Ok(()), Err);
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     Err("The desktop did not respond to the file request".into())
+}
+
+fn open_request_pending(folder: bool, elapsed: std::time::Duration) -> bool {
+    // A file request can be waiting for the person to choose an app.
+    elapsed < std::time::Duration::from_secs(if folder { 15 } else { 300 })
 }
 
 /// What to tell the person when the desktop did not open a download; `None`
@@ -935,6 +940,15 @@ pub(crate) fn open_failure(
 #[cfg(test)]
 mod pdf_open_tests {
     use super::*;
+
+    #[test]
+    fn choosing_an_app_can_take_longer_than_opening_a_folder() {
+        use std::time::Duration;
+        let reading = Duration::from_secs(30);
+        assert!(open_request_pending(false, reading));
+        assert!(!open_request_pending(true, reading));
+        assert!(!open_request_pending(false, Duration::from_secs(600)));
+    }
 
     #[test]
     fn a_closed_app_chooser_is_quiet_and_desktop_refusals_read_as_sentences() {
