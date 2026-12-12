@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.29 — 2026-12-12
+
+- Opens faster and uses less memory.
+
 ## 0.1.28
 
 - A sign-in answer restored with your tabs asks before it is opened again, and two sign-ins at once each keep their short access. A refused address now says why and the tab shows its name. Going back to a sign-in answer that was already used says that it has expired.
