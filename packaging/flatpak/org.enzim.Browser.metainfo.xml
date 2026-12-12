@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.30" date="2026-12-12">
+      <description><p>Pages load through the desktop proxy settings, including automatic proxy configuration, and opening a download leaves time to choose an app.</p></description>
+    </release>
     <release version="0.1.29" date="2026-12-12">
       <description><p>Opens faster and uses less memory.</p></description>
     </release>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.30 — 2026-12-12
+
+- Pages load through the desktop proxy settings, including automatic proxy configuration, and opening a download leaves time to choose an app.
+
 ## 0.1.29 — 2026-12-12
 
 - Opens faster and uses less memory.
