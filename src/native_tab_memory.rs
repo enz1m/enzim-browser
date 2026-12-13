@@ -125,6 +125,67 @@ fn maintain_tab_memory(tasks: &mut [MainTask]) {
     apply_tab_memory_policy(tasks, now, pressure);
 }
 
+fn background_actions(
+    policy: &mut enzui_webkit::tab_memory::TabMemoryPolicy<u64>,
+    now: std::time::Instant,
+    pressure: enzui_webkit::tab_memory::MemoryPressure,
+    mut tabs: Vec<enzui_webkit::tab_memory::TabState<u64>>,
+) -> Vec<enzui_webkit::tab_memory::TabAction<u64>> {
+    // The policy protects audio from discard, but its scheduled cache releases
+    // can still evict media buffers. Leave audible tabs out of both schedules.
+    tabs.retain(|tab| !tab.playing_audio);
+    policy.tick(now, pressure, &tabs)
+}
+
+#[test]
+fn playing_tabs_keep_media_buffers_while_idle_tabs_release() {
+    use enzui_webkit::tab_memory::{MemoryPressure, TabAction, TabState};
+    let hidden = std::time::Instant::now();
+    let mut policy = memory_policy();
+    let mut player = TabState {
+        key: 1,
+        visible: false,
+        last_visible: hidden,
+        playing_audio: true,
+        protected: false,
+        discarded: false,
+    };
+    let idle = TabState {
+        key: 2,
+        playing_audio: false,
+        ..player.clone()
+    };
+    let now = hidden + FIRST_HIDDEN_RELEASE;
+    assert_eq!(
+        background_actions(
+            &mut policy,
+            now,
+            MemoryPressure::Normal,
+            vec![player.clone(), idle]
+        ),
+        vec![TabAction::Release(2)]
+    );
+    assert!(
+        background_actions(
+            &mut policy,
+            now + Duration::from_secs(600),
+            MemoryPressure::Critical,
+            vec![player.clone()]
+        )
+        .is_empty()
+    );
+    player.playing_audio = false;
+    assert_eq!(
+        background_actions(
+            &mut policy,
+            now + Duration::from_secs(601),
+            MemoryPressure::Normal,
+            vec![player]
+        ),
+        vec![TabAction::Release(1)]
+    );
+}
+
 fn apply_tab_memory_policy(
     tasks: &mut [MainTask],
     now: std::time::Instant,
@@ -186,7 +247,7 @@ fn apply_tab_memory_policy(
         if MEMORY_POLICY_MODE.with(|current| current.replace(mode)) != mode {
             configure_memory_policy(&mut policy, mode);
         }
-        policy.tick(now, pressure, &tabs)
+        background_actions(&mut policy, now, pressure, tabs)
     });
     for action in actions {
         let key = match &action {

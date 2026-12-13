@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.33
+
+- Background tabs keep their media buffers while playing audio.
+
 ## 0.1.32
 
 - Ctrl+S in the PDF viewer saves the original document to Downloads.

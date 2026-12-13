@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.33" date="2026-12-13">
+      <description><p>Background tabs keep their media buffers while playing audio.</p></description>
+    </release>
     <release version="0.1.32" date="2026-12-13">
       <description><p>Ctrl+S in the PDF viewer saves the original document to Downloads.</p></description>
     </release>
