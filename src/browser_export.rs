@@ -35,6 +35,10 @@ impl App {
         use ExportCommand::*;
         match command {
             Open => {
+                let key = self.browser.saved.tabs[self.browser.saved.active].key;
+                if self.browser.pdf.is_some() || self.browser.pdf_requests.contains_key(&key) {
+                    return self.pdf_command(crate::browser_pdf::PdfCommand::Save);
+                }
                 self.browser.panel = Panel::Export;
                 self.browser.export.notice.clear();
             }

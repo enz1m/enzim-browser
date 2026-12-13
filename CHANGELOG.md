@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.32
+
+- Ctrl+S in the PDF viewer saves the original document to Downloads.
+
 ## 0.1.31
 
 - Connection failures no longer offer local network access. Going back to an unrelated local page after signing in no longer reports an expired sign-in.

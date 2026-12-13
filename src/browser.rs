@@ -4914,6 +4914,22 @@ pub(crate) mod browser_tests {
         assert_eq!(old.containers[1].icon_name(), "briefcase-business");
     }
     #[test]
+    fn browser_tests_save_pdf_uses_the_active_document_instead_of_page_export() {
+        let mut a = app();
+        a.browser.private = true;
+        a.browser.saved.tabs[0].url = "https://example.com/".into();
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
+        let _ = a.browser_command(Command::PdfOpen(path));
+        let save = a.browser_command(Command::Export(ExportCommand::Open));
+        assert_ne!(a.browser.panel, Panel::Export);
+        assert!(save.units() > 0);
+
+        let _ = a.browser_command(Command::Select(0));
+        let _ = a.browser_command(Command::Export(ExportCommand::Open));
+        assert_eq!(a.browser.panel, Panel::Export);
+    }
+    #[test]
     fn browser_tests_local_pdf_opens_separately_from_the_source_website() {
         let mut a = app();
         a.browser.private = true;
