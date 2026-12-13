@@ -27,6 +27,19 @@ class DesktopLaunchTests(unittest.TestCase):
             self.assertEqual(inputs, [first.as_uri(), second, missing.as_uri(), 'https://example.test/?q=one&two=2'])
             self.assertEqual(command[-2:], ['--profile', 'Business'])
 
+    def test_extension_review_preserves_runtime_launcher_and_the_local_path(self):
+        with tempfile.TemporaryDirectory(prefix='enzim-extension-') as scratch:
+            root = Path(scratch)
+            (root / 'source-runtime.json').write_text(json.dumps({'source': {'source_commit': 'fixture'}}))
+            manifest = root / 'local addon.json'
+            argv = ['browser', '--binary', '/bin/true', '--runtime', str(root), '--check-extension', str(manifest)]
+            with patch('sys.argv', argv), patch('os.execvp') as execute:
+                runpy.run_path(str(ROOT / 'tools/browser'), run_name='__main__')
+            command = execute.call_args.args[1]
+            self.assertTrue(command[1].endswith('/tools/source_runtime.py'))
+            self.assertNotIn('--browser', command)
+            self.assertEqual(command[-3:], ['/bin/true', '--check-extension', str(manifest)])
+
     def test_source_install_is_runtime_aware_and_does_not_create_defaults(self):
         module = runpy.run_path(str(ROOT / 'tools/install_desktop.py'))
         with tempfile.TemporaryDirectory(prefix='enzim-desktop-install-') as scratch:

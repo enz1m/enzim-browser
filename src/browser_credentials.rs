@@ -317,6 +317,31 @@ impl Default for State {
     }
 }
 impl State {
+    /// Bind an extension shortcut to this tab, document and login target,
+    /// without carrying bridge tokens or any form data in a UI command.
+    pub(super) fn extension_login_stamp(&self, tab: u64, origin: &str) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        let form = self.document.as_ref()?;
+        if !self.settings.enabled
+            || !self.settings.autofill
+            || self.settings.provider != "enzim.builtin"
+            || self.settings.setup_provider.is_some()
+            || form.tab != tab
+            || form.site.origin != origin
+            || !(form.password || form.otp || form.document.username_only)
+        {
+            return None;
+        }
+        // The bridge validates the document ID as exactly 32 hex characters.
+        Some(
+            Sha256::new()
+                .chain_update(form.document.document.as_bytes())
+                .chain_update(form.document.target.as_bytes())
+                .finalize()
+                .into(),
+        )
+    }
+
     /// Whether a page's passkey request is waiting for the user.
     pub(crate) fn passkey_pending(&self) -> bool {
         self.passkey.is_some()
@@ -561,6 +586,14 @@ impl App {
         }
         self.refresh_credential_documents();
     }
+
+    pub(super) fn extension_login_form(&self, origin: &str) -> Option<[u8; 32]> {
+        let form = self.current_credential_document()?;
+        self.browser
+            .credentials
+            .extension_login_stamp(form.tab, origin)
+    }
+
     fn current_credential_document(&self) -> Option<&FormDocument> {
         let document = self.browser.credentials.document.as_ref()?;
         let current = &self.browser.saved.tabs[self.browser.saved.active];

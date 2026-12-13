@@ -1,0 +1,59 @@
+{
+  "commands": [
+    {
+      "name": "Reading focus",
+      "steps": [
+        {
+          "hide": "aside"
+        },
+        {
+          "widen": "article"
+        },
+        {
+          "space": "p"
+        }
+      ]
+    },
+    {
+      "name": "Code reader",
+      "steps": [
+        {
+          "wrap": "pre"
+        },
+        {
+          "mono": "code"
+        },
+        {
+          "highlight": "pre"
+        }
+      ]
+    },
+    {
+      "name": "Large print",
+      "steps": [
+        {
+          "enlarge": "p"
+        },
+        {
+          "space": "blockquote"
+        }
+      ]
+    }
+  ],
+  "enzim_manifest_version": 1,
+  "host_permissions": [],
+  "icon": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path fill=\"none\" stroke=\"#c54160\" stroke-width=\"2\" d=\"M 8 6 L 2 12 L 8 18 M 16 6 L 22 12 L 16 18 M 14 3 L 10 21\"/>\n</svg>\n"
+  },
+  "id": "page-recipes",
+  "name": "Custom Scripts",
+  "permissions": [
+    "toolbarAction"
+  ],
+  "popup_style": {
+    "accent": "berry",
+    "layout": "compact"
+  },
+  "toolbar_action": "recipes",
+  "version": "1.2"
+}

@@ -596,6 +596,7 @@ impl Windows {
             next.browser.container_routes = applied_routes;
         }
         if private {
+            next.browser.saved.extensions = Default::default();
             next.browser.saved.site_permissions.clear();
             next.browser.saved.local_sites.clear();
         }
@@ -667,6 +668,7 @@ impl Windows {
             .find(|app| !app.browser.private && preferences(&app.browser.saved) != self.preferences)
             .map(|app| app.browser.saved.clone());
         if let Some(source) = changed {
+            let extensions_changed = self.preferences["extensions"] != source.extensions.revision();
             self.preferences = preferences(&source);
             for app in self.apps.values_mut().filter(|app| !app.browser.private) {
                 let removed: Vec<_> = app
@@ -678,6 +680,9 @@ impl Windows {
                     .map(|c| c.id)
                     .collect();
                 copy_preferences(&source, &mut app.browser.saved);
+                if extensions_changed {
+                    app.refresh_extensions();
+                }
                 if !app.browser.saved.search.suggestions {
                     app.browser.remote_search.clear();
                 }
@@ -856,9 +861,10 @@ impl Windows {
 }
 
 fn preferences(saved: &crate::browser::Saved) -> serde_json::Value {
-    serde_json::json!({"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
+    serde_json::json!({"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
 }
 fn copy_preferences(source: &crate::browser::Saved, target: &mut crate::browser::Saved) {
+    target.extensions.clone_from(&source.extensions);
     target.local_sites.clone_from(&source.local_sites);
     target.local_without_asking = source.local_without_asking;
     target.middle_autoscroll = source.middle_autoscroll;
@@ -939,6 +945,52 @@ mod tests {
             a,
             b,
         )
+    }
+    #[test]
+    fn extensions_share_only_reviewed_state_between_regular_windows() {
+        let (mut windows, a, b) = windows();
+        let private = window::Id::unique();
+        let mut private_app = crate::browser::browser_tests::app();
+        private_app.browser.private = true;
+        windows.apps.insert(private, private_app);
+        let extension = crate::extensions::Manifest::parse(include_bytes!(
+            "../examples/extensions/quiet-wiki.json"
+        ))
+        .expect("sample");
+        let primary = windows.apps.get_mut(&a).expect("primary");
+        primary
+            .browser
+            .saved
+            .extensions
+            .add(extension)
+            .expect("add");
+        windows.sync_preferences();
+        let second = windows.apps.get_mut(&b).expect("second");
+        let registry = &mut second.browser.saved.extensions;
+        assert!(!registry.entries()[0].enabled);
+        registry
+            .change(&registry.revision().to_owned(), "quiet-wiki", Some(true))
+            .expect("review");
+        windows.sync_preferences();
+        let first = &windows.apps[&a].browser.saved.extensions;
+        assert!(first.plan().network.is_some());
+        assert!(std::sync::Arc::ptr_eq(
+            first.plan(),
+            windows.apps[&b].browser.saved.extensions.plan()
+        ));
+        assert!(windows.apps[&private].browser.saved.extensions.is_empty());
+        let registry = &mut windows
+            .apps
+            .get_mut(&a)
+            .expect("first")
+            .browser
+            .saved
+            .extensions;
+        registry
+            .change(&registry.revision().to_owned(), "quiet-wiki", None)
+            .expect("uninstall");
+        windows.sync_preferences();
+        assert!(windows.apps[&b].browser.saved.extensions.is_empty());
     }
     #[test]
     fn imported_history_and_bookmark_paths_reach_regular_windows_but_not_private_windows() {

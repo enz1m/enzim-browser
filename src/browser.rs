@@ -7,6 +7,8 @@ use std::cell::RefCell;
 pub(crate) mod containers;
 #[path = "browser_export.rs"]
 pub(crate) mod export;
+#[path = "browser_extensions.rs"]
+pub(crate) mod extensions_ui;
 use export::ExportCommand;
 #[path = "browser_import.rs"]
 pub(crate) mod import_page;
@@ -131,6 +133,7 @@ pub(crate) enum Command {
     Prompt(PromptCommand),
     Action(ActionCommand),
     Preference(PreferenceCommand),
+    Extension(extensions_ui::ExtensionCommand),
     PrintJob(PrintCommand),
     Bookmarks(BookmarkCommand),
     /// Continue to the page whose certificate failed validation.
@@ -292,6 +295,7 @@ pub(crate) enum Panel {
     /// The colour for a page's colour field.
     Color,
     Downloads,
+    Extensions,
     Security,
     Passwords,
     Permissions,
@@ -456,6 +460,8 @@ pub(crate) struct Saved {
     pub(crate) notifications: crate::website_notifications::Policy,
     pub(crate) welcome_version: Option<u32>,
     pub(crate) privacy: crate::privacy::Privacy,
+    #[serde(skip_serializing_if = "crate::extensions::Registry::is_empty")]
+    pub(crate) extensions: crate::extensions::Registry,
     /// The zoom chosen for a site, by host and port; 100 is not kept.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) site_zoom: std::collections::BTreeMap<String, i32>,
@@ -508,6 +514,7 @@ impl Default for Saved {
             notifications: Default::default(),
             welcome_version: None,
             privacy: Default::default(),
+            extensions: Default::default(),
             site_zoom: Default::default(),
             download_folder: None,
             ask_download_place: false,
@@ -522,6 +529,10 @@ impl Default for Saved {
     }
 }
 pub(crate) struct Browser {
+    pub(crate) extension_popup: extensions_ui::popup::Popup,
+    pub(crate) video_tools: extensions_ui::youtube::Session,
+    pub(crate) extension_menu: crate::extensions::menu::Offered,
+    pub(crate) extension_review: Option<extensions_ui::InstallReview>,
     pub(crate) remote_search: crate::search_suggestions::State,
     pub(crate) credentials: credentials_ui::State,
     pub(crate) appearance: appearance_ui::State,
@@ -700,6 +711,7 @@ impl Browser {
         crate::webview_native::set_memory_mode(saved.memory_mode);
         if private {
             saved.site_permissions.clear();
+            saved.extensions = Default::default();
             saved.local_sites.clear();
             saved.tabs.clear();
             saved.history.clear();
@@ -750,6 +762,10 @@ impl Browser {
             .map(|tab| (tab.key, tab.url.clone()))
             .collect();
         Self {
+            extension_popup: Default::default(),
+            video_tools: Default::default(),
+            extension_menu: Default::default(),
+            extension_review: None,
             remote_search: Default::default(),
             credentials: Default::default(),
             appearance: Default::default(),
@@ -971,6 +987,8 @@ impl App {
         let background_update = matches!(
             &cmd,
             MaintenancePoll
+                | Extension(extensions_ui::ExtensionCommand::Refreshed(_))
+                | Extension(extensions_ui::ExtensionCommand::Video(_))
                 | SearchSuggestionsReady(..)
                 | Notifications(crate::website_notifications::Command::Wake)
         ) || matches!(&cmd, Credential(command) if command.is_background_update())
@@ -1037,6 +1055,7 @@ impl App {
             Prompt(command) => return self.prompt_command(command),
             Action(command) => return self.action_command(command),
             Preference(command) => return self.preference_command(command),
+            Extension(command) => return self.extension_command(command),
             Color(command) => return self.color_command(command),
             Date(command) => return self.date_command(command),
             Spelling(command) => return self.spelling_command(command),
@@ -1122,6 +1141,19 @@ impl App {
                 }
                 if slot == bookmarks::EXPORT_TAG {
                     return self.bookmarks_export_chosen(paths);
+                }
+                if matches!(slot, extensions_ui::PHOTO_TAG | extensions_ui::CROP_TAG) {
+                    return self.extension_photo_chosen(
+                        id.get(),
+                        paths,
+                        slot == extensions_ui::CROP_TAG,
+                    );
+                }
+                if slot == extensions_ui::RECIPE_TAG {
+                    return self.recipe_file_chosen(id.get(), paths);
+                }
+                if slot == extensions_ui::EXTENSION_TAG {
+                    return self.extension_file_chosen(paths);
                 }
                 if slot == preferences::FOLDER_TAG {
                     self.download_folder_chosen(paths);
@@ -1397,6 +1429,9 @@ impl App {
                 task = focus("new-address");
             }
             Escape => {
+                if let Some(task) = self.escape_extension_sheet() {
+                    return task;
+                }
                 if self.browser.date.take().is_some() {
                     self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
                     return Task::none();
@@ -1444,6 +1479,7 @@ impl App {
                 self.browser.address_suggestion_highlight = None;
             }
             Dismiss => {
+                self.browser.extension_popup.reset();
                 self.browser.date = None;
                 self.address_preparation_until = None;
                 if self.assistant.draft.take().is_some() || self.assistant.prompt.take().is_some() {
@@ -1647,6 +1683,16 @@ impl App {
                 return self.credential_command(CredentialCommand::OpenSite);
             }
             Panel(p) => {
+                if p == crate::browser::Panel::Extensions
+                    && (self.browser.private || self.popup_window)
+                {
+                    return Task::none();
+                }
+                if p == crate::browser::Panel::Extensions
+                    || self.browser.panel == crate::browser::Panel::Extensions
+                {
+                    self.browser.extension_popup.reset();
+                }
                 if self.browser.panel == crate::browser::Panel::Passwords {
                     self.browser.credentials.dismiss();
                 }
@@ -1682,6 +1728,9 @@ impl App {
                     task = iced::advanced::widget::operate(
                         iced::advanced::widget::operation::focusable::unfocus(),
                     );
+                }
+                if self.browser.panel == crate::browser::Panel::Extensions {
+                    task = focus("extension-search");
                 }
                 if self.browser.panel == crate::browser::Panel::Find {
                     task = focus("page-find");
@@ -2133,6 +2182,10 @@ impl App {
     }
 
     fn select_tab(&mut self, i: usize) {
+        self.browser.extension_menu.begin();
+        if self.browser.saved.active != i {
+            self.browser.video_tools.invalidate();
+        }
         if self.browser.credentials.passkey_pending() {
             self.passkey_cancel();
         }
@@ -2658,6 +2711,12 @@ impl App {
                 }
                 PageEvent::FindFailed => self.browser.find_status = "No matches".into(),
                 PageEvent::Load(enzui_webkit::page::LoadStage::Started)
+                    if self.browser.panel == Panel::Extensions =>
+                {
+                    self.browser.extension_popup.reset();
+                    self.browser.panel = Panel::None;
+                }
+                PageEvent::Load(enzui_webkit::page::LoadStage::Started)
                     if self.browser.panel == Panel::Find =>
                 {
                     self.browser.find_status = "Searching…".into();
@@ -2686,7 +2745,80 @@ impl App {
                     }
                 }
                 PageEvent::ContextMenu(target) => {
-                    let items = page_menu::page_menu(&target, self.browser.private);
+                    // Native context clicks can bypass the popup's click-away handler.
+                    if self.browser.panel == Panel::Extensions {
+                        self.browser.extension_popup.reset();
+                        self.browser.panel = Panel::None;
+                        self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
+                    }
+                    let mut items = page_menu::page_menu(&target, self.browser.private);
+                    self.browser.extension_menu.begin();
+                    if !self.browser.private
+                        && !self.popup_window
+                        && !target.editable
+                        && current.container.is_none()
+                        && self.browser.library.is_none()
+                        && self.browser.pdf.is_none()
+                        && current.url.len() <= 8192
+                        && !service.loading
+                        && !service.mixed_content
+                        && service.native_error.is_none()
+                        && service.is_visible()
+                        && service.profile == enzui_webkit::web::WebProfile::shared()
+                        && service.location.as_deref() == Some(&current.url)
+                        && crate::webview_native::certificate_verified(service.tls.as_deref())
+                        && self.browser.saved.extensions.plan().context_tools
+                    {
+                        use enzui_widgets::context_menu_host::ContextMenuItem;
+                        let registry = &self.browser.saved.extensions;
+                        let hits = registry.context_hits(&current.url, &target);
+                        for (i, (owner, hit)) in hits.take(6).enumerate() {
+                            if i == 0 {
+                                items.push(ContextMenuItem::separator());
+                            }
+                            let serial = self.browser.extension_menu.add(owner, &hit);
+                            items.push(ContextMenuItem::command(
+                                Command::Extension(
+                                    extensions_ui::ExtensionCommand::ReviewResource {
+                                        revision: registry.revision().into(),
+                                        document: (service.extension_epoch, service.live_view),
+                                        tab: current.key,
+                                        address: current.url.clone(),
+                                        owner: owner.clone(),
+                                        tool: hit.tool,
+                                        resource: hit.resource,
+                                        serial,
+                                    },
+                                ),
+                                hit.label,
+                            ));
+                        }
+                    }
+                    if target.editable
+                        && !self.popup_window
+                        && !self.browser.private
+                        && current.container.is_none()
+                        && let Some(origin) = extensions_ui::picker_origin(
+                            &self.browser.saved.extensions,
+                            &service,
+                            &current.url,
+                        )
+                        && let Some(stamp) = self
+                            .browser
+                            .credentials
+                            .extension_login_stamp(current.key, &origin)
+                    {
+                        use enzui_widgets::context_menu_host::ContextMenuItem;
+                        items.push(ContextMenuItem::separator());
+                        items.push(ContextMenuItem::command(
+                            Command::Extension(extensions_ui::ExtensionCommand::PickLogin(
+                                current.key,
+                                origin,
+                                stamp,
+                            )),
+                            "Choose saved login…",
+                        ));
+                    }
                     self.browser.context.open(
                         self.browser.saved.active,
                         enzui_core::context_menu::InvocationKind::Pointer(
@@ -2782,6 +2914,7 @@ impl App {
                 )),
             ]));
         }
+        self.sync_video_tools();
         if save && !cfg!(test) {
             self.browser.save();
         }
@@ -3263,6 +3396,8 @@ fn command_icon(command: &Command) -> &'static str {
         Action(ActionCommand::Translate) => "languages",
         Action(ActionCommand::ViewSource) => "code",
         Action(ActionCommand::Reader) => "book-open",
+        Extension(extensions_ui::ExtensionCommand::ReviewResource { tool, .. }) => tool.icon(),
+        Extension(extensions_ui::ExtensionCommand::PickLogin(..)) => "key-round",
         Close(_) | CloseActive => "x",
         Pin(_) => "pin",
         Duplicate(_) => "copy",
@@ -3634,6 +3769,9 @@ impl App {
                 body = body.push(self.privacy_settings());
                 body = body.push(self.notification_settings());
                 body = body.push(self.credential_settings());
+                if !self.browser.private {
+                    body = body.push(self.extension_settings());
+                }
                 body = body.push(self.assistant_settings_section());
                 body = body.push(section(
                     "Browser profiles",
@@ -3720,6 +3858,16 @@ impl App {
                     ]
                     .spacing(4),
                 ));
+            }
+            Panel::Extensions => {
+                // The generic popover maps both Escape and outside presses to
+                // Dismiss. Capture the key inside the overlay first so Back
+                // unwinds exactly one review, while clicking outside closes.
+                return enzui_widgets::anchored_overlay::dismiss_on_escape(
+                    self.extensions_panel(),
+                    true,
+                    || c(Command::Escape),
+                );
             }
             Panel::Downloads => {
                 return self.downloads_panel();
@@ -3842,7 +3990,8 @@ impl App {
         (self.browser.viewport.height - 100.).clamp(100., 520.)
     }
     fn pop(&self, label: &str, panel: Panel) -> Element<'_, Message> {
-        if self.browser.library.is_some() && panel != Panel::Downloads {
+        if self.browser.library.is_some() && !matches!(panel, Panel::Downloads | Panel::Extensions)
+        {
             return enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 match panel {
                     Panel::Passwords => "key-round",
@@ -3857,41 +4006,51 @@ impl App {
             .into_element();
         }
         enzui_widgets::popover::enz_popover(
-            icon(
-                match panel {
-                    Panel::Security => {
-                        let service = self.webview.borrow();
-                        if service.loading || service.native_error.is_some() {
-                            "info"
-                        } else {
-                            match service.tls.as_deref() {
-                                Some(tls)
-                                    if !crate::webview_native::certificate_verified(Some(tls)) =>
-                                {
-                                    "shield-alert"
+            if panel == Panel::Extensions {
+                enzui_widgets::toolbar_icon::enz_toolbar_icon("puzzle", c(Command::Panel(panel)))
+                    .id(iced::widget::Id::new("extensions-toolbar"))
+                    .aria_label("Extensions")
+                    .tooltip("Extensions (Ctrl+Shift+X)")
+                    .into_element()
+            } else {
+                icon(
+                    match panel {
+                        Panel::Security => {
+                            let service = self.webview.borrow();
+                            if service.loading || service.native_error.is_some() {
+                                "info"
+                            } else {
+                                match service.tls.as_deref() {
+                                    Some(tls)
+                                        if !crate::webview_native::certificate_verified(Some(
+                                            tls,
+                                        )) =>
+                                    {
+                                        "shield-alert"
+                                    }
+                                    Some(_) if service.mixed_content => "shield-alert",
+                                    Some(_) => "lock-keyhole",
+                                    None => "info",
                                 }
-                                Some(_) if service.mixed_content => "shield-alert",
-                                Some(_) => "lock-keyhole",
-                                None => "info",
                             }
                         }
-                    }
-                    Panel::Passwords => "key-round",
-                    Panel::Shields => "shield-check",
-                    Panel::Permissions => "sliders-horizontal",
-                    Panel::Downloads => "download",
-                    _ => "ellipsis-vertical",
-                },
-                match panel {
-                    Panel::Security => "Site information",
-                    Panel::Passwords => "Passwords",
-                    Panel::Shields => "Privacy",
-                    Panel::Permissions => "Site permissions",
-                    Panel::Downloads => "Downloads",
-                    _ => "Browser menu",
-                },
-                c(Command::Panel(panel)),
-            ),
+                        Panel::Passwords => "key-round",
+                        Panel::Shields => "shield-check",
+                        Panel::Permissions => "sliders-horizontal",
+                        Panel::Downloads => "download",
+                        _ => "ellipsis-vertical",
+                    },
+                    match panel {
+                        Panel::Security => "Site information",
+                        Panel::Passwords => "Passwords",
+                        Panel::Shields => "Privacy",
+                        Panel::Permissions => "Site permissions",
+                        Panel::Downloads => "Downloads",
+                        _ => "Browser menu",
+                    },
+                    c(Command::Panel(panel)),
+                )
+            },
             (self.browser.panel == panel).then(|| self.panel_body(panel)),
             || c(Command::Dismiss),
         )
@@ -3902,20 +4061,20 @@ impl App {
                 } else {
                     24.0
                 })
-            .min(
-                if matches!(
-                    panel,
-                    Panel::Security
-                        | Panel::Downloads
-                        | Panel::Passwords
-                        | Panel::Shields
-                        | Panel::Permissions
-                ) {
-                    420.0
-                } else {
-                    380.0
-                },
-            ),
+            .min(if panel == Panel::Extensions {
+                336.0
+            } else if matches!(
+                panel,
+                Panel::Security
+                    | Panel::Downloads
+                    | Panel::Passwords
+                    | Panel::Shields
+                    | Panel::Permissions
+            ) {
+                420.0
+            } else {
+                380.0
+            }),
         )
         .padding(0.0)
         .alignment(if panel == Panel::Security {
@@ -4192,6 +4351,9 @@ impl App {
         };
         let downloads: Element<'_, Message> = row![
             self.assistant_button(),
+            (!self.browser.private && self.browser.viewport.width >= 820.)
+                .then(|| self.extension_pins()),
+            (!self.browser.private).then(|| self.pop("Extensions", Panel::Extensions)),
             self.pop("Downloads", Panel::Downloads)
         ]
         .spacing(3)

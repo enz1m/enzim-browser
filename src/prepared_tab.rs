@@ -233,10 +233,12 @@ impl App {
                 .is_some_and(|prepared| !prepared.filters_queued)
         {
             let privacy = self.effective_privacy(index);
+            let extensions = &self.browser.saved.extensions;
+            let private = self.browser.private;
             if let Some(task) = self
                 .prepared_new_tab
                 .as_mut()
-                .and_then(|prepared| prepared.prepare_filters(privacy))
+                .and_then(|prepared| prepared.prepare_filters(privacy, extensions, private))
             {
                 self.pending_tasks.push(task);
             }
@@ -295,6 +297,8 @@ impl PreparedTab {
     fn prepare_filters(
         &mut self,
         privacy: crate::privacy::Privacy,
+        extensions: &crate::extensions::Registry,
+        private: bool,
     ) -> Option<iced::Task<crate::Message>> {
         if self.filters_queued {
             return None;
@@ -313,7 +317,12 @@ impl PreparedTab {
                     .browse(
                         &host.router,
                         view,
-                        crate::webview_native::BrowserAction::ContentFilters { mode, filters, job },
+                        crate::webview_native::BrowserAction::ContentFilters {
+                            mode,
+                            filters,
+                            extensions: extensions.for_view(private, &host.profile),
+                            job,
+                        },
                     )
                     .is_ok()
                 {

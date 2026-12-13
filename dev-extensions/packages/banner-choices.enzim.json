@@ -1,0 +1,18 @@
+{
+  "enzim_manifest_version": 1,
+  "host_permissions": [],
+  "icon": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path fill=\"none\" stroke=\"#11816b\" stroke-width=\"2\" d=\"M 12 2 L 20 5 V 11 Q 20 18 12 22 Q 4 18 4 11 V 5 Z M 8 12 L 11 15 L 16 9\"/>\n</svg>\n"
+  },
+  "id": "banner-choices",
+  "name": "Auto GDPR",
+  "permissions": [
+    "toolbarAction"
+  ],
+  "popup_style": {
+    "accent": "mint",
+    "layout": "compact"
+  },
+  "toolbar_action": "consent",
+  "version": "1.2"
+}

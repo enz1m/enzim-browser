@@ -33,18 +33,15 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 let service = host.borrow();
                 if let (Some(native), Some(view)) = (&service.native, service.live_view) {
-                    let filter_action = if json.len() == 1 {
-                        BrowserAction::ContentFilter {
-                            mode,
-                            json: std::sync::Arc::clone(&json[0]),
-                            job,
-                        }
-                    } else {
-                        BrowserAction::ContentFilters {
-                            mode,
-                            filters: json,
-                            job,
-                        }
+                    let filter_action = BrowserAction::ContentFilters {
+                        mode,
+                        filters: json,
+                        extensions: self
+                            .browser
+                            .saved
+                            .extensions
+                            .for_view(self.browser.private, &service.profile),
+                        job,
                     };
                     let _ = native.browse(&service.router, view, filter_action);
                     return Task::perform(crate::native_jobs::receive(receiver), move |result| {

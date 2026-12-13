@@ -153,6 +153,7 @@ impl App {
                     } else {
                         BrowserAction::ClearDataJob {
                             data: enzui_webkit::page::WebsiteData::ALL,
+                            since: None,
                             job,
                         }
                     };

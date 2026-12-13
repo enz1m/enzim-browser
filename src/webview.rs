@@ -118,6 +118,8 @@ pub(crate) struct WebViewService {
     pub(crate) router: ViewRouter,
     pub(crate) live_view: Option<ViewId>,
     pub(crate) paste_epoch: u64,
+    // URL equality cannot distinguish two documents loaded at the same address.
+    pub(crate) extension_epoch: u64,
     // Starts strict (default-deny).
     pub(crate) policy: WebPolicy,
     pub(crate) focus: FocusHandoff,
@@ -437,6 +439,7 @@ impl WebViewService {
             router,
             live_view: Some(view),
             paste_epoch: 0,
+            extension_epoch: 0,
             policy: WebPolicy::strict(),
             focus: FocusHandoff::new(),
             frame_plan: Some(frame_plan),
@@ -1070,6 +1073,36 @@ impl WebViewService {
         true
     }
 
+    // A slow software readback is not a network refusal or a renderer
+    // termination. Never replace those errors, or clear them on a new frame.
+    fn report_snapshot_failure(&mut self, detail: String) {
+        self.log.push(format!("native snapshot failed: {detail}"));
+        if self.native_open_error.is_none()
+            && self.native_worker_error.is_none()
+            && self.native_error.is_none()
+        {
+            self.native_error = Some(detail.clone());
+            self.native_worker_error = Some(crate::webview_native::NativeWorkerError::Command {
+                operation: "snapshot",
+                detail,
+            });
+        }
+    }
+
+    fn accepted_snapshot(&mut self) {
+        if let Some(crate::webview_native::NativeWorkerError::Command {
+            operation: "snapshot",
+            detail,
+        }) = &self.native_worker_error
+            && self.native_open_error.is_none()
+            && self.native_error.as_ref() == Some(detail)
+            && !detail.contains("destination REFUSED")
+        {
+            self.native_error = None;
+            self.native_worker_error = None;
+        }
+    }
+
     // Apply coalesced native updates and return any requested host traversal.
     pub(crate) fn ingest_native(&mut self) -> Option<enzui_core::focus::Traversal> {
         let view = self.live_view?;
@@ -1135,12 +1168,14 @@ impl WebViewService {
                     }
                     enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
                         self.cancel_pending_paste();
+                        self.extension_epoch = self.extension_epoch.wrapping_add(1);
                         self.loading = true;
                         self.history_visit = None;
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Committed,
                     ) => {
+                        self.extension_epoch = self.extension_epoch.wrapping_add(1);
                         self.host_navigation = false;
                         self.history_step = false;
                         // A new document leaves an earlier refusal behind.
@@ -1245,6 +1280,7 @@ impl WebViewService {
                         let generation = snapshot.frame.generation();
                         match self.sink.deliver(snapshot.frame) {
                             Delivery::Retained | Delivery::RetainedFreeingOlder { .. } => {
+                                self.accepted_snapshot();
                                 self.snapshot_scale = Some((generation, seq, snapshot.pixel_scale));
                                 self.initial_paint.frame_received();
                                 self.lifecycle.acquire_buffer();
@@ -1260,15 +1296,7 @@ impl WebViewService {
                                 .push(format!("native snapshot seq={seq} refused: {other:?}")),
                         }
                     }
-                    Err(error) => {
-                        self.native_error = Some(error.clone());
-                        self.native_worker_error =
-                            Some(crate::webview_native::NativeWorkerError::Command {
-                                operation: "snapshot",
-                                detail: error.clone(),
-                            });
-                        self.log.push(format!("native snapshot failed: {error}"));
-                    }
+                    Err(error) => self.report_snapshot_failure(error),
                 }
             }
             if visual_changed {
@@ -1681,6 +1709,7 @@ impl WebViewService {
 
     // Hide the view: it goes quiescent (requests no frames).
     pub(crate) fn hide_view(&mut self) {
+        self.extension_epoch = self.extension_epoch.wrapping_add(1);
         self.cancel_pending_paste();
         self.discard_gpu_frame();
         if let (Some(page), Some(view)) = (&self.native, self.live_view) {
@@ -1936,5 +1965,48 @@ impl WebViewService {
              Sandbox: {sandbox_status}",
             self.policy.outstanding_count()
         )
+    }
+}
+
+#[cfg(test)]
+mod extension_snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn extension_frame_recovery_cannot_hide_a_worker_or_certificate_failure() {
+        use crate::webview_native::NativeWorkerError as Error;
+        let mut service = WebViewService::new();
+        service.report_snapshot_failure("snapshot: no pixels yet".into());
+        assert_eq!(
+            service.native_error.as_deref(),
+            Some("snapshot: no pixels yet")
+        );
+        service.accepted_snapshot();
+        assert!(service.native_error.is_none() && service.native_worker_error.is_none());
+        for error in [
+            Error::Certificate {
+                host: "invalid.example".into(),
+            },
+            Error::Renderer { memory: false },
+            Error::LocalRefused {
+                url: "https://local.invalid/".into(),
+            },
+            Error::Http { status: 403 },
+            Error::Command {
+                operation: "navigate",
+                detail: "refused".into(),
+            },
+        ] {
+            let text = error.to_string();
+            service.native_error = Some(text.clone());
+            service.native_worker_error = Some(error.clone());
+            service.report_snapshot_failure("snapshot: secondary error".into());
+            service.accepted_snapshot();
+            assert_eq!(service.native_error.as_ref(), Some(&text));
+            assert_eq!(
+                service.native_worker_error.as_ref().unwrap().to_string(),
+                text
+            );
+        }
     }
 }

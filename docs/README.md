@@ -5,6 +5,7 @@
 | Browser features, shortcuts, and storage | [Features](features.md) |
 | Themes, layouts, and window appearance | [Appearance](appearance.md) |
 | Profiles, privacy, and browser data | [Privacy design](PRIVACY-DESIGN.md) |
+| Optional toolbar tools and permissions | [Local extensions](extensions.md), [Toolbar tools](extension-tools.md), [Custom Scripts](userscripts.md) |
 | Passwords, passkeys, and connectors | [Password manager](password-manager.md) |
 | In-browser chat and page access | [Assistant](assistant.md) |
 | Consent and functions available to agents | [Agent Center](agents.md) |

@@ -1,0 +1,18 @@
+{
+  "enzim_manifest_version": 1,
+  "host_permissions": [],
+  "icon": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path fill=\"none\" stroke=\"#6052cd\" stroke-width=\"2\" d=\"M 12 2 Q 8 16 22 13 Q 20 22 11 22 C 1 22 0 5 12 2 Z M 18 3 V 9 M 15 6 H 21\"/>\n</svg>\n"
+  },
+  "id": "night-palette",
+  "name": "Dark Pages",
+  "permissions": [
+    "toolbarAction"
+  ],
+  "popup_style": {
+    "accent": "indigo",
+    "layout": "compact"
+  },
+  "toolbar_action": "night",
+  "version": "1.2"
+}

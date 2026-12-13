@@ -103,6 +103,7 @@ impl App {
             self.browser.credentials.dismiss();
         }
         self.browser.container_editor_open = false;
+        self.browser.extension_review = None;
         self.browser.library = Some(page);
         self.browser.input.anchor = None;
         self.webview.borrow_mut().hide_view();
@@ -116,6 +117,7 @@ impl App {
         }
     }
     pub(crate) fn close_library(&mut self) {
+        self.browser.extension_review = None;
         let previous = self.browser.library.take();
         if previous == Some(InternalPage::Passwords) {
             self.browser.credentials.dismiss();

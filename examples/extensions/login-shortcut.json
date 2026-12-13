@@ -1,0 +1,9 @@
+{
+  "enzim_manifest_version": 1,
+  "id": "login-shortcut",
+  "name": "Login shortcut",
+  "version": "1.0",
+  "permissions": ["passwordPicker"],
+  "host_permissions": ["https://github.com/*", "https://gitlab.com/*"],
+  "password_picker": true
+}

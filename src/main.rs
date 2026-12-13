@@ -18,6 +18,7 @@ mod browser;
 mod diagnostic_log;
 mod download_activity;
 mod downloads;
+mod extensions;
 mod favicons;
 #[cfg(feature = "benchmark")]
 mod filter_memory_bench;
@@ -66,6 +67,65 @@ pub(crate) use app::App;
 pub(crate) use message::{Message, drain_a11y_actions};
 
 pub(crate) fn main() -> iced::Result {
+    // Offline validation never starts a renderer, reads a profile or enables a grant.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--check-userscript")
+    {
+        let args: Vec<_> = std::env::args_os().skip(2).collect();
+        let [file, site] = args.as_slice() else {
+            eprintln!("Usage: enzim-browser --check-userscript LOCAL.user.js https://site.example");
+            std::process::exit(2);
+        };
+        match extensions::tools::Recipe::import(
+            std::path::Path::new(file),
+            site.to_str().unwrap_or_default(),
+        ) {
+            Ok(review) => {
+                use std::io::Write;
+                if writeln!(std::io::stdout().lock(), "{review}").is_err() {
+                    std::process::exit(1);
+                }
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        }
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--check-extension")
+    {
+        let args: Vec<_> = std::env::args_os().skip(2).collect();
+        let [path] = args.as_slice() else {
+            eprintln!("Usage: enzim-browser --check-extension MANIFEST.json");
+            std::process::exit(2);
+        };
+        match extensions::Manifest::read(std::path::Path::new(path)) {
+            Ok(manifest) => {
+                eprintln!("{} {} ({})", manifest.name, manifest.version, manifest.id);
+                for line in manifest.review() {
+                    eprintln!("{line}");
+                }
+                #[cfg(feature = "wpe")]
+                match manifest.check_network() {
+                    Ok(true) => eprintln!("WebKit compiled and reloaded the network rules."),
+                    Ok(false) => {}
+                    Err(error) => {
+                        eprintln!("Cannot verify network rules: {error}");
+                        std::process::exit(1);
+                    }
+                }
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        }
+    }
     #[cfg(target_os = "linux")]
     startup::prepare_descriptor_table();
     #[cfg(all(target_os = "linux", feature = "wpe"))]
@@ -432,7 +492,7 @@ pub(crate) fn main() -> iced::Result {
 
     if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
         eprintln!(
-            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile."
+            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
         );
         return Ok(());
     }

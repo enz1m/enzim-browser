@@ -1,0 +1,22 @@
+{
+  "enzim_manifest_version": 1,
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*",
+    "https://youtube.com/*"
+  ],
+  "icon": {
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path fill=\"none\" stroke=\"#217ac1\" stroke-width=\"2\" d=\"M 4 4 L 15 12 L 4 20 Z M 19 4 V 20 M 3 12 H 9\"/>\n</svg>\n"
+  },
+  "id": "segment-skip",
+  "name": "SkipSponsor",
+  "permissions": [
+    "toolbarAction"
+  ],
+  "popup_style": {
+    "accent": "marine",
+    "layout": "compact"
+  },
+  "toolbar_action": "segments",
+  "version": "1.2"
+}

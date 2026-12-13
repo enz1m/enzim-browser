@@ -110,6 +110,16 @@ impl App {
         ]
         .spacing(16)
         .width(Length::Fill);
+        if let Some((address, command)) = self.extension_recovery() {
+            body = body
+                .push(
+                    text(format!(
+                        "Look for a copy on the Internet Archive? This sends only {address}"
+                    ))
+                    .size(13),
+                )
+                .push(action("Find archived copy", "history", command));
+        }
         if let Some(status) = status {
             body = body.push(text(format!("HTTP {status}")).size(12).color(p.text_muted));
         }

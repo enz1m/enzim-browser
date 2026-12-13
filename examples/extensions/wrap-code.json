@@ -1,0 +1,9 @@
+{
+  "enzim_manifest_version": 1,
+  "id": "wrap-code",
+  "name": "Wrap long code",
+  "version": "1.0",
+  "permissions": ["page"],
+  "host_permissions": ["https://developer.mozilla.org/*", "https://doc.rust-lang.org/*"],
+  "page": ["wrapCode", "underlineLinks"]
+}

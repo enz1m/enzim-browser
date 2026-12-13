@@ -248,7 +248,10 @@ impl App {
             .with((
                 self.window_id,
                 self.browser.chooser.is_fallback_open(),
-                self.browser.container_menu_state.is_open()
+                // Extension panels route Escape inside the anchored overlay.
+                // The global shortcut must not dispatch a second copy.
+                self.browser.panel == crate::browser::Panel::Extensions
+                    || self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()
                     || self.browser.credentials.inline_open(),
@@ -544,6 +547,8 @@ impl App {
                     fill.job.complete(Err("Open a web page first.".into()));
                 }
                 crate::webview_native::BrowserAction::Evaluate { job, .. }
+                | crate::webview_native::BrowserAction::ExtensionCache { job, .. }
+                | crate::webview_native::BrowserAction::ClearDataJob { job, .. }
                 | crate::webview_native::BrowserAction::Console { job, .. }
                 | crate::webview_native::BrowserAction::ExportPdf { job, .. }
                 | crate::webview_native::BrowserAction::ExportScreenshot { job }
@@ -1072,6 +1077,9 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             }
             iced::keyboard::Key::Character("h" | "H") => {
                 return Some(Message::Chrome(C::Panel(Panel::History)));
+            }
+            iced::keyboard::Key::Character("x" | "X") if modifiers.shift() => {
+                return Some(Message::Chrome(C::Panel(Panel::Extensions)));
             }
             iced::keyboard::Key::Character("j" | "J") if !modifiers.shift() => {
                 return Some(Message::Chrome(C::Panel(Panel::Downloads)));

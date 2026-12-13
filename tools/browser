@@ -12,10 +12,15 @@ profiles.add_argument('-P',nargs='?',const=True,dest='profile_choice',metavar='P
 profiles.add_argument('--profile',metavar='NAME',help='Open an existing profile')
 profiles.add_argument('--create-profile',metavar='NAME',help='Create and open an isolated profile')
 p.add_argument('--skip-welcome',action='store_true',help=argparse.SUPPRESS)
+review=p.add_mutually_exclusive_group()
+review.add_argument('--check-userscript',nargs=2,metavar=('LOCAL.user.js','HTTPS_ORIGIN'),help='Translate supported local display changes without installing or running code')
+review.add_argument('--check-extension',type=Path,metavar='MANIFEST.json',help='Validate and review one extension without opening a browser or loading a profile')
 p.add_argument('--binary',type=Path)
 p.add_argument('--memory-max',help='Optional systemd memory ceiling, such as 3G, for diagnostics')
 p.add_argument('--runtime',type=Path,default=ROOT/json.loads((ROOT/'DEPENDENCIES.json').read_text())['native_runtime']['path'])
 a=p.parse_intermixed_args()
+if (a.check_extension is not None or a.check_userscript is not None) and (a.targets or a.new_window or a.private_window or a.profile_choice is not None or a.profile or a.create_profile or a.skip_welcome):
+    p.error('Offline validation cannot be combined with a browsing session')
 if a.binary is None:
     target=json.loads(subprocess.check_output(
         ['cargo','metadata','--offline','--locked','--no-deps','--format-version=1'],
@@ -45,7 +50,18 @@ for target in a.targets:
     uri=":" in target.split("/",1)[0]
     local=not uri and (path.is_absolute() or target.startswith(("./","../","~/")) or path.is_file() or path.suffix.lower() in {".html",".htm",".xhtml",".pdf",".txt",".xml",".json",".svg",".png",".jpg",".jpeg",".webp",".gif",".avif",".mp4",".webm",".ogg",".mp3",".flac",".wav"})
     targets.append(path.absolute().as_uri() if local else target)
-cmd+=['--',sys.executable,str(tool),*runtime_arguments,'run','--',str(a.binary),'--browser',*(targets or [''])]
+launcher=[sys.executable,str(tool),*runtime_arguments,'run','--',str(a.binary)]
+if a.check_extension is not None or a.check_userscript is not None:
+    # Offline inspection does not start a graphical session or a WebKit renderer.
+    # Preserve the reviewed runtime launcher and any requested resource ceiling.
+    if a.check_userscript:
+        file, origin = a.check_userscript
+        inspect=['--check-userscript',str(Path(file).absolute()),origin]
+    else:
+        inspect=['--check-extension',str(a.check_extension.absolute())]
+    cmd=(cmd+['--'] if a.memory_max else [])+launcher+inspect
+else:
+    cmd+=['--',*launcher,'--browser',*(targets or [''])]
 if a.new_window:cmd.append('--new-window')
 if a.private_window:cmd.append('--private-window')
 if a.profile_choice is True:cmd.append('-P')

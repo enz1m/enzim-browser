@@ -141,8 +141,14 @@ pub(crate) enum BrowserAction {
     IsolatedScript(String),
     Stop,
     ClearData(enzui_webkit::page::WebsiteData),
+    ExtensionCache {
+        origin: String,
+        clear: bool,
+        job: crate::native_jobs::Job,
+    },
     ClearDataJob {
         data: enzui_webkit::page::WebsiteData,
+        since: Option<std::time::Duration>,
         job: crate::native_jobs::Job,
     },
     Cookies {
@@ -155,11 +161,11 @@ pub(crate) enum BrowserAction {
     ContentFilters {
         mode: usize,
         filters: Vec<std::sync::Arc<crate::filters::Source>>,
+        extensions: Option<std::sync::Arc<crate::extensions::Plan>>,
         job: crate::native_jobs::Job,
     },
-    ContentFilter {
-        mode: usize,
-        json: std::sync::Arc<crate::filters::Source>,
+    RefreshExtensions {
+        extensions: Option<std::sync::Arc<crate::extensions::Plan>>,
         job: crate::native_jobs::Job,
     },
     ExportHtml {
@@ -1982,6 +1988,9 @@ mod real {
         edited: bool,
         last_visible: std::time::Instant,
         active_filters: (usize, Vec<Arc<crate::filters::Source>>),
+        filter_job: Option<crate::native_jobs::Job>,
+        extensions: Option<Arc<crate::extensions::Plan>>,
+        extension_styles: Vec<enzui_webkit::page::ContentInjectionId>,
         session_size: Option<enzui_webkit::ViewportSize>,
         zoom: f64,
         preferred_dark: Option<bool>,
@@ -2134,12 +2143,19 @@ mod real {
     include!("native_credentials_gate.rs");
     include!("native_passkeys_gate.rs");
     include!("native_scripts.rs");
+    include!("native_extensions.rs");
     include!("native_timing.rs");
 
     impl Worker {
         fn refresh_document_scripts(&mut self, address: Option<&str>) {
+            if let Err(error) = self.try_refresh_document_scripts(address) {
+                eprintln!("{error}");
+            }
+        }
+
+        fn try_refresh_document_scripts(&mut self, address: Option<&str>) -> Result<(), String> {
             if self.defer_prepared_scripts {
-                return;
+                return Ok(());
             }
             let installed = Self::install_scripts_with_policy(
                 &mut self.session,
@@ -2150,6 +2166,19 @@ mod real {
                 self.credential_private,
             );
             self.credential_active |= installed;
+            if let Some(plan) = &self.extensions {
+                for binding in &plan.startup {
+                    self.session
+                        .add_user_script_matching(&binding.script, &binding.matches, &[])
+                        .map_err(|error| format!("Extension site rule refused: {error}"))?;
+                }
+                for script in plan.injections.iter().filter_map(extension_script) {
+                    script
+                        .install(&self.session)
+                        .map_err(|error| format!("Extension page action refused: {error}"))?;
+                }
+            }
+            Ok(())
         }
 
         fn configure_permissions(
@@ -2446,10 +2475,13 @@ mod real {
         ) {
             #[cfg(feature = "benchmark")]
             super::trace_navigation("filters-dispatched");
+            // Preserve the original shield lists for refresh and discarded-tab restore.
             self.active_filters = (mode, filters.clone());
+            self.filter_job = Some(job.clone());
+            let filters = with_extension_filters(filters, self.extensions.as_deref());
             self.filter_generation
                 .set(self.filter_generation.get().wrapping_add(1));
-            if mode == 0 {
+            if mode == 0 && filters.is_empty() {
                 self.filter_installation.take();
                 self.filter_mode.set(Some(0));
                 self.refresh_document_scripts(None);
@@ -3293,6 +3325,9 @@ mod real {
                 edited: false,
                 last_visible: std::time::Instant::now(),
                 active_filters: (0, Vec::new()),
+                filter_job: None,
+                extensions: None,
+                extension_styles: Vec::new(),
                 session_size: initial_size,
                 zoom: 1.0,
                 preferred_dark: None,
@@ -3399,6 +3434,7 @@ mod real {
                 self.visible,
             );
             replacement.filter_store.clone_from(&self.filter_store);
+            replacement.set_extensions(self.extensions.clone())?;
             self.discard_gpu_frame();
             *self = replacement;
             Ok(())
@@ -4689,6 +4725,18 @@ mod real {
                             return true;
                         }
                         Command::Browse {
+                            action: super::BrowserAction::RefreshExtensions { extensions, job },
+                            ..
+                        } => {
+                            // Do not wake a discarded tab just to change its policy.
+                            self.worker.extensions =
+                                extensions.filter(|_| self.worker.profile == WebProfile::shared());
+                            job.complete(Ok(crate::native_jobs::Payload::Json(
+                                serde_json::Value::Null,
+                            )));
+                            return true;
+                        }
+                        Command::Browse {
                             action: super::BrowserAction::Privacy(privacy),
                             ..
                         } => {
@@ -4999,12 +5047,15 @@ mod real {
                                 });
                                 Ok(())
                             }
-                            super::BrowserAction::ContentFilters { mode, filters, job } => {
-                                worker.configure_filters(mode, filters, job);
+                            super::BrowserAction::ContentFilters { mode, filters, extensions, job } => {
+                                match worker.set_extensions(extensions) {
+                                    Ok(()) => worker.configure_filters(mode, filters, job),
+                                    Err(error) => job.complete(Err(error)),
+                                }
                                 Ok(())
                             }
-                            super::BrowserAction::ContentFilter { mode, json, job } => {
-                                worker.configure_filters(mode, vec![json], job);
+                            super::BrowserAction::RefreshExtensions { extensions, job } => {
+                                worker.refresh_extensions(extensions, job);
                                 Ok(())
                             }
                             super::BrowserAction::LocalOrigins(origins) => {
@@ -5104,8 +5155,12 @@ mod real {
                                 worker.evaluate_job(&source, &world, job, false);
                                 Ok(())
                             }
-                            super::BrowserAction::ClearDataJob { data, job } => {
-                                let id = worker.session.clear_website_data(data, None);
+                            super::BrowserAction::ExtensionCache { origin, clear, job } => {
+                                worker.extension_cache(origin, clear, job);
+                                Ok(())
+                            }
+                            super::BrowserAction::ClearDataJob { data, since, job } => {
+                                let id = worker.session.clear_website_data(data, since);
                                 worker.jobs.insert(id, job);
                                 Ok(())
                             }

@@ -364,6 +364,7 @@ impl Worker {
         replacement
             .session
             .set_view_visibility(&replacement.router, replacement.view, false);
+        replacement.set_extensions(self.extensions.clone())?;
         replacement.refresh_document_scripts(address);
         let (mode, filters) = self.active_filters.clone();
         let page = page.clone();
