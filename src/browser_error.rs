@@ -42,6 +42,9 @@ impl App {
             _ => None,
         };
         let history = self.webview.borrow().history_refusal();
+        let local_target = self.refused_local_address().and_then(|url| {
+            local::origin(&url).map(|origin| (url, origin))
+        });
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -94,17 +97,12 @@ impl App {
             ),
             text(title).size(28).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
             text(
-                // A local address the Browser refused names itself: the
-                // address bar still shows the page the link was on.
-                if let Some(refused) = not_allowed.clone() {
+                if let Some(refused) = not_allowed {
                     refused
+                } else if let Some((_, origin)) = &local_target {
+                    format!("{origin} is on your local network. Browser opens it only when you allow it.")
                 } else {
-                    self.refused_local_address()
-                        .and_then(|address| local::network_origin(&address))
-                        .map_or_else(
-                            || detail.to_owned(),
-                            |origin| format!("{origin} is on your local network. Browser opens it only when you allow it."),
-                        )
+                    detail.to_owned()
                 }
             )
             .size(14)
@@ -129,15 +127,7 @@ impl App {
             ]
             .spacing(10),
         );
-        let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
-        // A refused address is never offered: no grant could open it. Nor is
-        // the address bar's page after a refused history step: it is not the
-        // address that was refused.
-        if not_allowed.is_none()
-            && history.is_none()
-            && status.is_none()
-            && local::origin(&target).is_some()
-        {
+        if let Some((target, _)) = local_target {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
                 text("Allows this destination in this container while a tab shows it.")

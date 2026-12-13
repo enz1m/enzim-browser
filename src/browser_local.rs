@@ -23,7 +23,9 @@ pub(crate) type Claim = (bool, Option<u64>, String);
 
 impl App {
     pub(super) fn open_local_site(&mut self) -> Task<Message> {
-        let target = self.refused_local_address().unwrap_or_else(|| self.address.clone());
+        let Some(target) = self.refused_local_address() else {
+            return Task::none();
+        };
         let Some(origin) = origin(&target) else {
             return Task::none();
         };
@@ -61,9 +63,12 @@ impl App {
         };
         // A back or forward step's refusal does not name its entry, and the
         // address bar shows the page the tab is leaving.
-        (own.contains("destination REFUSED") && !webview.history_step)
+        (own.contains("destination REFUSED")
+            && !webview.history_step
+            && !self.address_dirty
+            && (names_local_network(&self.address)
+                || (webview.host_navigation && own.contains("destination-not-public"))))
             .then(|| self.address.clone())
-            .filter(|address| names_local_network(address))
     }
 
     /// What started the selected tab's navigation, as far as opening a local
@@ -625,6 +630,25 @@ mod lan_redirect_tests {
         assert!(!opens_without_asking(true, target, &LocalInitiator::Delegated));
         assert!(!opens_without_asking(true, "https://nas.example.com/", &LocalInitiator::Browser));
         assert!(!opens_without_asking(true, "https://8.8.8.8/", &LocalInitiator::Browser));
+    }
+
+    #[test]
+    fn a_private_dns_answer_needs_an_explicit_choice_for_the_original_address() {
+        let mut a = app();
+        a.browser_mode = true;
+        a.address = "https://nas.example.org/".into();
+        let _ = a.update(Message::BrowserGo);
+        a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Command {
+            operation: "navigation",
+            detail: "destination REFUSED before any request: destination-not-public".into(),
+        });
+        a.browser.saved.local_without_asking = true;
+        let _ = a.open_local_without_asking();
+        assert!(a.browser.local_grants.is_empty());
+        assert_eq!(a.refused_local_address().as_deref(), Some("https://nas.example.org/"));
+        let _ = a.update(Message::BrowserAddress("https://other.example.org/".into()));
+        let _ = a.update(c(Command::OpenLocal));
+        assert!(a.browser.local_grants.is_empty());
     }
 
     #[test]

@@ -4783,6 +4783,11 @@ pub(crate) mod browser_tests {
             let original = a.webview.borrow().profile.clone();
             let count = a.browser.saved.tabs.len();
             let containers = a.browser.saved.containers.len();
+            a.webview.borrow_mut().native_error = Some("Connection timed out".into());
+            let _ = a.update(c(Command::OpenLocal));
+            assert!(a.browser.local_grants.is_empty());
+            a.webview.borrow_mut().native_worker_error =
+                Some(crate::webview_native::NativeWorkerError::LocalRefused { url: a.address.clone() });
             let _ = a.update(c(Command::OpenLocal));
             assert!(original.shares_storage(&a.webview.borrow().profile));
             assert_eq!(a.browser.saved.tabs.len(), count);
