@@ -897,8 +897,45 @@ impl Browser {
     }
 
     fn session_snapshot(&self) -> Saved {
-        let mut saved = self.saved.clone();
-        saved.history = Vec::new();
+        // History is stored in SQLite, not in the session file.
+        let source = &self.saved;
+        let mut saved = Saved {
+            tabs: source.tabs.clone(),
+            active: source.active,
+            layout: source.layout,
+            right: source.right,
+            bookmarks: source.bookmarks.clone(),
+            bookmark_folders: source.bookmark_folders.clone(),
+            history: Vec::new(),
+            groups: source.groups.clone(),
+            tab_order: source.tab_order.clone(),
+            downloads: source.downloads.clone(),
+            containers: source.containers.clone(),
+            search: source.search.clone(),
+            local_sites: source.local_sites.clone(),
+            local_without_asking: source.local_without_asking,
+            delegated_tabs: source.delegated_tabs.clone(),
+            site_permissions: source.site_permissions.clone(),
+            middle_autoscroll: source.middle_autoscroll,
+            external_pdfs: source.external_pdfs,
+            startup: source.startup,
+            startup_page: source.startup_page.clone(),
+            notifications: source.notifications,
+            welcome_version: source.welcome_version,
+            privacy: source.privacy.clone(),
+            extensions: source.extensions.clone(),
+            store_clock: source.store_clock.clone(),
+            site_zoom: source.site_zoom.clone(),
+            download_folder: source.download_folder.clone(),
+            ask_download_place: source.ask_download_place,
+            bookmarks_bar: source.bookmarks_bar,
+            immersive: source.immersive,
+            immersive_style: source.immersive_style,
+            spell_check: source.spell_check,
+            spell_languages: source.spell_languages.clone(),
+            assistant: source.assistant.clone(),
+            memory_mode: source.memory_mode,
+        };
         // Files fetched as downloads, not shown in a tab
         let fetched: Vec<&str> = self
             .downloads
