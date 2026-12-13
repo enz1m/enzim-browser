@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.31" date="2026-12-13">
+      <description><p>Connection failures no longer offer local network access. Going back to an unrelated local page after signing in no longer reports an expired sign-in.</p></description>
+    </release>
     <release version="0.1.30" date="2026-12-12">
       <description><p>Pages load through the desktop proxy settings, including automatic proxy configuration, and opening a download leaves time to choose an app.</p></description>
     </release>
