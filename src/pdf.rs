@@ -145,11 +145,9 @@ fn sandbox_works() -> bool {
     })
 }
 
-/// Without namespaces (the phone's chroot): the parser runs as the browser's own unprivileged
-/// user (on a phone, the user its web content already runs as), with the same resource
-/// limits, a clean environment and nothing but the document and its scratch folder named.
-/// Never as root.
-fn unsandboxed_parser(
+/// The phone launcher allows a single exec and no writable opens. Give
+/// pdftoppm its bounded output as stdout, as in the Flatpak path.
+fn confined_parser(
     tool: PdfTool,
     path: &Path,
     cache: &Path,
@@ -162,21 +160,27 @@ fn unsandboxed_parser(
     command
         .args(PARSER_LIMITS)
         .arg("--")
+        .arg("/usr/local/bin/enzui-confine")
+        .arg(path)
+        .args(["-", "-"])
         .arg(Path::new("/usr/bin").join(tool.executable()))
         .args(args)
         .arg(path);
     if matches!(tool, PdfTool::Render) {
-        command.arg(cache.join("page"));
+        let raster = std::fs::File::create_new(cache.join("page.ppm"))
+            .map_err(|e| format!("PDF output: {e}"))?;
+        command.stdout(raster);
     }
-    command
+    let output = command
         .env_clear()
-        .env("HOME", cache)
-        .env("XDG_CACHE_HOME", cache)
-        .env("PATH", "/usr/bin")
         .current_dir(cache)
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|e| format!("PDF renderer: {e}"))
+        .map_err(|e| format!("PDF sandbox: {e}"))?;
+    if matches!(output.status.code(), Some(125..=127)) {
+        return Err("PDF decoder confinement failed. Check enzui-confine and Poppler.".into());
+    }
+    Ok(output)
 }
 
 fn parser(
@@ -189,7 +193,7 @@ fn parser(
         return flatpak_parser(tool, path, cache, args);
     }
     if !sandbox_works() {
-        return unsandboxed_parser(tool, path, cache, args);
+        return confined_parser(tool, path, cache, args);
     }
     let mut command = std::process::Command::new("bwrap");
     command
