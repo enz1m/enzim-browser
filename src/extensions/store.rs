@@ -13,11 +13,10 @@ pub(crate) const SITE: &str = if cfg!(feature = "store-preview") {
     "https://browser.enzim.dev/"
 };
 
-// Production stays closed until an independently provisioned root is pinned.
 #[cfg(feature = "store-preview")]
-const ROOT: Option<&str> = Some("iZR0zNA59HXCWKGEdKty4OMXjdIslIlt+g9ShK9ntd0=");
+const ROOT: &str = "iZR0zNA59HXCWKGEdKty4OMXjdIslIlt+g9ShK9ntd0=";
 #[cfg(not(feature = "store-preview"))]
-const ROOT: Option<&str> = None;
+const ROOT: &str = "PTf2cAlUCTilOQMK63YCTG03bn4absohY3pZMf+n9Dg=";
 
 pub(crate) fn now() -> u64 {
     SystemTime::now()
@@ -44,7 +43,7 @@ pub(crate) struct Source {
 }
 impl Source {
     pub(crate) fn allowed(&self) -> bool {
-        !self.revoked && self.preview == cfg!(feature = "store-preview") && ROOT.is_some()
+        !self.revoked && self.preview == cfg!(feature = "store-preview")
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -325,9 +324,8 @@ pub(crate) struct Batch {
     pub(crate) error: Option<String>,
 }
 pub(crate) fn fetch(reg: &Registry, target: Option<&Request>, floor: u64) -> Result<Batch, String> {
-    let root = ROOT.ok_or("Store installation is unavailable in this build.")?;
     let cat = verify(
-        root,
+        ROOT,
         &get("catalog.json", 4 * 1024 * 1024)?,
         &get("catalog.json.sig", 2048)?,
         now(),

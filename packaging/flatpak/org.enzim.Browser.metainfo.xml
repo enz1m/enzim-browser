@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.36" date="2026-12-13">
+      <description><p>Review and install optional toolbar extensions. Browser verifies store downloads, checks for updates and disables revoked extensions.</p></description>
+    </release>
     <release version="0.1.35" date="2026-12-13">
       <description><p>Create profiles directly in the name field. Bookmark and spelling lists use thin overlay scrollbars.</p></description>
     </release>

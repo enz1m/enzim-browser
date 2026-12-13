@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.36
+
+- Review and install optional toolbar extensions. Browser verifies store downloads, checks for updates and disables revoked extensions.
+
 ## 0.1.35
 
 - Create profiles directly in the name field. Bookmark and spelling lists use thin overlay scrollbars.

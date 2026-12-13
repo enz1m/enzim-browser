@@ -152,8 +152,7 @@ Browser scheme. No OS handler, page API or web permission is registered.
 The default WebKit identity includes `EnzimBrowser/<version>`. Explicit
 user-agent overrides are preserved.
 
-The default build has no production root until launch. It rejects installation
-before making a store request. The **store-preview** Cargo feature is for
+The default build pins the production root. The **store-preview** Cargo feature is for
 debug builds with a disposable profile only. It pins the disposable preview
 root and uses `https://browser.enzim.dev/preview/dl/`. Production uses
 `https://browser.enzim.dev/dl/` and never activates preview packages.
