@@ -143,6 +143,9 @@ pub(crate) trait CredentialProvider: Send {
     fn read(&mut self, id: &str, site: Option<&Site>) -> Result<Credential>;
     fn save(&mut self, credential: Credential) -> Result<()>;
     fn delete(&mut self, id: &str) -> Result<()>;
+    fn publish_website(&mut self, _id: &str) -> Result<()> {
+        Err("This login cannot be shared.".into())
+    }
     fn import_to(&mut self, source: &str, entries: Vec<Credential>) -> Result<usize> {
         if source != "browser" {
             return Err("This password destination cannot import logins.".into());

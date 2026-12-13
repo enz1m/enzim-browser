@@ -86,7 +86,10 @@ impl App {
         let host = self.webview.borrow();
         credential_trace(format_args!(
             "focus: document={} autofill={} destination={} panel_closed={} keyboard_blocked={} view_focused={} unlocked={}",
-            self.current_credential_document().is_some_and(|target| target.password || target.otp || target.document.username_only),
+            self.current_credential_document()
+                .is_some_and(|target| target.password
+                    || target.otp
+                    || target.document.username_only),
             self.browser.credentials.settings.autofill,
             self.browser.credentials.has_destination(),
             self.browser.panel == Panel::None,

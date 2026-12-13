@@ -62,6 +62,7 @@ pub(crate) enum CredentialCommand {
     Copy(String, bool),
     /// Copies the open login's current authenticator code.
     CopyCode,
+    PublishWebsite,
     View(String),
     /// Shows one login of the popup's list in the popup, or the list again.
     Show(Option<String>),
@@ -156,6 +157,7 @@ struct Editor {
     totp: Secret,
     reveal: bool,
     confirm_delete: bool,
+    confirm_publish: bool,
 }
 impl Editor {
     fn authenticator(&self) -> Option<credentials::Totp> {
@@ -265,6 +267,18 @@ impl Default for State {
         };
         #[cfg(test)]
         let vault_exists = false;
+        #[cfg(not(test))]
+        credentials::shared::fresh(
+            &mut settings,
+            credentials::shared::supported(),
+            !vault_exists
+                && config_identity.is_none()
+                && notice.is_empty()
+                && std::fs::symlink_metadata(
+                    credentials::Vault::default_path().with_file_name("system-revision"),
+                )
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+        );
         Self {
             vault_exists,
             destination: credentials::router::default_destination(&settings),
@@ -356,9 +370,11 @@ impl State {
         self.settings.desktop_unlock && self.vault_exists
             || self.settings.system_store
             || self.settings.storage == credentials::accounts::Storage::System
-            || self.settings.accounts.iter().any(|account| {
-                account.enabled && account.remember
-            })
+            || self
+                .settings
+                .accounts
+                .iter()
+                .any(|account| account.enabled && account.remember)
     }
     fn expiry_deadline(&self) -> Option<std::time::Instant> {
         self.candidate
@@ -574,6 +590,9 @@ impl App {
             return;
         }
         state.lock();
+        if state.settings.web_logins != settings.web_logins {
+            state.service = None;
+        }
         state.settings = settings.clone();
         state.config_identity = Some(identity);
         state.destination = credentials::router::default_destination(settings);
@@ -853,6 +872,9 @@ impl App {
                         state.notice = publication.warning.unwrap_or_default();
                         state.destination = credentials::router::default_destination(&settings);
                         state.unlock_source = credentials::router::default_unlock_source(&settings);
+                        if state.settings.web_logins != settings.web_logins {
+                            state.service = None;
+                        }
                         state.settings = settings;
                         state.connection = None;
                         state.desktop_attempted = false;
@@ -1104,8 +1126,7 @@ impl App {
                             state.catalog.clone_from(&entries);
                             state.catalog_loaded = true;
                             if state.passkey.is_some() {
-                                self.pending_tasks
-                                    .push(Task::done(message(PasskeyAdvance)));
+                                self.pending_tasks.push(Task::done(message(PasskeyAdvance)));
                             }
                             if let Some(offer) = &mut state.inline {
                                 let listed = entries.len();
@@ -1222,7 +1243,16 @@ impl App {
                         if target.tab != tab {
                             return Task::none();
                         }
-                        let build_script = if selected.is_some() {
+                        let shared = credentials::shared::shared_ref(&login.id);
+                        if shared
+                            && (!login.site.matches(&target.site)
+                                || target.site.container.is_some()
+                                || code)
+                        {
+                            state.notice = "The shared login does not match this page.".into();
+                            return Task::none();
+                        }
+                        let build_script = if selected.is_some() && !shared {
                             crate::credential_bridge::fill_selected_script
                         } else {
                             crate::credential_bridge::fill_script
@@ -1276,6 +1306,7 @@ impl App {
                             login,
                             reveal: false,
                             confirm_delete: false,
+                            confirm_publish: false,
                         });
                     }
                     Output::Imported(count) => {
@@ -1320,6 +1351,7 @@ impl App {
                                 totp: Secret::default(),
                                 reveal: false,
                                 confirm_delete: false,
+                                confirm_publish: false,
                             });
                             state.notice =
                                 "Review this submitted login, then choose Save login.".into();
@@ -1397,6 +1429,13 @@ impl App {
         if state.busy && !matches!(action, FileRead(..) | FileWritten(..)) {
             return Task::none();
         }
+        if !matches!(
+            action,
+            PublishWebsite | Tick | StatusChanged | ClipboardWritten(..)
+        ) && let Some(e) = state.editor.as_mut()
+        {
+            e.confirm_publish = false
+        }
         if matches!(action, Transfer(TransferMode::Settings)) {
             state.transfer = TransferMode::Settings;
             state.editor = None;
@@ -1413,6 +1452,7 @@ impl App {
                 | Reveal
                 | Generate
                 | Save
+                | PublishWebsite
                 | DeleteRequest
                 | DeleteConfirm
                 | Transfer(_)
@@ -1486,6 +1526,11 @@ impl App {
                 let Some(selected) = state.catalog.iter().find(|entry| entry.id == id) else {
                     return Task::none();
                 };
+                if credentials::shared::shared_ref(&id) && !selected.site.matches(&target.site) {
+                    state.fill_mismatch = None;
+                    state.notice="Passwords logins can only fill their exact HTTPS website in the default session.".into();
+                    return Task::none();
+                }
                 if selected.site.container != target.site.container {
                     state.notice = "This login belongs to a different container.".into();
                     return Task::none();
@@ -1585,6 +1630,13 @@ impl App {
                 }
                 let mut settings = state.settings.clone();
                 match key {
+                    "web-logins"
+                        if (settings.web_logins || credentials::shared::supported())
+                            && (settings.system_store
+                                || settings.storage == credentials::accounts::Storage::System) =>
+                    {
+                        settings.web_logins = value;
+                    }
                     "save" => settings.offer_save = value,
                     "fill" => settings.autofill = value,
                     "private" => settings.private_fill = value,
@@ -1687,6 +1739,7 @@ impl App {
                             totp: Secret::default(),
                             reveal: false,
                             confirm_delete: false,
+                            confirm_publish: false,
                         });
                     }
                     Err(error) => state.notice = error,
@@ -1733,6 +1786,21 @@ impl App {
                         Err(error) => state.notice = error,
                     }
                 }
+            }
+            PublishWebsite => {
+                let Some(editor) = &mut state.editor else {
+                    return Task::none();
+                };
+                if !state.settings.web_logins || !credentials::shared::can_publish(&editor.login) {
+                    return Task::none();
+                }
+                if !editor.confirm_publish {
+                    editor.confirm_publish = true;
+                    return Task::none();
+                }
+                editor.confirm_publish = false;
+                let id = editor.login.id.clone();
+                return self.credential_request(Purpose::Save, Operation::PublishWebsite(id));
             }
             Save => {
                 let Some(editor) = &mut state.editor else {
@@ -2054,25 +2122,60 @@ impl App {
                     )
                 ]
                 .spacing(8),
-                secret_field(
-                    "Authenticator",
-                    "Base32 secret or otpauth:// URI",
-                    &editor.totp,
-                    true,
-                    "credential-totp",
-                    |v| CredentialCommand::Field("totp", v)
-                ),
-                container_choice,
-                secret_field(
-                    "Notes",
-                    "Optional note",
-                    &editor.login.notes,
-                    false,
-                    "credential-notes",
-                    |v| CredentialCommand::Field("notes", v)
-                ),
             ]
             .spacing(14);
+            if !credentials::shared::shared_ref(&editor.login.id) {
+                form = form
+                    .push(secret_field(
+                        "Authenticator",
+                        "Base32 secret or otpauth:// URI",
+                        &editor.totp,
+                        true,
+                        "credential-totp",
+                        |v| CredentialCommand::Field("totp", v),
+                    ))
+                    .push(container_choice)
+                    .push(secret_field(
+                        "Notes",
+                        "Optional note",
+                        &editor.login.notes,
+                        false,
+                        "credential-notes",
+                        |v| CredentialCommand::Field("notes", v),
+                    ));
+            }
+            if state.settings.web_logins
+                && (state.destination == "system"
+                    || credentials::shared::shared_ref(&editor.login.id)
+                    || credentials::shared::can_publish(&editor.login))
+            {
+                let shared = credentials::shared::shared_ref(&editor.login.id);
+                if shared {
+                    form=form.push(pref("Shared with Passwords","key-round","Edits and deletion apply in both apps. Keep codes, passkeys and notes separate."));
+                } else if editor.login.id.starts_with("ref:") {
+                    form = form.push(pref(
+                        "Profile only",
+                        "lock",
+                        "Existing logins stay here. Changes are not synchronized.",
+                    ));
+                    if credentials::shared::can_publish(&editor.login) {
+                        if editor.confirm_publish {
+                            form=form.push(pref("Copy this saved website login?","key-round","Copies the last saved title, HTTPS origin, account and password to Passwords. Unsaved edits are not included. The original remains here, separate from the new login."));
+                        }
+                        form = form.push(action(
+                            if editor.confirm_publish {
+                                "Confirm separate copy"
+                            } else {
+                                "Copy saved login to Passwords…"
+                            },
+                            "copy",
+                            command(CredentialCommand::PublishWebsite),
+                        ));
+                    }
+                } else {
+                    form=form.push(pref("Passwords and system keyring","key-round","Plain logins in the default session are shared. Container logins and entries with codes, notes or passkeys stay in this profile."));
+                }
+            }
             if let Some(passkey) = &editor.login.passkey {
                 form = form.push(pref(
                     format!("Passkey for {}", passkey.rp_id),
@@ -2354,6 +2457,14 @@ impl App {
         .spacing(4);
 
         if state.settings.enabled {
+            if (state.settings.system_store
+                || state.settings.storage == credentials::accounts::Storage::System)
+                && (state.settings.web_logins || credentials::shared::supported())
+            {
+                settings=settings.push(enzui_widgets::preferences_row::enz_preferences_row("Share website logins with Passwords")
+                .subtitle("New, plain System keyring logins in the default session only. Existing items are not moved. The app PIN does not lock this browser.")
+                .switch(state.settings.web_logins,|v|message(CredentialCommand::Setting("web-logins",v))).into_element());
+            }
             for (title, detail, key, enabled) in [
                 (
                     "Remember browser-vault unlock",
@@ -3104,7 +3215,9 @@ impl App {
                     ..Default::default()
                 });
                 body = body.push(card);
-                if entry.has_totp && document.is_some_and(|doc| doc.otp && entry.matches_site(&doc.site)) {
+                if entry.has_totp
+                    && document.is_some_and(|doc| doc.otp && entry.matches_site(&doc.site))
+                {
                     body = body.push(action(
                         "Fill authenticator code",
                         "timer",
@@ -3131,14 +3244,20 @@ impl App {
         let site = entry.site_label();
         let host = url::Url::parse(&site)
             .ok()
-            .and_then(|url| url.host_str().map(|host| host.trim_start_matches("www.").to_owned()))
+            .and_then(|url| {
+                url.host_str()
+                    .map(|host| host.trim_start_matches("www.").to_owned())
+            })
             .unwrap_or_else(|| site.to_string());
         let title = if entry.name.expose().trim().is_empty() {
             host.clone()
         } else {
             entry.name.expose().to_owned()
         };
-        let button = |symbol: &'static str, label: &'static str, action: CredentialCommand, enabled: bool| {
+        let button = |symbol: &'static str,
+                      label: &'static str,
+                      action: CredentialCommand,
+                      enabled: bool| {
             enzui_widgets::toolbar_icon::enz_toolbar_icon(symbol, message(action))
                 .aria_label(label)
                 .tooltip(label)
@@ -3151,15 +3270,12 @@ impl App {
             .find(|c| c.is_alphanumeric())
             .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().to_string());
         let (soft, accent) = (palette.accent_soft, palette.accent);
-        let badge = iced::widget::container(
-            text(initial)
-                .size(18)
-                .color(accent)
-                .font(enzui_theme::text_defaults::font(
-                    enzui_theme::FontRole::Ui,
-                    enzui_theme::WeightRung::Semibold,
-                )),
-        )
+        let badge = iced::widget::container(text(initial).size(18).color(accent).font(
+            enzui_theme::text_defaults::font(
+                enzui_theme::FontRole::Ui,
+                enzui_theme::WeightRung::Semibold,
+            ),
+        ))
         .center(40)
         .style(move |_| iced::widget::container::Style {
             background: Some(soft.into()),
@@ -3193,12 +3309,19 @@ impl App {
         .spacing(2)
         .width(Length::Fill);
         if entry.site.container != current.container {
-            identity = identity.push(text("Different container").size(11).color(palette.text_subtle));
+            identity = identity.push(
+                text("Different container")
+                    .size(11)
+                    .color(palette.text_subtle),
+            );
         }
         let hero = row![badge, identity]
             .spacing(12)
             .align_y(iced::Alignment::Center);
-        let field = |label: &'static str, value: Element<'a, Message>, copy: Element<'a, Message>| -> Element<'a, Message> {
+        let field = |label: &'static str,
+                     value: Element<'a, Message>,
+                     copy: Element<'a, Message>|
+         -> Element<'a, Message> {
             row![
                 column![text(label).size(11).color(palette.text_subtle), value]
                     .spacing(2)
@@ -3285,6 +3408,7 @@ impl App {
         let can_fill = document.is_some_and(|doc| {
             state.settings.autofill
                 && entry.site.container == doc.site.container
+                && (!credentials::shared::shared_ref(&entry.id) || entry.site.matches(&doc.site))
                 && (doc.password && entry.has_password
                     || doc.document.username_only && !entry.username.is_empty())
         });
@@ -3723,6 +3847,7 @@ mod tests {
             totp: Secret::default(),
             reveal: false,
             confirm_delete: false,
+            confirm_publish: false,
         });
         assert!(
             !state.has_visible_totp(true),
@@ -3754,5 +3879,63 @@ mod tests {
             Some(born + std::time::Duration::from_secs(60)),
             "save offers schedule their exact secret expiry rather than a polling tick"
         );
+    }
+
+    #[test]
+    #[ignore = "Offline native password controls with a synthetic editor only"]
+    fn paired_browser_gallery() {
+        let mut app = crate::browser::browser_tests::app();
+        app.browser.library = Some(InternalPage::Passwords);
+        let mut settings = Settings::default();
+        credentials::shared::fresh(&mut settings, true, true);
+        settings.enabled = true;
+        app.browser.credentials.settings = settings;
+        app.browser.credentials.destination = "system".into();
+        app.browser.credentials.unlocked = true;
+        let dir = std::path::PathBuf::from(std::env::var_os("PASSWORDS_QA_DIR").unwrap());
+        for mode in ["settings", "copy", "shared"] {
+            let state = &mut app.browser.credentials;
+            state.provider_preferences = mode == "settings";
+            state.browse_logins = !state.provider_preferences;
+            if mode != "settings" {
+                let mut login =
+                    Credential::new(Site::parse("https://journal.example.org", None).unwrap())
+                        .unwrap();
+                login.name = Secret::new("Field Journal".into());
+                login.username = Secret::new("reader@example.org".into());
+                login.password = Secret::new("synthetic only".into());
+                login.id = credentials::router::reference(
+                    "system",
+                    if mode == "shared" {
+                        "web1:11111111111111111111111111111111"
+                    } else {
+                        "test-item"
+                    },
+                );
+                state.editor = Some(Editor {
+                    origin: login.website(),
+                    login,
+                    totp: Secret::default(),
+                    reveal: false,
+                    confirm_delete: false,
+                    confirm_publish: mode == "copy",
+                });
+            }
+            let _scope = enzui_core::widget_runtime::WidgetRuntimeScope::new();
+            let mut ui = iced_test::Simulator::with_size(
+                Default::default(),
+                iced::Size::new(795., 1080.),
+                app.credentials_page(),
+            );
+            ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now() - std::time::Duration::from_secs(1),
+            ))]);
+            assert!(
+                ui.snapshot(&enzui_theme::EnzTheme::dark().iced_theme())
+                    .unwrap()
+                    .matches_image(dir.join(format!("browser-{mode}")))
+                    .unwrap()
+            );
+        }
     }
 }

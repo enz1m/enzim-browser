@@ -27,6 +27,9 @@ pub(crate) struct State {
     engine: String,
     privacy: crate::privacy::Privacy,
     passwords: usize,
+    share_available: bool,
+    chosen: bool,
+    existing: bool,
     desktop_unlock: bool,
     notifications: bool,
     busy: bool,
@@ -34,17 +37,37 @@ pub(crate) struct State {
 }
 impl State {
     pub(crate) fn new(saved: &crate::browser::Saved, settings: &credentials::Settings) -> Self {
+        Self::from_preferences(
+            saved,
+            settings,
+            !cfg!(test) && credentials::config::path().try_exists().unwrap_or(true),
+        )
+    }
+    fn from_preferences(
+        saved: &crate::browser::Saved,
+        settings: &credentials::Settings,
+        configured: bool,
+    ) -> Self {
         Self {
             has_launch_urls: false,
+            chosen: false,
+            existing: settings.enabled
+                || settings.setup_provider.is_some()
+                || !settings.accounts.is_empty()
+                || settings.provider != "enzim.builtin"
+                || configured,
+            share_available: settings.web_logins,
             step: 0,
             engine: saved.search.selected.clone(),
             privacy: saved.privacy.clone(),
-            passwords: if let Some(kind) = settings.setup_provider {
+            passwords: if configured && !settings.enabled {
+                0
+            } else if let Some(kind) = settings.setup_provider {
                 3 + credentials::accounts::Kind::ALL
                     .iter()
                     .position(|entry| *entry == kind)
                     .unwrap_or(0)
-            } else if settings.enabled {
+            } else if settings.enabled || settings.web_logins {
                 if settings.storage == credentials::accounts::Storage::System {
                     2
                 } else {
@@ -60,6 +83,9 @@ impl State {
         }
     }
     fn settings(&self, old: &credentials::Settings) -> credentials::Settings {
+        if self.existing && !self.chosen {
+            return old.clone();
+        }
         let mut settings = old.clone();
         settings.enabled = self.passwords > 0;
         settings.provider = "enzim.builtin".into();
@@ -68,7 +94,13 @@ impl State {
         } else {
             credentials::accounts::Storage::Browser
         };
-        settings.system_store |= self.passwords == 2;
+        if self.share_available {
+            settings.web_logins = self.passwords == 2;
+            settings.system_store = settings.web_logins;
+            settings.browser_store = self.passwords != 2;
+        } else {
+            settings.system_store |= self.passwords == 2;
+        }
         settings.desktop_unlock = self.desktop_unlock;
         settings.setup_provider = self
             .passwords
@@ -286,7 +318,12 @@ impl State {
             let options = [1, 2, 3, 0];
             let labels = vec![
                 "Browser only".into(),
-                "System keyring".into(),
+                if self.share_available {
+                    "Passwords (oo7)"
+                } else {
+                    "System keyring"
+                }
+                .into(),
                 "Bitwarden".into(),
                 "Not now".into(),
             ];
@@ -319,6 +356,9 @@ impl State {
                 }
                 1 => {
                     "An encrypted vault stored by this browser. Set its password later in Passwords."
+                }
+                2 if self.share_available => {
+                    "New website logins are shared with Passwords in your Login keyring. The app PIN does not lock Browser. Container logins stay private."
                 }
                 2 => {
                     "Store your logins in the desktop's Secret Service provider, including GNOME Keyring or oo7."
@@ -497,7 +537,10 @@ impl App {
                     state.engine = engine;
                 }
             }
-            Command::Passwords(index) => state.passwords = index.min(3),
+            Command::Passwords(index) => {
+                state.chosen = true;
+                state.passwords = index.min(3)
+            }
             Command::Privacy(index) => {
                 state.privacy.blocking = match index {
                     1 => 2,
@@ -513,7 +556,8 @@ impl App {
             Command::Toggle(key, value) => state.privacy.set_control(key, value),
             Command::Skip | Command::Finish => {
                 if matches!(command, Command::Skip) {
-                    state.passwords = 1;
+                    state.passwords = if state.share_available { 2 } else { 1 };
+                    state.chosen = false;
                     state.engine = "duckduckgo".into();
                     state.privacy = Default::default();
                     state.notifications = true;
@@ -572,9 +616,7 @@ impl App {
                     self.browser.save();
                     return task;
                 }
-                return self.browser_command(BrowserCommand::Navigate(
-                    "enzim://newtab".into(),
-                ));
+                return self.browser_command(BrowserCommand::Navigate("enzim://newtab".into()));
             }
         }
         if reset_scroll {
@@ -606,7 +648,10 @@ mod tests {
                 app.browser.library.is_none(),
                 "finish must leave internal pages"
             );
-            assert_eq!(app.address, "", "setup finishes on the built-in New Tab page");
+            assert_eq!(
+                app.address, "",
+                "setup finishes on the built-in New Tab page"
+            );
         }
     }
 
@@ -658,5 +703,71 @@ mod tests {
         let system = state.settings(&settings);
         assert!(system.enabled && system.system_store);
         assert_eq!(system.storage, credentials::accounts::Storage::System);
+    }
+
+    #[test]
+    fn paired_fresh_and_existing_choices() {
+        let mut s = credentials::Settings::default();
+        let saved = crate::browser::Saved::default();
+        for (supported, empty) in [(true, false), (false, true)] {
+            credentials::shared::fresh(&mut s, supported, empty);
+            assert!(!s.web_logins);
+        }
+        credentials::shared::fresh(&mut s, true, true);
+        let mut w = State::new(&saved, &s);
+        let new = w.settings(&s);
+        assert!(
+            new.enabled
+                && new.system_store
+                && new.web_logins
+                && !new.browser_store
+                && !new.private_fill
+                && !new.desktop_unlock
+        );
+        assert_eq!(credentials::router::default_destination(&new), "system");
+        for i in [0, 1, 3] {
+            w.passwords = i;
+            w.chosen = true;
+            let chosen = w.settings(&s);
+            assert!(!chosen.web_logins && !chosen.system_store);
+            if i == 3 {
+                assert!(chosen.setup_provider.is_some())
+            }
+            let mut existing = chosen.clone();
+            credentials::shared::fresh(&mut existing, true, false);
+            assert_eq!(
+                State::from_preferences(&saved, &existing, true).settings(&existing),
+                chosen
+            );
+        }
+    }
+    #[test]
+    #[ignore = "Native offscreen Passwords setup, generated choices only"]
+    fn paired_welcome_gallery() {
+        let mut s = credentials::Settings::default();
+        credentials::shared::fresh(&mut s, true, true);
+        let mut state = State::new(&crate::browser::Saved::default(), &s);
+        state.step = 2;
+        let dir = std::path::PathBuf::from(std::env::var_os("PASSWORDS_QA_DIR").unwrap());
+        for (name, theme) in [
+            ("light", enzui_theme::EnzTheme::light()),
+            ("dark", enzui_theme::EnzTheme::dark()),
+        ] {
+            let _scope = enzui_core::widget_runtime::WidgetRuntimeScope::new();
+            let mut ui = iced_test::Simulator::with_size(
+                Default::default(),
+                iced::Size::new(650., 475.),
+                state.content(&theme, 650.),
+            );
+            ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+                std::time::Instant::now() - std::time::Duration::from_secs(1),
+            ))]);
+            assert!(
+                ui.snapshot(&theme.iced_theme())
+                    .unwrap()
+                    .matches_image(dir.join(format!("welcome-{name}")))
+                    .unwrap()
+            );
+        }
     }
 }

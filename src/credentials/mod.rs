@@ -10,9 +10,11 @@ pub(crate) mod passkey;
 pub(crate) mod provider;
 pub(crate) mod router;
 pub(crate) mod service;
+pub(crate) mod shared;
 mod store;
 mod system;
 mod totp;
+mod web_logins;
 
 pub(crate) use model::{Credential, Secret, Settings, Site};
 
@@ -100,7 +102,11 @@ mod proxy_password_tests {
             Some("hunter2"),
             "a new reader finds what was kept"
         );
-        assert_eq!(home.read().expect("read"), None, "each container has its own");
+        assert_eq!(
+            home.read().expect("read"),
+            None,
+            "each container has its own"
+        );
         work.forget().expect("forget");
         assert_eq!(work.read().expect("read"), None);
     }

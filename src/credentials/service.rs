@@ -39,6 +39,7 @@ pub(crate) enum Operation {
     CheckSubmission(Credential, Option<String>),
     Save(Credential),
     SaveTo(String, Credential),
+    PublishWebsite(String),
     Delete(String),
     Import(String, Vec<Credential>),
     Backup {
@@ -348,11 +349,17 @@ impl Service {
         let failed = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopped);
-        let paths = vec![
+        let scope = super::shared::profile(&path, &settings_path);
+        let mut paths = vec![
             super::system::revision_path(&path),
             path,
             settings_path.clone(),
         ];
+        if let Some(scope) = scope
+            && super::config::load(&settings_path).is_ok_and(|s| s.web_logins)
+        {
+            paths.push(scope.marker())
+        }
         let watches = install_watches(
             &paths,
             Arc::new(ChangeSink {
@@ -696,6 +703,7 @@ fn execute(provider: &mut dyn CredentialProvider, operation: Operation) -> Resul
         Operation::ListSource(source, site) => provider
             .list_source(&source, site.as_ref())
             .map(Output::Entries),
+        Operation::PublishWebsite(id) => provider.publish_website(&id).map(|()| Output::Done),
         Operation::SaveTo(source, entry) => provider.save_to(&source, entry).map(|()| Output::Done),
         Operation::OpenDesktop { .. } => provider.desktop_unlock().map(Output::DesktopOpened),
         Operation::ForgetDesktop => provider.forget_desktop().map(|()| Output::Done),
@@ -836,8 +844,8 @@ mod authority_watch_tests {
             candidate.username = Secret::new(username.into());
             candidate.password = Secret::new(password.into());
             let id = candidate.id.clone();
-            let output =
-                execute(&mut provider, Operation::CheckSubmission(candidate, None)).expect("compare");
+            let output = execute(&mut provider, Operation::CheckSubmission(candidate, None))
+                .expect("compare");
             assert!(
                 matches!(output, Output::SubmissionChecked { id: returned, known } if returned == id && known == expected),
                 "submission comparison must bind site, account, password, container and candidate"
@@ -850,9 +858,10 @@ mod authority_watch_tests {
             ("changed synthetic login password", None, false),
             ("current synthetic login password", Some(3), false),
         ] {
-            let mut candidate =
-                Credential::new(Site::parse("https://elsewhere.example/login", container).expect("site"))
-                    .expect("candidate");
+            let mut candidate = Credential::new(
+                Site::parse("https://elsewhere.example/login", container).expect("site"),
+            )
+            .expect("candidate");
             candidate.username = Secret::new("person@example.invalid".into());
             candidate.password = Secret::new(password.into());
             let output = execute(

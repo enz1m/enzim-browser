@@ -193,7 +193,11 @@ impl App {
                     "passkey get: rp={} allow={} saved_with_passkey={} same_rp_and_container={} found={}",
                     pending.request.rp_id,
                     allow.len(),
-                    state.catalog.iter().filter(|entry| entry.passkey.is_some()).count(),
+                    state
+                        .catalog
+                        .iter()
+                        .filter(|entry| entry.passkey.is_some())
+                        .count(),
                     state.catalog.iter().filter(held).count(),
                     found.len()
                 ));
@@ -350,9 +354,9 @@ impl App {
                 "Cancel",
                 c(command(CredentialCommand::PasskeyCancel)),
             )
-                .kind(enzui_widgets::button::ButtonKind::Quiet)
-                .size(enzui_widgets::button::ButtonSize::Md)
-                .into_element()
+            .kind(enzui_widgets::button::ButtonKind::Quiet)
+            .size(enzui_widgets::button::ButtonSize::Md)
+            .into_element()
         };
         let creating = matches!(pending.request.operation, Wanted::Create { .. });
         let mut body = column![heading(

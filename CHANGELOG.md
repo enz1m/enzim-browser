@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.38
+
+- Share website logins with Passwords in the default enzimOS profile. Existing logins stay separate until you choose to copy them.
+
 ## 0.1.37
 
 - Start reading desktop font preferences earlier and reduce repeated work when filtering page content.

@@ -111,6 +111,9 @@ pub(crate) fn finish_session_saves() {
 pub(crate) fn paths() -> &'static Paths {
     &selected().paths
 }
+pub(crate) fn primary_profile() -> bool {
+    selected().entry.id == "default"
+}
 pub(crate) fn name() -> &'static str {
     &selected().entry.name
 }

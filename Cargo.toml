@@ -1,6 +1,6 @@
 [package]
 name = "enzim-browser"
-version = "0.1.37"
+version = "0.1.38"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -22,6 +22,8 @@ benchmark = ["wpe", "enzui-webview/diagnostics"]
 store-preview = []
 
 [dependencies]
+oo7 = "=0.7.3"
+zbus6 = {package="zbus",version="=6.3.0",default-features=false,features=["tokio","proxy"]}
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -69,6 +71,8 @@ wayland-protocols = { version = "0.32", default-features = false, features = ["c
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
+iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }
+tempfile = "3"
 enzui-security = { workspace = true, features = ["secret-observer"] }
 # The scratch-directory cleanup tests arm the shared fault injector.
 enzui-core = { workspace = true, features = ["security-fault-injection"] }

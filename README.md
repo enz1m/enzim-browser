@@ -122,3 +122,7 @@ for focused checks and desktop registration.
 
 The application is [MIT licensed](LICENSE). Bundled filter inputs, connectors,
 and native dependencies have separate [third-party notices](THIRD_PARTY.md).
+
+## Passwords integration
+
+See [shared website logins](SHARED-WEBSITE-LOGINS.md) for fresh defaults, existing System keyring copies, privacy, and manual desktop acceptance.
