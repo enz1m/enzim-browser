@@ -35,7 +35,19 @@ impl App {
             Some(crate::webview_native::NativeWorkerError::Http { status }) => Some(status),
             _ => None,
         };
+        let unresolved = match self.webview.borrow().native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::Unresolved { offline }) => Some(offline),
+            _ => None,
+        };
         let (title, detail) = match status {
+            None if unresolved == Some(true) => (
+                "No internet connection",
+                "Connect to Wi-Fi or mobile data, then try again.",
+            ),
+            None if unresolved.is_some() => (
+                "Can’t find this site",
+                "The site’s address couldn’t be resolved. Check the spelling and your internet connection, then try again.",
+            ),
             Some(403) => (
                 "Access denied",
                 "This website refused the request. It may need you to sign in, or it may not be ready yet.",
@@ -89,7 +101,7 @@ impl App {
             ]
             .spacing(10),
         );
-        if status.is_none() && local::origin(&self.address).is_some() {
+        if unresolved.is_none() && status.is_none() && local::origin(&self.address).is_some() {
             body = body.push(
                 column![
                     action("Open address", "arrow-right", Command::OpenLocal),

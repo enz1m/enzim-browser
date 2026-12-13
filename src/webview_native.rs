@@ -255,6 +255,7 @@ pub(crate) enum NativeWorkerError {
         // Accepted native-byte ceiling.
         max_bytes: usize,
     },
+    Unresolved { offline: bool },
     Http {
         status: u16,
     },
@@ -293,6 +294,35 @@ impl NativeWorkerError {
     }
 }
 
+// A datagram connect selects a route without transmitting. An ambiguous
+// error (for example a sandbox restriction) is not evidence of being offline.
+fn no_network_route() -> bool {
+    use std::io::ErrorKind::{NetworkDown, NetworkUnreachable};
+    use std::net::UdpSocket;
+    [("0.0.0.0:0", "192.0.2.1:53"), ("[::]:0", "[2001:db8::1]:53")]
+        .into_iter()
+        .all(|(bind, target)| {
+            UdpSocket::bind(bind)
+                .and_then(|socket| socket.connect(target))
+                .is_err_and(|e| matches!(e.kind(), NetworkDown | NetworkUnreachable))
+        })
+}
+
+// HTTPS CONNECT failures can arrive without a renderable response. The guard
+// sees just the origin for a tunnel. Never infer DNS failure from status alone.
+fn unresolved_origin(address: &str, events: &[enzui_webkit::GuardEvent]) -> bool {
+    use enzui_webkit::{GuardEvent, web::DestinationDenial};
+    let Ok(url) = url::Url::parse(address) else { return false };
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let origin = url.origin();
+    let latest = events.iter().rev().find(|event| {
+        url::Url::parse(&event.target()).is_ok_and(|target| target.origin() == origin)
+    });
+    matches!(latest, Some(GuardEvent::Denied { cause: DestinationDenial::Unresolvable, .. }))
+}
+
 /// Whether a failed main-frame load is the engine's media document taking
 /// the response over, which WebKit reports as a load failure although the
 /// page plays the media. The pinned runtime ships no WebKit translations, so
@@ -314,6 +344,7 @@ impl core::fmt::Display for NativeWorkerError {
                 f,
                 "native page title exceeds {max_bytes} bytes; observed at least {observed_bytes}"
             ),
+            Self::Unresolved { .. } => f.write_str("The site’s address could not be resolved."),
             Self::Http { status } => write!(f, "HTTP response {status} could not be displayed."),
             Self::Certificate { host } => {
                 write!(f, "The certificate of {host} could not be verified.")
@@ -3640,11 +3671,20 @@ mod real {
                         let _ = self.session.reload(false);
                     }
                     enzui_webkit::page::PageEvent::LoadFailed {
+                        url,
                         message,
                         cancelled: false,
-                        ..
                     } => {
-                        error.get_or_insert_with(|| NativeWorkerError::load_failure(message));
+                        error.get_or_insert_with(|| {
+                            let failure = NativeWorkerError::load_failure(message);
+                            if matches!(failure, NativeWorkerError::Http { status: 403 } | NativeWorkerError::Command { .. })
+                                && super::unresolved_origin(url.as_str(), &self.session.destination_guard_events())
+                            {
+                                NativeWorkerError::Unresolved { offline: super::no_network_route() }
+                            } else {
+                                failure
+                            }
+                        });
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,
@@ -5755,6 +5795,23 @@ pub(crate) fn run_opening_gate() -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod load_failure_tests {
     use super::*;
+
+    #[test]
+    fn dns_failure_requires_the_latest_decision_for_this_origin() {
+        use enzui_webkit::{GuardEvent, web::{DestinationDenial, policy::PolicyUrl}};
+        let mut events = vec![GuardEvent::Denied {
+            target: PolicyUrl::new("https://example.org:443/"),
+            cause: DestinationDenial::Unresolvable,
+        }];
+        assert!(unresolved_origin("https://example.org/page", &events));
+        assert!(!unresolved_origin("https://other.example.org/", &events));
+        assert!(!unresolved_origin("https://example.org:444/", &events));
+        events.push(GuardEvent::Denied {
+            target: PolicyUrl::new("https://example.org/"),
+            cause: DestinationDenial::NoPort,
+        });
+        assert!(!unresolved_origin("https://example.org/page", &events));
+    }
 
     #[test]
     fn a_media_document_taking_over_its_load_is_no_failure_but_other_failures_are() {
