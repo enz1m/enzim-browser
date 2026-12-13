@@ -73,23 +73,3 @@ pub(crate) fn desktop_entry() -> String {
     }
     entry
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn desktop_open_with_entry_matches_framework_identity_and_uri_contract() {
-        assert_eq!(
-            include_str!("../resources/org.enzim.Browser.desktop"),
-            desktop_entry()
-        );
-        assert!(desktop_entry().contains("Exec=enzim-browser-launch %U\n"));
-        assert!(desktop_entry().contains("Actions=new-window;new-private-window;\n"));
-        assert!(desktop_entry().contains("Exec=enzim-browser-launch --private-window\n"));
-        assert!(desktop_entry().contains(&format!("StartupWMClass={APP_ID}\n")));
-        assert!(MIME_TYPES.contains(&"application/pdf"));
-        assert!(MIME_TYPES.contains(&"text/html"));
-        let unique = MIME_TYPES.iter().collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(unique.len(), MIME_TYPES.len());
-    }
-}

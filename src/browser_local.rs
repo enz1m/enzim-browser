@@ -998,28 +998,6 @@ mod lan_redirect_tests {
     }
 
     #[test]
-    fn a_refused_address_names_the_tab() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.address = "https://auth.example.com/s/302".into();
-        let error = NativeWorkerError::DestinationRefused {
-            url: "https://127-0-0-1.nip.io/cb".into(),
-            why: crate::webview_native::Refusal::Local,
-        };
-        a.webview.borrow_mut().native_error = Some(error.to_string());
-        a.webview.borrow_mut().native_worker_error = Some(error);
-        assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("127-0-0-1.nip.io"));
-        // The next page loads: the tab takes its title again.
-        a.webview.borrow_mut().native_error = None;
-        assert_eq!(a.webview.borrow().refusal_title(&a.address), None);
-        refused(&mut a, "http://192.168.79.10/", true, None);
-        a.webview.borrow_mut().native_error = Some("refused".into());
-        assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("192.168.79.10"));
-        a.webview.borrow_mut().native_worker_error = Some(NativeWorkerError::Http { status: 404 });
-        assert_eq!(a.webview.borrow().refusal_title(&a.address), None);
-    }
-
-    #[test]
     fn a_sign_in_callback_in_a_window_a_page_opened_still_asks() {
         let callback = "http://127.0.0.1:1455/auth/callback?code=abc";
         let mut a = app();

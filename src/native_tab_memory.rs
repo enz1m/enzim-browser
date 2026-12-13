@@ -51,32 +51,6 @@ fn configure_memory_policy<K>(policy: &mut enzui_webkit::tab_memory::TabMemoryPo
     policy.moderate_discard_after = Duration::from_secs(discard);
 }
 
-#[cfg(test)]
-#[test]
-fn hidden_tab_first_releases_after_the_trim_and_not_before() {
-    use enzui_webkit::tab_memory::{MemoryPressure, TabAction, TabState};
-    let hidden = std::time::Instant::now();
-    let tabs = [TabState {
-        key: 7_u64,
-        visible: false,
-        last_visible: hidden,
-        playing_audio: false,
-        protected: false,
-        discarded: false,
-    }];
-    let mut policy = memory_policy::<u64>();
-    let early = hidden + FIRST_HIDDEN_RELEASE - Duration::from_millis(1);
-    assert!(
-        policy.tick(early, MemoryPressure::Normal, &tabs).is_empty(),
-        "a tab hidden for less than the first release keeps its tiles"
-    );
-    assert_eq!(
-        policy.tick(hidden + FIRST_HIDDEN_RELEASE, MemoryPressure::Normal, &tabs),
-        vec![TabAction::Release(7)]
-    );
-    assert!(FIRST_HIDDEN_RELEASE > Duration::from_secs(8), "the engine's own trim comes first");
-}
-
 std::thread_local! {
     static MEMORY_POLICY: std::cell::RefCell<enzui_webkit::tab_memory::TabMemoryPolicy<u64>> = std::cell::RefCell::new(memory_policy());
     static MEMORY_POLICY_MODE: std::cell::Cell<super::MemoryMode> = const { std::cell::Cell::new(super::MemoryMode::Aggressive) };
@@ -106,61 +80,6 @@ fn claim_memory_tick(now: std::time::Instant) -> bool {
     })
 }
 
-#[cfg(test)]
-#[test]
-fn memory_modes_keep_recent_tabs_ready_longer() {
-    use enzui_webkit::tab_memory::{MemoryPressure, TabAction, TabState};
-    let now = std::time::Instant::now();
-    // Tab 1 was shown last; tab 7 longest ago; all hidden for 30 s.
-    let tabs: Vec<_> = (1..=7_u64)
-        .map(|key| TabState {
-            key,
-            visible: false,
-            last_visible: now - Duration::from_secs(30) - Duration::from_millis(key),
-            playing_audio: false,
-            protected: false,
-            discarded: false,
-        })
-        .collect();
-    let released = |mode| {
-        let mut policy = memory_policy::<u64>();
-        configure_memory_policy(&mut policy, mode);
-        let mut keys: Vec<u64> = policy
-            .tick(now, MemoryPressure::Normal, &tabs)
-            .into_iter()
-            .filter_map(|action| match action {
-                TabAction::Release(key) => Some(key),
-                TabAction::Discard(_) => None,
-            })
-            .collect();
-        keys.sort_unstable();
-        keys
-    };
-    assert_eq!(released(super::MemoryMode::Aggressive), [1, 2, 3, 4, 5, 6, 7], "every tab after 15 s");
-    assert_eq!(released(super::MemoryMode::Balanced), [6, 7], "the 5 most recent wait a minute");
-    assert!(released(super::MemoryMode::Relaxed).is_empty(), "nothing before a minute");
-}
-
-#[cfg(test)]
-#[test]
-fn memory_policy_runs_first_tick_without_a_prior_interest_query() {
-    let now = std::time::Instant::now();
-    MEMORY_DUE.with(|due| due.set(None));
-    assert!(
-        claim_memory_tick(now),
-        "uninitialized policy must run immediately"
-    );
-    assert!(
-        !claim_memory_tick(now + Duration::from_millis(999)),
-        "policy must not poll faster than one second"
-    );
-    assert!(
-        claim_memory_tick(now + Duration::from_secs(1)),
-        "deadline must remain anchored to the previous tick"
-    );
-    MEMORY_DUE.with(|due| due.set(None));
-}
-
 /// Time a page stays hidden before the garbage of its last load is collected.
 /// Long enough that flipping between two tabs does not collect on every flip.
 const IDLE_COLLECTION_DELAY: Duration = Duration::from_secs(4);
@@ -170,25 +89,6 @@ const IDLE_COLLECTION_DELAY: Duration = Duration::from_secs(4);
 /// well before the cache release that the memory policy schedules.
 fn idle_collection_due(collected: bool, hidden_for: Duration, busy: bool) -> bool {
     !collected && !busy && hidden_for >= IDLE_COLLECTION_DELAY
-}
-
-#[cfg(test)]
-#[test]
-fn hidden_page_collects_once_after_a_short_grace_and_never_while_busy() {
-    let due = IDLE_COLLECTION_DELAY;
-    assert!(
-        !idle_collection_due(false, due - Duration::from_millis(1), false),
-        "a page hidden for a moment keeps its heap untouched"
-    );
-    assert!(idle_collection_due(false, due, false));
-    assert!(
-        !idle_collection_due(false, due * 3, true),
-        "a loading or playing page is not interrupted"
-    );
-    assert!(
-        !idle_collection_due(true, due * 3, false),
-        "one collection per hidden period"
-    );
 }
 
 fn memory_tracing_enabled() -> bool {

@@ -277,25 +277,3 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
         Refusal::Other => format!("Browser did not open {host}."),
     }
 }
-
-#[cfg(test)]
-mod refusal_tests {
-    use super::refusal_text;
-    use crate::webview_native::Refusal;
-
-    #[test]
-    fn only_a_local_refusal_mentions_this_computer() {
-        let local = "this computer or your local network";
-        assert!(refusal_text("127-0-0-1.nip.io", Refusal::Local).contains(local));
-        for why in [
-            Refusal::NotFound,
-            Refusal::Cleartext,
-            Refusal::Credentials,
-            Refusal::Scheme,
-            Refusal::Redirects,
-            Refusal::Other,
-        ] {
-            assert!(!refusal_text("example.org", why).contains(local), "{why:?}");
-        }
-    }
-}

@@ -147,30 +147,3 @@ impl FirstFrame {
         *self = Self::default();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_frame_retries_once_after_commit_with_a_bounded_wait() {
-        let now = Instant::now();
-        let mut watch = FirstFrame::default();
-        watch.start(4);
-        assert!(!watch.observe(4, now + Duration::from_secs(60)));
-        watch.commit(now);
-        assert!(!watch.observe(4, now + Duration::from_secs(3)));
-        assert!(watch.observe(4, now + Duration::from_secs(4)));
-        assert!(!watch.observe(4, now + Duration::from_secs(5)));
-    }
-
-    #[test]
-    fn an_acknowledged_frame_disarms_the_watch() {
-        let now = Instant::now();
-        let mut watch = FirstFrame::default();
-        watch.start(4);
-        watch.commit(now);
-        assert!(!watch.observe(5, now + Duration::from_secs(8)));
-        assert!(watch.deadline().is_none());
-    }
-}

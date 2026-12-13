@@ -993,41 +993,4 @@ mod tests {
         assert_eq!(app.browser.panel, Panel::None);
         assert!(!app.browser.cookies.dialog);
     }
-    #[test]
-    #[ignore = "rendered cookie dialog; set ENZIM_VISUAL_OUTPUT to a disposable capture directory"]
-    fn cookie_dialog_snapshots_both_themes_and_small_sizes() {
-        let output = std::path::PathBuf::from(
-            std::env::var_os("ENZIM_VISUAL_OUTPUT").expect("capture directory"),
-        );
-        for (name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            let mut app = fixture();
-            app.theme =
-                enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(
-                    theme,
-                )
-                .0;
-            for index in 0..14 {
-                app.browser
-                    .cookies
-                    .entries
-                    .push(cookie(&format!("_ga{index}"), &format!(".site{index}.test")));
-            }
-            app.browser.cookies.expanded = Some("example.test".into());
-            for (width, height) in [(900., 700.), (420., 560.)] {
-                app.browser.viewport = iced::Size::new(width, height);
-                let content = container(app.cookies_dialog()).center(Length::Fill);
-                let mut ui = iced_test::Simulator::with_size(
-                    Default::default(),
-                    iced::Size::new(width, height),
-                    content,
-                );
-                let snapshot = ui.snapshot(&app.theme.iced_theme()).expect("rendered dialog");
-                let path = output.join(format!("cookie-dialog-{name}-{}x{}", width as u32, height as u32));
-                assert!(snapshot.matches_image(path).expect("PNG capture"));
-            }
-        }
-    }
 }

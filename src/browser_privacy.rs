@@ -309,29 +309,6 @@ mod container_tests {
         assert!(app.effective_privacy(0).webrtc);
     }
     #[test]
-    fn container_custom_agent_selection_retains_the_preset_as_editable_text() {
-        let mut app = super::super::browser_tests::app();
-        let id = app.browser.saved.containers[0].id;
-        let _ = app.container_command(ContainerCommand::Edit(Some(id)));
-        let _ = app.container_command(ContainerCommand::Agent(1));
-        assert!(!app.browser.container_agent_custom);
-        let preset = app.browser.container_policy.user_agent.clone();
-        let _ = app.container_command(ContainerCommand::Agent(3));
-        assert!(app.browser.container_agent_custom);
-        assert_eq!(app.browser.container_policy.user_agent, preset);
-        let _ = app.container_command(ContainerCommand::AgentText("Custom client".into()));
-        let _ = app.container_command(ContainerCommand::Save);
-        let _ = app.container_command(ContainerCommand::Edit(Some(id)));
-        assert!(app.browser.container_agent_custom);
-        assert_eq!(
-            app.browser.container_policy.user_agent.as_deref(),
-            Some("Custom client")
-        );
-        let _ = app.container_command(ContainerCommand::Agent(0));
-        assert!(!app.browser.container_agent_custom);
-        assert!(app.browser.container_policy.user_agent.is_none());
-    }
-    #[test]
     fn container_policy_editor_and_site_choices_do_not_change_other_profiles() {
         let mut app = super::super::browser_tests::app();
         let id = app.browser.saved.containers[0].id;

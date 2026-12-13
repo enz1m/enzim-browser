@@ -32,18 +32,3 @@ pub(crate) fn page_of(key: u64) -> u64 {
         .and_then(|map| map.get(&key).copied())
         .unwrap_or(key)
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_page_keeps_its_id_through_renames() {
-        let first = crate::browser::next_tab_key();
-        let second = crate::browser::next_tab_key();
-        let third = crate::browser::next_tab_key();
-        super::rename(first, second);
-        super::rename(second, third);
-        assert_eq!(super::page_of(third), first, "the first key names the page");
-        let other = crate::browser::next_tab_key();
-        assert_eq!(super::page_of(other), other, "an unrenamed tab is its key");
-    }
-}

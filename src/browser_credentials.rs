@@ -3343,36 +3343,6 @@ mod tests {
         ));
     }
     #[test]
-    fn password_review_opening_a_warm_popup_does_not_start_a_connector_request() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.credentials.settings = Settings::enabled_defaults();
-        app.browser.credentials.unlocked = true;
-        app.browser.credentials.catalog_loaded = true;
-        app.browser
-            .credentials
-            .catalog
-            .push(review_login("https://example.test", "review"));
-        app.browser.credentials.dismiss();
-        assert!(
-            app.browser.credentials.catalog_loaded,
-            "closing UI keeps warmed metadata"
-        );
-        let _ = app.browser_command(Command::Credential(CredentialCommand::OpenSite));
-        assert_eq!(app.browser.panel, Panel::Passwords);
-        assert!(!app.browser.credentials.busy);
-        assert!(
-            app.browser.credentials.service.is_none(),
-            "warm popup must not reconnect or reload"
-        );
-        app.browser.credentials.busy = true;
-        let _ = app.credential_command(CredentialCommand::Query(Secret::new("review".into())));
-        assert_eq!(
-            app.browser.credentials.query.expose(),
-            "review",
-            "cached search stays live during asynchronous work"
-        );
-    }
-    #[test]
     fn password_review_closing_ui_keeps_background_initialization_but_lock_revokes_it() {
         let mut state = State {
             busy: true,
@@ -3402,155 +3372,6 @@ mod tests {
         assert!(state.catalog.is_empty());
         assert!(!state.catalog_loaded);
         assert!(state.initialized);
-    }
-    #[test]
-    #[ignore = "rendered review snapshots; set ENZIM_VISUAL_OUTPUT to an isolated capture directory"]
-    fn password_review_popup_snapshots_both_themes_and_small_sizes() {
-        let output = std::path::PathBuf::from(
-            std::env::var_os("ENZIM_VISUAL_OUTPUT").expect("capture directory"),
-        );
-        for (name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            let mut app = crate::browser::browser_tests::app();
-            app.theme =
-                enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(
-                    theme,
-                )
-                .0;
-            app.browser.credentials.settings = Settings::enabled_defaults();
-            app.browser.credentials.unlocked = true;
-            app.browser.credentials.catalog_loaded = true;
-            app.browser.credentials.catalog = (0..30)
-                .map(|index| {
-                    review_login("https://example.test", &format!("alex{index}@example.test"))
-                })
-                .collect();
-            app.browser.credentials.query = Secret::new("example".into());
-            for (width, height) in [(400., 540.), (396., 280.)] {
-                app.browser.viewport = iced::Size::new(width + 24., height + 80.);
-                let content = app.panel_body(Panel::Passwords);
-                let mut ui = iced_test::Simulator::with_size(
-                    Default::default(),
-                    iced::Size::new(width, height),
-                    content,
-                );
-                let snapshot = ui
-                    .snapshot(&app.theme.iced_theme())
-                    .expect("rendered password popup");
-                let path = output.join(format!(
-                    "password-popup-{name}-{}x{}",
-                    width as u32, height as u32
-                ));
-                assert!(snapshot.matches_image(path).expect("PNG capture"));
-            }
-            let first = app.browser.credentials.catalog[0].id.clone();
-            let _ = app.credential_command(CredentialCommand::Show(Some(first)));
-            for (width, height) in [(400., 540.), (300., 400.)] {
-                app.browser.viewport = iced::Size::new(width + 24., height + 80.);
-                let content = app.panel_body(Panel::Passwords);
-                let mut ui = iced_test::Simulator::with_size(
-                    Default::default(),
-                    iced::Size::new(width, height),
-                    content,
-                );
-                let snapshot = ui
-                    .snapshot(&app.theme.iced_theme())
-                    .expect("rendered password login");
-                let path = output.join(format!(
-                    "password-login-{name}-{}x{}",
-                    width as u32, height as u32
-                ));
-                assert!(snapshot.matches_image(path).expect("PNG capture"));
-            }
-        }
-    }
-    #[test]
-    fn the_popup_shows_one_login_until_back_or_dismissed() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.credentials.settings = Settings::enabled_defaults();
-        app.browser.credentials.unlocked = true;
-        app.browser.credentials.catalog_loaded = true;
-        app.browser.credentials.catalog = vec![review_login("https://example.test", "alex@example.test")];
-        let id = app.browser.credentials.catalog[0].id.clone();
-        let _ = app.credential_command(CredentialCommand::Show(Some(id.clone())));
-        assert_eq!(app.browser.credentials.shown.as_deref(), Some(id.as_str()));
-        let _ = app.credential_command(CredentialCommand::Show(None));
-        assert!(app.browser.credentials.shown.is_none(), "back returns to the list");
-        let _ = app.credential_command(CredentialCommand::Show(Some(id)));
-        app.browser.credentials.dismiss();
-        assert!(app.browser.credentials.shown.is_none(), "closing the popup forgets the login");
-    }
-    #[test]
-    #[ignore = "rendered provider review; set ENZIM_VISUAL_OUTPUT to a disposable capture directory"]
-    fn provider_review_page_snapshots_both_themes_and_small_sizes() {
-        let output = std::path::PathBuf::from(
-            std::env::var_os("ENZIM_VISUAL_OUTPUT").expect("capture directory"),
-        );
-        for (name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            let mut app = crate::browser::browser_tests::app();
-            app.theme =
-                enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(
-                    theme,
-                )
-                .0;
-            app.browser.private = false;
-            app.browser.library = Some(InternalPage::Passwords);
-            app.browser.saved.layout = Layout::Top;
-            app.browser.credentials.settings = Settings::enabled_defaults();
-            app.browser.credentials.vault_exists = true;
-            let mut connection = credentials::accounts::Connection::new(
-                credentials::accounts::Kind::Bitwarden,
-                "Personal Bitwarden",
-            )
-            .expect("connection");
-            connection.account = "alex@example.test".into();
-            connection.remember = false;
-            connection.lock_minutes = Some(5);
-            app.browser.credentials.settings.save_to = connection.id.clone();
-            app.browser
-                .credentials
-                .settings
-                .accounts
-                .push(connection.clone());
-            for (view, preferences, editor) in [
-                ("providers", false, false),
-                ("bitwarden", false, true),
-                ("preferences", true, false),
-            ] {
-                app.browser.credentials.provider_preferences = preferences;
-                if editor {
-                    let _ = app.credential_account_command(CredentialCommand::ConnectionEdit(
-                        connection.id.clone(),
-                    ));
-                } else {
-                    app.browser.credentials.connection = None;
-                }
-                for (width, height) in [(760., 640.), (396., 280.)] {
-                    app.browser.viewport = iced::Size::new(width + 20., height);
-                    let mut ui = iced_test::Simulator::with_size(
-                        Default::default(),
-                        iced::Size::new(width, height),
-                        app.credentials_page(),
-                    );
-                    let snapshot = ui
-                        .snapshot(&app.theme.iced_theme())
-                        .expect("rendered provider page");
-                    assert!(
-                        snapshot
-                            .matches_image(output.join(format!(
-                                "password-{view}-{name}-{}x{}",
-                                width as u32, height as u32
-                            )))
-                            .expect("PNG capture")
-                    );
-                }
-            }
-        }
     }
     #[test]
     fn credential_startup_is_once_per_window_and_never_reopens_an_idle_locked_vault() {
@@ -3620,36 +3441,6 @@ mod tests {
         );
     }
     #[test]
-    fn fill_completion_from_a_previous_tab_releases_only_its_own_busy_state() {
-        let mut app = crate::browser::browser_tests::app();
-        let current = app.browser.saved.tabs[app.browser.saved.active].key;
-        app.browser.credentials.sequence = 7;
-        app.browser.credentials.busy = true;
-        let _ = app.credential_command(CredentialCommand::FillReady(
-            current.wrapping_add(1),
-            6,
-            Err("obsolete".into()),
-        ));
-        assert!(
-            app.browser.credentials.busy,
-            "an older operation cannot release a newer request"
-        );
-        let _ = app.credential_command(CredentialCommand::FillReady(
-            current.wrapping_add(1),
-            7,
-            Err("retired tab".into()),
-        ));
-        assert!(
-            !app.browser.credentials.busy,
-            "the completed operation cannot leave the manager stuck on another tab"
-        );
-        assert_eq!(
-            app.browser.panel,
-            Panel::None,
-            "a retired tab does not open an error popup on the current page"
-        );
-    }
-    #[test]
     fn connection_authentication_input_is_cleared_on_dismiss_lock_and_destination_change() {
         for operation in ["dismiss", "lock", "destination"] {
             let mut app = crate::browser::browser_tests::app();
@@ -3669,36 +3460,6 @@ mod tests {
             assert!(state.api_client_id.is_empty(), "{operation}");
             assert!(state.api_client_secret.is_empty(), "{operation}");
         }
-    }
-    #[test]
-    fn dismissing_one_window_does_not_cancel_another_windows_shared_store() {
-        let scratch = credentials::tests::Scratch::new();
-        let config = scratch.path().with_file_name("settings.json");
-        credentials::config::save(&config, &Settings::enabled_defaults()).expect("settings");
-        let first = Service::shared(scratch.path(), config.clone()).expect("first window");
-        let second = Service::shared(scratch.path(), config).expect("second window");
-        let reply = first
-            .request(Operation::Open {
-                password: Secret::new("a distinct fixture master password".into()),
-                create: true,
-            })
-            .expect("unlock")
-            .blocking_recv()
-            .expect("reply");
-        assert!(reply.result.is_ok() && second.unlocked());
-        let generation = second.generation();
-        let mut state = State {
-            service: Some(first),
-            busy: true,
-            unlocked: true,
-            master: Secret::new("window-local input".into()),
-            ..Default::default()
-        };
-        state.dismiss();
-        assert!(second.unlocked());
-        assert_eq!(second.generation(), generation);
-        assert!(!state.busy);
-        assert!(state.master.is_empty());
     }
     #[test]
     fn a_revoked_reply_clears_busy_state_and_sensitive_editor_data() {

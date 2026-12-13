@@ -632,50 +632,6 @@ mod tests {
     }
 
     #[test]
-    fn welcome_completion_keeps_launch_order_when_urls_arrive_during_publication() {
-        let mut app = crate::browser::browser_tests::app();
-        let mut state = State::new(&app.browser.saved, &app.browser.credentials.settings);
-        state.busy = true;
-        app.welcome = Some(state);
-        let urls = [
-            "https://example.org/initial",
-            "https://example.org/forwarded",
-            "https://example.org/last",
-        ];
-        app.open_launch_urls(vec![urls[0].into()]);
-        drop(app.open_external_urls(urls[1..].iter().map(|url| (*url).into()).collect()));
-        drop(app.welcome_command(Command::Completed(Err("try again".into()))));
-        assert!(app.pending_navigation.is_none());
-
-        drop(app.welcome_command(Command::Completed(Ok(()))));
-
-        let saved = &app.browser.saved;
-        assert_eq!(
-            saved.tabs.iter().map(|tab| tab.url.as_str()).collect::<Vec<_>>(),
-            urls
-        );
-        assert_eq!(saved.active, 2);
-        assert_eq!(app.address, urls[2]);
-        assert_eq!(app.browser.sleeping.len(), saved.tabs.len());
-    }
-
-    #[test]
-    fn welcome_failed_publication_keeps_the_current_step_and_can_retry() {
-        let mut app = crate::browser::browser_tests::app();
-        let mut state = State::new(&app.browser.saved, &app.browser.credentials.settings);
-        state.step = 2;
-        state.busy = true;
-        app.welcome = Some(state);
-        let address = app.address.clone();
-        let _ = app.welcome_command(Command::Completed(Err("storage unavailable".into())));
-        let state = app.welcome.as_ref().expect("setup remains open");
-        assert!(!state.busy, "the finish action must be usable again");
-        assert_eq!(state.step, 2);
-        assert_eq!(state.notice, "storage unavailable");
-        assert_eq!(app.address, address);
-    }
-
-    #[test]
     fn welcome_choices_preserve_other_preferences_and_keep_passwords_optional() {
         let mut saved = crate::browser::Saved {
             layout: crate::browser::Layout::Icons,

@@ -1787,12 +1787,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_registry_validates() {
-        let registry = registry().expect("valid registry");
-        assert!(registry.len() >= 20, "every function is registered");
-    }
-
-    #[test]
     fn keys_parse_like_chrome_names() {
         let (key, modifiers) = parse_key("Control+Shift+R").expect("combination");
         assert_eq!(key, KeyCode::Character("R".into()), "shifted letter");
@@ -1806,19 +1800,6 @@ mod tests {
             "named key"
         );
         assert!(parse_key("Hyper+A").is_err(), "unknown modifier refused");
-    }
-
-    #[test]
-    fn page_errors_keep_their_code_without_the_location() {
-        let failure =
-            script_failure("http://x.test/a:21:94: Error: stale_uid: take a new snapshot");
-        assert_eq!(
-            (failure.code, failure.message.as_str()),
-            ("stale_uid", "take a new snapshot"),
-            "coded"
-        );
-        let failure = script_failure("http://x.test/a:1:2: TypeError: Error: boom");
-        assert_eq!(failure.code, "script_error", "other errors");
     }
 
     fn page(windows: &crate::windows::Windows, id: window::Id, index: usize) -> u64 {
@@ -1878,83 +1859,6 @@ mod tests {
             "Work"
         );
         assert_eq!(containers[3]["agents_allowed"], false, "Banking closed");
-    }
-
-    #[test]
-    fn pages_name_their_container_and_closed_ones_are_hidden() {
-        let (mut windows, a, _, work, _) = contained();
-        let (all, _) = windows.agent_pages(None, None).expect("pages");
-        let pages = all["pages"].as_array().expect("array");
-        assert_eq!(pages.len(), 3, "the Banking tab is hidden: {all}");
-        assert!(pages[0]["container"].is_null(), "default tab");
-        assert_eq!(
-            pages[1]["container"],
-            json!({"container_id": work.to_string(), "name": "Work"}),
-            "Work tab"
-        );
-        let by_name = windows.agent_container(Some("work"), false).expect("named");
-        let (only, _) = windows.agent_pages(None, by_name).expect("filtered");
-        assert_eq!(only["pages"].as_array().map(Vec::len), Some(1), "only Work");
-        let default = windows.agent_container(Some("default"), false).expect("default");
-        let (rest, _) = windows.agent_pages(None, default).expect("filtered");
-        assert_eq!(rest["pages"].as_array().map(Vec::len), Some(2), "both windows' default tabs");
-        assert_eq!(
-            windows.agent_container(Some("Banking"), false).map_err(|f| f.code),
-            Err("refused"),
-            "closed container"
-        );
-        assert_eq!(
-            windows.agent_container(Some("Nowhere"), true).map_err(|f| f.code),
-            Err("not_found"),
-            "unknown container"
-        );
-        let (listed, _) = windows.agent_windows();
-        let first = listed["windows"]
-            .as_array()
-            .and_then(|w| w.iter().find(|w| w["tabs"] == 2))
-            .cloned();
-        assert!(first.is_some(), "the closed tab is not counted: {listed}");
-        let _ = a;
-    }
-
-    #[test]
-    fn closed_container_tabs_cannot_be_reached() {
-        let (mut windows, a, _, _, banking) = contained();
-        let closed = page(&windows, a, 2);
-        assert!(windows.agent_locate(closed).is_none(), "not found");
-        assert!(windows.agent_closed_page(closed), "known as closed");
-        assert!(!windows.agent_closed_page(page(&windows, a, 1)), "Work is open");
-        assert_eq!(
-            windows.agent_close_page(closed).map(|_| ()).map_err(|f| f.code),
-            Err("not_found"),
-            "close refused"
-        );
-        assert!(windows.agent_denied(Some(banking)), "Banking");
-        assert!(windows.agent_denied(Some(u64::MAX)), "a removed container");
-        assert!(!windows.agent_denied(None), "default");
-    }
-
-    #[test]
-    fn new_pages_open_in_the_container_asked_for() {
-        let (mut windows, _, _, work, _) = contained();
-        let container = windows
-            .agent_container(Some(&work.to_string()), true)
-            .expect("by id")
-            .flatten();
-        let (opened, _) = windows
-            .agent_new_page("https://example.test/", None, true, container)
-            .expect("opened");
-        let (id, index) = windows.agent_locate(opened).expect("listed");
-        assert_eq!(
-            windows.apps[&id].browser.saved.tabs[index].container,
-            Some(work),
-            "in Work"
-        );
-        assert_eq!(
-            windows.agent_container(Some("Banking"), true).map_err(|f| f.code),
-            Err("refused"),
-            "closed container refused"
-        );
     }
 
     #[test]

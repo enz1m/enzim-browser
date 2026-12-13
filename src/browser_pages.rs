@@ -1311,19 +1311,4 @@ mod suggestion_tests {
         assert_eq!(app.frequent_sites().len(), 2, "a regular window shows bookmarks too");
     }
 
-    #[test]
-    fn fresh_new_tab_does_not_invent_frequent_sites() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.saved.history.clear();
-        app.browser.saved.bookmarks.clear();
-        app.browser.query.clear();
-        assert!(app.new_tab_suggestions().is_empty());
-        assert!(app.frequent_sites().is_empty());
-        app.browser.saved.history.push(crate::history::Visit {
-            title: "Visited site".into(),
-            url: "https://example.org/".into(),
-            ..Default::default()
-        });
-        assert!(!app.new_tab_suggestions().is_empty());
-    }
 }

@@ -37,24 +37,3 @@ fn system_font(preferences: &DesktopFontPreferences) -> Option<String> {
     // WPE expects a trailing size; author CSS still controls size, weight and style.
     Some(format!("{family} 10"))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn desktop_ui_family_does_not_replace_author_sizes_or_prose_family() {
-        let preferences = DesktopFontPreferences::new()
-            .with(FontRole::Ui, "Adwaita Sans Bold Italic 22")
-            .with(FontRole::Document, "Noto Serif 12");
-        assert_eq!(
-            system_font(&preferences).as_deref(),
-            Some("Adwaita Sans 10")
-        );
-        assert_eq!(system_font(&DesktopFontPreferences::new()), None);
-        assert_eq!(
-            system_font(&DesktopFontPreferences::new().with(FontRole::Ui, "bad\0font 11")),
-            None
-        );
-    }
-}

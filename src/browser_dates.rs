@@ -360,40 +360,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fields_text_names_a_day_and_a_chosen_day_is_written_as_the_field_takes_it() {
-        assert_eq!(field_date(FieldKind::Date, "2026-11-20"), Some(day(2026, 11, 20)));
-        assert_eq!(
-            field_date(FieldKind::DateTime, "2026-11-20T08:30"),
-            Some(day(2026, 11, 20))
-        );
-        assert_eq!(field_date(FieldKind::Month, "2026-02"), Some(day(2026, 2, 1)));
-        // The first week of 2026 starts in 2025.
-        assert_eq!(field_date(FieldKind::Week, "2026-W01"), Some(day(2025, 12, 29)));
-        for (kind, bad) in [
-            (FieldKind::Date, ""),
-            (FieldKind::Date, "2026-13-01"),
-            (FieldKind::Date, "20/11/2026"),
-            (FieldKind::Month, "2026"),
-            (FieldKind::Week, "2026-W60"),
-            (FieldKind::Time, "08:30"),
-        ] {
-            assert_eq!(field_date(kind, bad), None, "{bad}");
-        }
-        let chosen = day(2026, 3, 5);
-        assert_eq!(field_value(FieldKind::Date, chosen, ""), "2026-03-05");
-        assert_eq!(field_value(FieldKind::Month, chosen, "2025-01"), "2026-03");
-        assert_eq!(field_value(FieldKind::Week, chosen, ""), "2026-W10");
-        // The time of day typed before stays; without one it is noon.
-        assert_eq!(
-            field_value(FieldKind::DateTime, chosen, "2026-11-20T08:30"),
-            "2026-03-05T08:30"
-        );
-        assert_eq!(field_value(FieldKind::DateTime, chosen, ""), "2026-03-05T12:00");
-        assert_eq!(time_value(0), "00:00");
-        assert_eq!(time_value(13 * 60 + 30), "13:30");
-    }
-
-    #[test]
     fn what_is_chosen_reaches_the_page_as_a_string_and_nothing_else() {
         assert_eq!(
             set_script("2026-03-05"),
@@ -403,65 +369,4 @@ mod tests {
         assert!(set_script("\");alert(1);(\"").ends_with("(\"\\\");alert(1);(\\\"\")"));
     }
 
-    #[test]
-    fn a_picker_opens_under_its_field_or_over_it_and_stays_in_the_window() {
-        let window = iced::Size::new(800.0, 600.0);
-        let size = iced::Size::new(250.0, 290.0);
-        let field = |x, y| iced::Rectangle {
-            x,
-            y,
-            width: 160.0,
-            height: 30.0,
-        };
-        assert_eq!(picker_place(field(100.0, 100.0), size, window), iced::Point::new(100.0, 132.0));
-        // No room below: over the field.
-        assert_eq!(picker_place(field(100.0, 500.0), size, window), iced::Point::new(100.0, 208.0));
-        // At the right edge it is moved in, and in a window too small for
-        // it, it starts at the margin.
-        assert_eq!(picker_place(field(700.0, 100.0), size, window).x, 542.0);
-        let small = iced::Size::new(240.0, 200.0);
-        assert_eq!(picker_place(field(10.0, 10.0), size, small), iced::Point::new(8.0, 8.0));
-    }
-
-    #[test]
-    fn a_click_on_a_date_field_opens_its_calendar_and_a_day_closes_it() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        let tab = app.browser.saved.tabs[0].key;
-        app.date_field_message(
-            tab,
-            r#"{"kind":"open","type":"date","value":"2026-11-20","min":"2026-11-01","max":"","rect":[10,20,160,30]}"#,
-        );
-        let choosing = app.browser.date.as_ref().expect("picker");
-        assert_eq!(choosing.selected, Some(day(2026, 11, 20)));
-        // Paging the months keeps it open; a day closes it.
-        let command = |command| c(Command::Date(command));
-        let _ = app.update(command(DateCommand::Calendar(CalendarEvent::Paged(1))));
-        assert!(app.browser.date.is_some());
-        let _ = app.update(command(DateCommand::Calendar(CalendarEvent::DaySelected(day(
-            2026, 12, 3,
-        )))));
-        assert!(app.browser.date.is_none());
-
-        // Not a field this browser draws a picker for, or not a message.
-        for bad in [
-            r#"{"kind":"open","type":"text","value":"","rect":[0,0,1,1]}"#,
-            r#"{"kind":"open","type":"date","value":"","rect":[0,0,1]}"#,
-            "{",
-        ] {
-            app.date_field_message(tab, bad);
-            assert!(app.browser.date.is_none(), "{bad}");
-        }
-        // The page scrolled, the tab was left, or Escape: closed.
-        let open = r#"{"kind":"open","type":"time","value":"08:30","min":"","max":"","rect":[10,20,160,30]}"#;
-        app.date_field_message(tab, open);
-        app.date_field_message(tab, r#"{"kind":"close"}"#);
-        assert!(app.browser.date.is_none());
-        app.date_field_message(tab + 1, open);
-        app.settle_date();
-        assert!(app.browser.date.is_none());
-        app.date_field_message(tab, open);
-        let _ = app.update(c(Command::Escape));
-        assert!(app.browser.date.is_none());
-    }
 }

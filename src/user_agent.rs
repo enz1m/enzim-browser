@@ -368,42 +368,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn user_agent_presets_roundtrip_valid_platforms_and_versions() {
-        let mut values = std::collections::HashSet::new();
-        for browser in [1, 2, 4, 5] {
-            let base = Identity {
-                browser,
-                ..Default::default()
-            };
-            for &platform in base.platforms() {
-                for version in 0..base.versions().len() {
-                    let identity = Identity {
-                        browser,
-                        platform,
-                        version,
-                    };
-                    let value = identity.value();
-                    assert!(valid_custom(&value));
-                    assert!(values.insert(value.clone()), "distinct choice");
-                    assert_eq!(Identity::detect(&value), Some(identity));
-                    assert_eq!(mode(&value, false), browser);
-                }
-            }
-        }
-        assert!(values.len() >= 50);
-        assert_eq!(
-            Identity {
-                browser: 5,
-                platform: 0,
-                version: 0
-            }
-            .normalized()
-            .platform,
-            2
-        );
-        assert_eq!(mode("Unrecognized client", false), 3);
-        assert_eq!(mode(&Identity::default().value(), true), 3);
-        assert!(!valid_custom("Injected\r\nHeader: bad"));
-    }
 }

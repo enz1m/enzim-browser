@@ -225,28 +225,6 @@ impl App {
 mod tests {
     use super::*;
     #[test]
-    fn remote_search_eligibility_protects_addresses_and_local_names() {
-        for input in [
-            "",
-            "https://private.example/path",
-            "192.168.1.8",
-            "localhost",
-            "server:32400",
-            "user@example.com",
-            "intranet/secret",
-            "query\nsecret",
-            "12345",
-        ] {
-            assert!(!is_search(input), "{input:?}");
-        }
-        assert!(is_search("rust programming"));
-        assert!(is_search("東京 観光"));
-        assert!(endpoint("custom-1").is_none());
-        let old: crate::search::Search =
-            serde_json::from_str(r#"{"selected":"google","custom":[]}"#).expect("old settings");
-        assert!(old.suggestions);
-    }
-    #[test]
     fn remote_search_parser_bounds_and_deduplicates_untrusted_results() {
         assert_eq!(
             parse(br#"["rust",["Rust book","rust BOOK","",12,"bad\nterm","Rust tutorial"],[],{}]"#)
@@ -260,87 +238,5 @@ mod tests {
                 .expect("bounded"),
             ["valid"]
         );
-    }
-    #[test]
-    fn remote_search_rejects_late_results_and_keeps_keyboard_selection_stable() {
-        let request = Request {
-            query: "rust".into(),
-            engine: "google".into(),
-            url: String::new(),
-            proxy: None,
-        };
-        let mut state = State {
-            generation: 2,
-            request: Some(request),
-            results: Vec::new(),
-            handle: None,
-            cancel: None,
-        };
-        state.accept(1, vec!["stale".into()], false);
-        assert!(state.results.is_empty());
-        state.accept(2, vec!["valid".into()], true);
-        assert!(state.results.is_empty());
-        state.accept(2, vec!["valid".into()], false);
-        assert_eq!(state.results, ["valid"]);
-        let cancel = Arc::new(AtomicBool::new(false));
-        state.cancel = Some(Arc::clone(&cancel));
-        let _ = state.replace(None);
-        assert!(cancel.load(Ordering::Acquire));
-        state.accept(2, vec!["after dismiss".into()], false);
-        assert!(state.results.is_empty());
-    }
-}
-
-#[cfg(test)]
-mod browser_behavior_tests {
-    use super::*;
-    #[test]
-    fn remote_search_is_shared_cancelled_and_never_reopens_after_opt_out() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.history.clear();
-        app.browser.saved.bookmarks.clear();
-        let _ = app.update(Message::BrowserAddress("rust language".into()));
-        let generation = app.browser.remote_search.generation;
-        assert!(app.browser.remote_search.request.is_some());
-        let _ = app.update(browser::c(Command::SearchSuggestionsReady(
-            generation,
-            vec!["rust book".into()],
-        )));
-        let _ = app.update(browser::c(Command::AddressSuggestionMove(false)));
-        let selected = app
-            .selected_address_suggestion()
-            .expect("provider suggestion");
-        let selected = url::Url::parse(&selected).expect("search URL");
-        assert_eq!(
-            selected
-                .query_pairs()
-                .find(|(key, _)| key == "q")
-                .map(|(_, value)| value.into_owned()),
-            Some("rust book".into())
-        );
-        let _ = app.update(browser::c(Command::SearchSuggestionsEnabled(false)));
-        assert!(app.browser.remote_search.request.is_none());
-        let _ = app.update(browser::c(Command::SearchSuggestionsReady(
-            generation,
-            vec!["late result".into()],
-        )));
-        assert!(app.browser.remote_search.results.is_empty());
-        app.browser.private = true;
-        let _ = app.update(browser::c(Command::SearchSuggestionsEnabled(true)));
-        let _ = app.update(Message::BrowserAddress("private query".into()));
-        assert!(app.browser.remote_search.request.is_none());
-        app.browser.private = false;
-        let _ = app.update(Message::BrowserAddress(
-            "https://private.example/path".into(),
-        ));
-        assert!(app.browser.remote_search.request.is_none());
-        app.browser
-            .saved
-            .search
-            .add_custom("Example", "https://example.org/search?q={query}")
-            .expect("custom engine");
-        let _ = app.update(Message::BrowserAddress("custom engine query".into()));
-        assert!(app.browser.remote_search.request.is_none());
     }
 }

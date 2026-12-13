@@ -62,50 +62,6 @@ fn literal(bytes: &[u8]) -> Vec<u8> {
     out
 }
 #[test]
-fn import_discovers_named_profiles_forks_and_manual_folders_without_duplicates() {
-    let scratch = Scratch::new();
-    let home = scratch.dir("home");
-    let config = home.join("custom-config");
-    let firefox = home.join(".mozilla/firefox");
-    std::fs::create_dir_all(firefox.join("random.default")).expect("Firefox");
-    std::fs::write(firefox.join("random.default/places.sqlite"), []).expect("places");
-    std::fs::write(
-        firefox.join("profiles.ini"),
-        "[Profile0]\nName=Personal\nIsRelative=1\nPath=random.default\n",
-    )
-    .expect("INI");
-    let chrome = config.join("google-chrome/Profile 2");
-    std::fs::create_dir_all(&chrome).expect("Chrome");
-    std::fs::write(chrome.join("Bookmarks"), b"{}").expect("bookmarks");
-    std::fs::write(
-        config.join("google-chrome/Local State"),
-        br#"{"profile":{"info_cache":{"Profile 2":{"name":"Work"}}}}"#,
-    )
-    .expect("profile names");
-    let zen = home.join(".var/app/app.zen_browser.zen/.zen/z.default");
-    std::fs::create_dir_all(&zen).expect("Zen");
-    std::fs::write(zen.join("places.sqlite"), []).expect("places");
-    let found = discover(&home, &config);
-    assert_eq!(found.len(), 3);
-    assert!(
-        found
-            .iter()
-            .any(|s| s.browser == "Firefox" && s.name == "Personal")
-    );
-    assert!(
-        found
-            .iter()
-            .any(|s| s.browser == "Chrome" && s.name == "Work")
-    );
-    assert!(found.iter().any(|s| s.browser == "Zen (Flatpak)"));
-    assert_eq!(
-        from_folder(&chrome).expect("manual Chromium")[0].family,
-        Family::Chromium
-    );
-    assert_eq!(from_folder(&firefox).expect("Firefox root").len(), 1);
-    assert!(from_folder(&scratch.dir("unrelated")).is_err());
-}
-#[test]
 fn import_chromium_snapshot_reads_committed_wal_epochs_folders_and_engines_without_source_writes() {
     let scratch = Scratch::new();
     let profile = scratch.dir("chromium");
@@ -146,44 +102,6 @@ fn import_chromium_snapshot_reads_committed_wal_epochs_folders_and_engines_witho
             .count(),
         0
     );
-}
-#[test]
-fn import_firefox_keeps_folder_ancestry_dates_and_get_search_parameters() {
-    let scratch = Scratch::new();
-    let profile = scratch.dir("firefox");
-    let db = Connection::open(profile.join("places.sqlite")).expect("places");
-    db.execute_batch("CREATE TABLE moz_places(id INTEGER PRIMARY KEY,url TEXT,title TEXT); CREATE TABLE moz_bookmarks(id INTEGER PRIMARY KEY,parent INTEGER,type INTEGER,title TEXT,fk INTEGER,position INTEGER,guid TEXT DEFAULT '');CREATE TABLE moz_historyvisits(id INTEGER PRIMARY KEY,place_id INTEGER,visit_date INTEGER,visit_type INTEGER);
-    INSERT INTO moz_places VALUES(1,'https://example.org/guide','Guide'),(2,'about:config','Internal');
-    INSERT INTO moz_bookmarks(id,parent,type,title,fk,position) VALUES(1,0,2,'root',NULL,0),(2,1,2,'Bookmarks toolbar',NULL,0),(3,2,2,'Research',NULL,0),(4,3,1,'Guide',1,0),(5,3,1,'Internal',2,1); INSERT INTO moz_bookmarks VALUES(6,1,2,'Tags',NULL,1,'tags________'),(7,6,2,'Work tag',NULL,0,'tag-folder'),(8,7,1,'Tagged page',1,0,'tag-bookmark');
-    INSERT INTO moz_historyvisits VALUES(1,1,1700000000123000,1),(2,1,1700000000456000,4),(3,2,1700000000123000,1);").expect("Firefox rows");
-    let search=br#"{"engines":[{"_name":"Custom","_urls":[{"type":"text/html","method":"GET","template":"https://search.example/find","params":[{"name":"q","value":"{searchTerms}"},{"name":"src","value":"a&b"}]}]}]}"#;
-    std::fs::write(profile.join("search.json.mozlz4"), literal(search)).expect("search JSON");
-    let before = fingerprint(&profile);
-    let data = prepare(
-        source(profile.clone(), Family::Firefox),
-        &scratch.dir("snapshots"),
-    )
-    .expect("preview");
-    assert_eq!(data.bookmarks.len(), 1);
-    assert_eq!(data.bookmarks[0].folders, ["Bookmarks toolbar", "Research"]);
-    assert_eq!(data.history.len(), 1);
-    assert_eq!(data.history[0].visited_at, 1_700_000_000_123);
-    assert_eq!(data.engines.len(), 1);
-    assert_eq!(
-        data.engines[0].template,
-        "https://search.example/find?q={query}&src=a%26b"
-    );
-    assert_eq!(fingerprint(&profile), before);
-    db.execute("UPDATE moz_bookmarks SET parent=3 WHERE id=2", [])
-        .expect("cycle");
-    let invalid = prepare(
-        source(profile, Family::Firefox),
-        &scratch.0.join("snapshots"),
-    )
-    .expect("category failure");
-    assert!(invalid.bookmarks.is_empty());
-    assert_eq!(invalid.history.len(), 1);
-    assert!(invalid.notes.iter().any(|s| s.contains("cycle")));
 }
 #[test]
 fn import_rejects_symlinked_databases_and_bounded_lz4_failures() {

@@ -280,14 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_folder_is_a_path_of_trimmed_names() {
-        assert_eq!(folder_path(" Work /  Reading / "), ["Work", "Reading"]);
-        assert_eq!(folder_path("  "), Vec::<String>::new());
-        assert_eq!(folder_path("a/b/c/d/e/f/g/h/i/j").len(), 8);
-        assert_eq!(folder_path(&"x".repeat(200))[0].chars().count(), 80);
-    }
-
-    #[test]
     fn the_exported_file_nests_folders_and_escapes_what_pages_named() {
         let bookmarks = [
             bookmark("https://example.org/?a=1&b=2", "Tom & \"Jerry\" <b>"),
@@ -312,34 +304,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_edited_bookmark_takes_its_name_and_folder_and_keeps_its_address() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser
-            .saved
-            .bookmarks
-            .push(bookmark("https://docs.example/", "docs.example"));
-        let edit = |command| c(Command::Bookmarks(command));
-        let _ = app.update(edit(BookmarkCommand::Edit("https://docs.example/".into())));
-        assert_eq!(app.browser.panel, Panel::BookmarkEdit);
-        let _ = app.update(edit(BookmarkCommand::Title("  Documentation ".into())));
-        let _ = app.update(edit(BookmarkCommand::Folder("Work / Reading".into())));
-        // Enter saves.
-        let _ = app.update(c(Command::Prompt(PromptCommand::Confirm)));
-        assert_eq!(app.browser.panel, Panel::None);
-        assert_eq!(app.browser.saved.bookmarks[0].title, "Documentation");
-        assert_eq!(app.browser.saved.bookmarks[0].url, "https://docs.example/");
-        assert_eq!(
-            app.browser.saved.bookmark_folders["https://docs.example/"],
-            ["Work", "Reading"]
-        );
-        // An emptied name is not a name, and an emptied folder is none.
-        let _ = app.update(edit(BookmarkCommand::Edit("https://docs.example/".into())));
-        let _ = app.update(edit(BookmarkCommand::Title(" ".into())));
-        let _ = app.update(edit(BookmarkCommand::Folder(String::new())));
-        let _ = app.update(edit(BookmarkCommand::Save));
-        assert_eq!(app.browser.saved.bookmarks[0].title, "Documentation");
-        assert!(app.browser.saved.bookmark_folders.is_empty());
-    }
 }

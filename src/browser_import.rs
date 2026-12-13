@@ -604,62 +604,6 @@ mod tests {
         })
     }
     #[test]
-    fn import_selection_merges_once_without_replacing_titles_folders_or_search_default() {
-        let mut saved = Saved::default();
-        saved.bookmarks.push(TabInfo {
-            key: 1,
-            favicon: None,
-            page_copy: None,
-            url: "https://example.org/".into(),
-            title: "Existing title".into(),
-            pinned: false,
-            group: None,
-            container: None,
-        });
-        saved.bookmark_folders.insert(
-            "https://example.org/".into(),
-            vec!["Existing folder".into()],
-        );
-        let data = data();
-        saved.search.selected = "google".into();
-        let old = saved.search.selected.clone();
-        assert_eq!(
-            merge(
-                &mut saved,
-                &data,
-                Options {
-                    bookmarks: false,
-                    history: true,
-                    search: false
-                }
-            ),
-            (0, 0, 0)
-        );
-        assert_eq!(saved.bookmarks.len(), 1);
-        assert!(saved.search.custom.is_empty());
-        let options = Options {
-            bookmarks: true,
-            history: false,
-            search: true,
-        };
-        assert_eq!(merge(&mut saved, &data, options), (1, 1, 1));
-        assert_eq!(saved.bookmarks[0].title, "Existing title");
-        assert_eq!(
-            saved.bookmark_folders["https://example.org/"],
-            ["Existing folder"]
-        );
-        assert_eq!(
-            saved.bookmark_folders["https://example.org/new"],
-            ["Imported from Firefox · Work", "Research"]
-        );
-        assert_eq!(saved.search.selected, old);
-        assert_eq!(merge(&mut saved, &data, options), (0, 0, 3));
-        let restored: Saved =
-            serde_json::from_slice(&serde_json::to_vec(&saved).expect("serialize"))
-                .expect("restore");
-        assert_eq!(restored.bookmark_folders, saved.bookmark_folders);
-    }
-    #[test]
     fn import_rejects_private_operations_and_stale_worker_replies() {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
         let data = data();

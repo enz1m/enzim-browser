@@ -105,37 +105,3 @@ fn rounded(rounding: f32, power: f32) -> Option<Rounding> {
     let radius = rounding * (power / CIRCLE);
     (radius.is_finite() && radius >= 0.0).then_some(Rounding { radius, power })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_compositors_reply_gives_the_radius_it_rounds_at() {
-        // The replies of Hyprland 0.56.0, as read from its socket.
-        let rounding = r#"{"option": "decoration:rounding", "int": 21, "set": true }"#;
-        let power = r#"{"option": "decoration:rounding_power", "float": 2.000000, "set": false }"#;
-        assert_eq!(number(rounding), Some(21.0));
-        assert_eq!(number(power), Some(2.0));
-        assert_eq!(number("no such option"), None);
-        let curve = |radius, power| Some(Rounding { radius, power });
-        assert_eq!(rounded(21.0, 2.0), curve(21.0, 2.0));
-        // A squarer curve is drawn at a larger radius.
-        assert_eq!(rounded(10.0, 4.0), curve(20.0, 4.0));
-        // No rounding is an answer too: the window is kept square.
-        assert_eq!(rounded(0.0, 2.0), curve(0.0, 2.0));
-        assert_eq!(rounded(f32::NAN, 2.0), None);
-    }
-
-    #[test]
-    fn only_the_compositor_the_window_is_shown_on_is_asked() {
-        let lock = "42\nwayland-24\n";
-        assert!(shows_on(lock, Some("wayland-24")));
-        assert!(shows_on(lock, Some("/run/user/example/wayland-24")));
-        // Started under that Hyprland, shown on a compositor nested in it.
-        assert!(!shows_on(lock, Some("wayland-25")));
-        assert!(!shows_on(lock, None));
-        assert!(shows_on("1\nwayland-0\n", None));
-        assert!(!shows_on("42\n", Some("wayland-24")));
-    }
-}

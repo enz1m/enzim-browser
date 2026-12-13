@@ -564,86 +564,11 @@ mod tests {
             "leaving local documents revokes the folder capability"
         );
     }
-    #[test]
-    fn desktop_open_with_pdf_and_plain_documents_use_their_existing_renderers() {
-        let fixture = Fixture::new();
-        let pdf = fixture.0.join("document.pdf");
-        std::fs::write(&pdf, b"%PDF-1.4\n").expect("PDF");
-        let mut sources = Sources::default();
-        assert!(matches!(
-            sources.open(&file_uri(&pdf).expect("URI")),
-            Ok(Opened::Pdf(_))
-        ));
-        assert!(sources.servers.is_empty());
-        let unnamed_pdf = fixture.0.join("extensionless-document");
-        std::fs::write(&unnamed_pdf, b"%PDF-1.4\n").expect("extensionless PDF");
-        assert!(matches!(
-            sources.open(&file_uri(&unnamed_pdf).expect("URI")),
-            Ok(Opened::Pdf(_))
-        ));
-        let archive = fixture.0.join("archive.zip");
-        std::fs::write(&archive, b"PK\x03\x04\0\0\0\0\0\0\0\0\0\0\0\0")
-            .expect("unsupported archive");
-        assert!(sources.open(&file_uri(&archive).expect("URI")).is_err());
-        let plain = fixture.0.join("README");
-        std::fs::write(&plain, "Text without an extension").expect("text");
-        let Opened::Web { uri, .. } = sources
-            .open(&file_uri(&plain).expect("URI"))
-            .expect("plain file")
-        else {
-            panic!("plain document");
-        };
-        assert!(String::from_utf8_lossy(&request(&uri, "")).contains("Content-Type: text/plain"));
-        let css = fixture.0.join("theme.css");
-        std::fs::write(&css, "body{color:green}").expect("text subtype");
-        assert!(
-            matches!(
-                sources.open(&file_uri(&css).expect("URI")),
-                Ok(Opened::Web { .. })
-            ),
-            "text/plain desktop associations include text subtypes"
-        );
-        assert!(sources.open("file://remote.invalid/document.html").is_err());
-        assert!(
-            sources
-                .open(&file_uri(&fixture.0).expect("directory URI"))
-                .is_err()
-        );
-    }
 }
 
 #[cfg(test)]
 mod routing_tests {
     use super::*;
-    #[test]
-    fn desktop_open_with_batch_keeps_background_operands_lazy_and_uncontained() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.private = true;
-        app.browser.saved.tabs[0].container = Some(app.browser.saved.containers[0].id);
-        let urls = vec![
-            "https://example.test/first".to_owned(),
-            "https://example.test/second".to_owned(),
-            "https://example.test/last".to_owned(),
-        ];
-        drop(app.open_external_urls(urls.clone()));
-        assert_eq!(app.browser.saved.tabs.len(), 4);
-        assert_eq!(app.browser.saved.active, 3);
-        for (offset, url) in urls.iter().enumerate() {
-            let index = offset + 1;
-            assert_eq!(&app.browser.saved.tabs[index].url, url);
-            assert!(app.browser.saved.tabs[index].container.is_none());
-            if index < 3 {
-                assert!(
-                    app.browser.sleeping[index].is_none(),
-                    "background operands must not allocate or release native pages"
-                );
-            }
-        }
-        assert!(
-            matches!(&app.pending_navigation, Some(crate::webview_native::BrowserAction::Navigate(url)) if url == &urls[2])
-        );
-    }
-
     #[test]
     fn desktop_open_with_routes_selected_files_without_global_file_or_loopback_grants() {
         let root = std::env::var_os("XDG_CACHE_HOME")

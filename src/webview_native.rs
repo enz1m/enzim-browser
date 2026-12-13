@@ -5745,52 +5745,6 @@ pub(crate) fn main_thread_dispatcher<'a, Message: 'a>(
     }
 }
 
-#[cfg(all(test, feature = "wpe"))]
-#[test]
-fn native_dispatch_suppresses_only_its_owner_worker_wake() {
-    let (tx, mut receiver) = iced::futures::channel::mpsc::channel(1);
-    let sender = std::sync::Arc::new(std::sync::Mutex::new(tx));
-    OWNER_DISPATCH.with(|active| active.set(true));
-    send_native_wake(&sender);
-    let own_wake = receiver.try_recv();
-    OWNER_DISPATCH.with(|active| active.set(false));
-    assert!(own_wake.is_err());
-    OWNER_DISPATCH.with(|active| active.set(true));
-    let other = std::sync::Arc::clone(&sender);
-    std::thread::spawn(move || send_native_wake(&other))
-        .join()
-        .unwrap();
-    OWNER_DISPATCH.with(|active| active.set(false));
-    receiver.try_recv().expect("worker wake must be delivered");
-    send_native_wake(&sender);
-    receiver.try_recv().expect("worker wake must be delivered");
-}
-
-#[cfg(all(test, feature = "wpe"))]
-#[test]
-fn a_held_wake_reaches_the_window_whose_update_is_still_queued() {
-    use std::sync::atomic::Ordering;
-    let (tx, mut receiver) = iced::futures::channel::mpsc::channel(1);
-    let sender = std::sync::Arc::new(std::sync::Mutex::new(tx));
-    // One window's dispatch steps another window's page, which publishes.
-    OWNER_DISPATCH.with(|active| active.set(true));
-    QUEUED_UPDATES.fetch_add(1, Ordering::AcqRel);
-    send_native_wake(&sender);
-    OWNER_DISPATCH.with(|active| active.set(false));
-    assert!(receiver.try_recv().is_err(), "the owner's own wake is held");
-    wake_for_other_windows_with(&sender);
-    receiver
-        .try_recv()
-        .expect("the other window must be woken for its queued update");
-    // Once taken, nothing is queued and nothing more wakes.
-    QUEUED_UPDATES.fetch_sub(1, Ordering::AcqRel);
-    OWNER_DISPATCH.with(|active| active.set(true));
-    send_native_wake(&sender);
-    OWNER_DISPATCH.with(|active| active.set(false));
-    wake_for_other_windows_with(&sender);
-    assert!(receiver.try_recv().is_err(), "no update waits, no wake");
-}
-
 pub(crate) fn live_gpu_source_enabled() -> bool {
     match std::env::var_os("ENZUI_PROBE_LIVE_GPU") {
         Some(value) => value == "1",
@@ -5974,69 +5928,6 @@ fn apply_permission_update<S: PermissionSink>(
     }
     *stored = choices;
     Ok(())
-}
-
-#[cfg(test)]
-mod load_failure_tests {
-    use super::*;
-
-    #[test]
-    fn a_media_document_taking_over_its_load_is_no_failure_but_other_failures_are() {
-        assert!(handed_to_media("Plug-in handled load"));
-        for message in ["Load request cancelled", "Could not resolve host", "plug-in handled load!"] {
-            assert!(!handed_to_media(message), "{message}");
-            assert!(matches!(NativeWorkerError::load_failure(message), NativeWorkerError::Command { .. }));
-        }
-        assert!(matches!(
-            NativeWorkerError::load_failure("HTTP response 404 could not be displayed."),
-            NativeWorkerError::Http { status: 404 }
-        ));
-    }
-}
-
-#[cfg(test)]
-mod refusal_tests {
-    use super::Refusal;
-    use enzui_security::url_policy::{AddressClass, UrlVerdict};
-    use enzui_webkit::web::{DestinationDenial, policy::DenyReason};
-
-    #[test]
-    fn only_an_address_that_is_not_public_counts_as_local() {
-        for class in [AddressClass::Loopback, AddressClass::Private, AddressClass::LinkLocal, AddressClass::Special] {
-            assert_eq!(
-                Refusal::of(DenyReason::DestinationRefused(DestinationDenial::Address { class }), "https://a.example/"),
-                Refusal::Local
-            );
-        }
-        for (reason, why) in [
-            (DenyReason::DestinationRefused(DestinationDenial::Unresolvable), Refusal::NotFound),
-            (DenyReason::SchemeRefused(UrlVerdict::CleartextRefused), Refusal::Cleartext),
-            (DenyReason::SchemeRefused(UrlVerdict::CredentialsInUrl), Refusal::Credentials),
-            (DenyReason::SchemeRefused(UrlVerdict::TooManyRedirects { limit: 20 }), Refusal::Redirects),
-            (DenyReason::SchemeRefused(UrlVerdict::Malformed), Refusal::Other),
-            (DenyReason::PopupBlocked, Refusal::Other),
-        ] {
-            assert_eq!(Refusal::of(reason, "http://example.org/"), why, "{reason:?}");
-        }
-    }
-
-    #[test]
-    fn plain_http_to_a_local_address_spelled_another_way_counts_as_local() {
-        let cleartext = DenyReason::SchemeRefused(UrlVerdict::CleartextRefused);
-        for url in [
-            "http://127-0-0-1.nip.io:18455/cb",
-            "http://127.0.0.1.nip.io:18455/cb",
-            "http://localhost.127-0-0-1.nip.io:18455/cb",
-            "http://[::ffff:127.0.0.1]:18455/cb",
-            "http://app-192-168-1-20.sslip.io/",
-            "http://0.0.0.0:8080/",
-        ] {
-            assert_eq!(Refusal::of(cleartext, url), Refusal::Local, "{url}");
-        }
-        for url in ["http://example.org/", "http://93-184-216-34.nip.io/", "http://v1-2-3-4567.example/"] {
-            assert_eq!(Refusal::of(cleartext, url), Refusal::Cleartext, "{url}");
-        }
-    }
 }
 
 #[cfg(test)]

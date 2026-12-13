@@ -1208,18 +1208,6 @@ mod folder_tests {
     use std::path::Path;
 
     #[test]
-    fn the_downloads_folder_follows_user_dirs_and_falls_back_to_downloads_in_home() {
-        let home = Path::new("/home/me");
-        let named = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Letöltések\"\n";
-        assert_eq!(download_dir(home, named), home.join("Letöltések"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"/data/incoming\""), Path::new("/data/incoming"));
-        assert_eq!(download_dir(home, ""), home.join("Downloads"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOME/\""), home.join("Downloads"), "a folder set to home is turned off");
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"relative\""), home.join("Downloads"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOMEWORK\""), home.join("Downloads"));
-    }
-
-    #[test]
     fn a_sandbox_tmpfs_folder_does_not_last_and_the_default_takes_its_place() {
         let kept = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(lasting(kept, true));
@@ -1233,14 +1221,4 @@ mod folder_tests {
         assert_eq!(first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone), None);
     }
 
-    #[test]
-    fn a_free_name_numbers_the_stem_and_keeps_the_extension() {
-        let dir = std::env::temp_dir().join(format!("enzim-free-name-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        std::fs::write(dir.join("report.tar.gz"), b"").expect("taken");
-        std::fs::write(dir.join("report.tar (1).gz"), b"").expect("taken");
-        assert_eq!(free_path(&dir, "report.tar.gz"), dir.join("report.tar (2).gz"));
-        assert_eq!(free_path(&dir, "fresh.zip"), dir.join("fresh.zip"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

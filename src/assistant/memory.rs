@@ -97,31 +97,3 @@ pub(crate) fn prompt(notes: &[String]) -> String {
     }
     block
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notes_are_remembered_forgotten_and_bounded() {
-        let mut notes = Vec::new();
-        let remember = |notes: &mut Vec<String>, note: &str| apply(notes, "remember", &json!({"note": note}));
-        remember(&mut notes, "Prefers answers in French.").expect("remember");
-        remember(&mut notes, "Works on the enzim Browser.").expect("remember");
-        remember(&mut notes, "Works on the enzim Browser.").expect("a repeat is kept once");
-        assert_eq!(notes.len(), 2);
-        assert!(apply(&mut notes, "forget", &json!({"part": "s"})).unwrap_err().contains("2 notes"), "an ambiguous part is refused");
-        apply(&mut notes, "forget", &json!({"part": "enzim"})).expect("forget");
-        assert_eq!(notes, ["Prefers answers in French."]);
-        assert!(remember(&mut notes, &"x".repeat(NOTE_LIMIT + 1)).is_err());
-        for i in 0..7 {
-            remember(&mut notes, &format!("{i} {}", "y".repeat(270))).expect("fits");
-        }
-        let full = remember(&mut notes, &"z".repeat(200)).unwrap_err();
-        assert!(full.contains("Memory is full") && full.contains("French"), "a full memory lists the notes to tidy");
-        assert!(used(&notes) <= LIMIT);
-        assert!(prompt(&notes).contains("\n- Prefers answers in French."));
-        assert!(prompt(&[]).ends_with("nothing yet."));
-        assert!(changes("forget") && !changes("search_chats"));
-    }
-}

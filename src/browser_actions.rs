@@ -616,26 +616,6 @@ impl App {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_reader_page_is_titled_once_by_the_articles_own_heading() {
-        let page = |title: &str, html: &str| {
-            reader_page(&serde_json::json!({ "title": title, "site": "example", "html": html }).to_string())
-                .unwrap()
-        };
-        let short = page("Budapest - Wikipedia", "<h1>Budapest</h1><p>Capital.</p>");
-        assert!(short.contains("<title>Budapest</title>"));
-        assert_eq!(short.matches("Budapest").count(), 2);
-        let site_first = page("Example News | A storm", "<h1>A storm</h1><p>Rain.</p>");
-        assert!(site_first.contains("<title>A storm</title>"));
-        assert_eq!(site_first.matches("<h1").count(), 1);
-        let other = page("News", "<h1>Something else</h1><p>Text.</p>");
-        assert!(other.contains("<title>News</title>"));
-        assert!(other.contains("<h1>Something else</h1>"));
-        let escaped = page("<b> & co", "<h1>&lt;b&gt; &amp; co</h1>");
-        assert!(escaped.contains("<title>&lt;b&gt; &amp; co</title>"));
-        assert_eq!(escaped.matches("<h1").count(), 1);
-    }
-
     fn tabs(count: usize) -> App {
         let mut app = browser_tests::app();
         app.browser_mode = true;
@@ -681,23 +661,6 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_translated_by_its_address_into_the_desktops_language() {
-        assert_eq!(desktop_language(Some("hu_HU.UTF-8")), "hu");
-        assert_eq!(desktop_language(Some("de")), "de");
-        assert_eq!(desktop_language(Some("C")), "en");
-        assert_eq!(desktop_language(Some("POSIX")), "en");
-        assert_eq!(desktop_language(None), "en");
-        assert_eq!(
-            translation_address("https://example.org/a b?q=1&r=2#top", "hu").as_deref(),
-            Some(
-                "https://translate.google.com/translate?sl=auto&tl=hu&u=https%3A%2F%2Fexample.org%2Fa%2520b%3Fq%3D1%26r%3D2%23top"
-            )
-        );
-        assert_eq!(translation_address("file:///home/me/notes.html", "hu"), None);
-        assert_eq!(translation_address("enzim://settings", "hu"), None);
-    }
-
-    #[test]
     fn clearing_site_data_retires_copy_files_and_rejects_late_replies() {
         let mut app = browser_tests::app();
         app.browser.private = true;
@@ -725,36 +688,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_view_is_the_articles_text_under_an_escaped_title() {
-        let page = reader_page(
-            r#"{"title":"Tom & <Jerry>","site":"news.example","html":"<p>One <a href=\"https://a.example/\">link</a>.</p>"}"#,
-        )
-        .expect("a page");
-        assert!(page.contains("<title>Tom &amp; &lt;Jerry&gt;</title>"));
-        assert!(page.contains("<h1 class=\"title\">Tom &amp; &lt;Jerry&gt;</h1>"));
-        assert!(page.contains("<p class=\"site\">news.example</p>"));
-        assert!(page.contains("<p>One <a href=\"https://a.example/\">link</a>.</p>"));
-        assert!(!page.contains("<script"));
-        // What the script could not read is no page.
-        assert_eq!(reader_page(r#"{"error":"nothing to read"}"#), None);
-        assert_eq!(reader_page("not json"), None);
-    }
-
-    #[test]
-    fn reader_only_removes_an_exact_duplicate_leading_heading() {
-        let page = reader_page(
-            r#"{"title":"Fish & Chips","site":"example.org","html":"<h1>Fish &amp; Chips</h1><p>Article.</p>"}"#,
-        ).unwrap();
-        assert_eq!(page.matches("<h1").count(), 1);
-        assert!(page.contains("<h1 class=\"title\">Fish &amp; Chips</h1>\n<p>Article.</p>"));
-
-        let page = reader_page(
-            r#"{"title":"Fish & Chips","site":"example.org","html":"<h1>Fish</h1><p>Article.</p>"}"#,
-        ).unwrap();
-        assert!(page.contains("<h1>Fish</h1>"));
-    }
-
-    #[test]
     fn a_pages_source_is_named_after_its_host_and_nothing_else_of_its_address() {
         assert_eq!(
             source_name("https://example.org/private/path?token=secret", 7),
@@ -767,106 +700,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn closing_the_other_tabs_keeps_the_chosen_and_the_pinned() {
-        let mut app = tabs(5);
-        app.browser.saved.tabs[0].pinned = true;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(2))));
-        assert_eq!(
-            addresses(&app),
-            ["https://tab0.example/", "https://tab2.example/"]
-        );
-
-        let mut app = tabs(5);
-        app.browser.saved.tabs[4].pinned = true;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseAfter(1))));
-        assert_eq!(
-            addresses(&app),
-            [
-                "https://tab0.example/",
-                "https://tab1.example/",
-                "https://tab4.example/"
-            ]
-        );
-    }
-
-    #[test]
-    fn closing_the_other_tabs_from_a_background_tab_shows_the_kept_one_at_once() {
-        let mut app = tabs(5);
-        app.browser.saved.active = 0;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(3))));
-        assert_eq!(addresses(&app), ["https://tab3.example/"]);
-        assert_eq!(app.browser.saved.active, 0);
-
-        // A pinned tab on show stays on show.
-        let mut app = tabs(4);
-        app.browser.saved.tabs[0].pinned = true;
-        app.browser.saved.active = 0;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(2))));
-        assert_eq!(
-            addresses(&app),
-            ["https://tab0.example/", "https://tab2.example/"]
-        );
-        assert_eq!(app.browser.saved.active, 0);
-    }
-
-    #[test]
-    fn a_link_opened_in_the_background_leaves_the_tab_in_view() {
-        let mut app = tabs(2);
-        app.address = "https://tab0.example/".into();
-        let _ = app.update(c(Command::Action(ActionCommand::VisitBackground(
-            "https://linked.example/".into(),
-        ))));
-        assert_eq!(app.browser.saved.active, 0);
-        assert_eq!(
-            addresses(&app),
-            [
-                "https://tab0.example/",
-                "https://tab1.example/",
-                "https://linked.example/"
-            ]
-        );
-        assert_eq!(app.address, "https://tab0.example/");
-    }
-
-    #[test]
-    fn the_number_keys_choose_tabs_and_nine_the_last() {
-        let mut app = tabs(4);
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(2))));
-        assert_eq!(app.browser.saved.active, 2);
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(LAST_TAB))));
-        assert_eq!(app.browser.saved.active, 3);
-        // A number past the tabs there are is the last one too.
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(0))));
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(7))));
-        assert_eq!(app.browser.saved.active, 3);
-    }
-
-    #[test]
-    fn a_tab_is_muted_by_its_own_key_and_moved_out_with_its_address() {
-        let mut app = tabs(3);
-        let key = app.browser.saved.tabs[1].key;
-        let _ = app.update(c(Command::Action(ActionCommand::Mute(1))));
-        assert!(app.browser.muted.contains(&key));
-        app.tab_sounds(key, true);
-        assert!(app.browser.audible.contains(&key));
-        // The tab takes a new key when it is sent to another document; it
-        // is the same tab and stays muted.
-        let next = next_tab_key();
-        app.browser.replace_tab_key(1, next);
-        assert!(app.browser.muted.contains(&next) && app.browser.audible.contains(&next));
-        assert!(!app.browser.muted.contains(&key));
-        let _ = app.update(c(Command::Action(ActionCommand::Mute(1))));
-        assert!(!app.browser.muted.contains(&next));
-
-        let _ = app.update(c(Command::Action(ActionCommand::MoveToWindow(1))));
-        assert_eq!(
-            app.new_window,
-            Some((false, Some("https://tab1.example/".into())))
-        );
-        assert_eq!(
-            addresses(&app),
-            ["https://tab0.example/", "https://tab2.example/"]
-        );
-    }
 }

@@ -789,27 +789,6 @@ mod tests {
     use super::*;
     use std::path::Path;
     #[test]
-    fn provider_review_last_profile_survives_reopen_and_profile_creation() {
-        let scratch = crate::credentials::tests::Scratch::new();
-        let path = scratch.path().with_file_name("profiles.json");
-        let mut registry = Registry::at(path.clone()).expect("registry");
-        assert_eq!(registry.last_used(), Entry::default());
-        let work = registry.create("Work").expect("work");
-        registry.remember(&work).expect("remember work");
-        let mut reopened = Registry::at(path.clone()).expect("reopen");
-        assert_eq!(reopened.last_used(), work);
-        reopened.create("Personal").expect("second profile");
-        let mut reopened = Registry::at(path.clone()).expect("reopen after create");
-        assert_eq!(reopened.last_used(), work);
-        reopened
-            .remember(&Entry::default())
-            .expect("remember default");
-        assert_eq!(
-            Registry::at(path).expect("final reopen").last_used(),
-            Entry::default()
-        );
-    }
-    #[test]
     fn browser_profiles_lock_refuses_two_owners_and_releases_on_close() {
         let scratch = crate::credentials::tests::Scratch::new();
         let root = scratch

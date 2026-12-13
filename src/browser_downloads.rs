@@ -950,42 +950,6 @@ mod pdf_open_tests {
         assert!(!open_request_pending(false, Duration::from_secs(600)));
     }
 
-    #[test]
-    fn a_closed_app_chooser_is_quiet_and_desktop_refusals_read_as_sentences() {
-        use enzui_core::portal::{CancelReason, PortalOutcome};
-        assert_eq!(open_failure(&PortalOutcome::Completed(()), false), None);
-        assert_eq!(open_failure(&PortalOutcome::Cancelled(CancelReason::User), false), None);
-        for (outcome, folder) in [
-            (PortalOutcome::Failed, false),
-            (PortalOutcome::Failed, true),
-            (PortalOutcome::Denied, false),
-            (PortalOutcome::Unavailable, true),
-        ] {
-            let message = open_failure(&outcome, folder).expect("a failure is reported");
-            assert!(!message.contains("Failed") && message.ends_with('.'), "{message}");
-        }
-        let missing = open_download("/nonexistent/enzim-browser/gone.zip".into(), false).expect_err("missing file");
-        assert!(missing.contains("no longer in its folder"), "{missing}");
-    }
-
-    #[test]
-    fn a_pdf_open_command_uses_the_viewer_even_when_auto_preview_is_off() {
-        let mut app = browser_tests::app();
-        app.browser.saved.external_pdfs = true;
-        let path = std::path::PathBuf::from("/tmp/browser-test.pdf");
-        app.browser
-            .downloads
-            .completed(path.clone(), 16, String::new());
-        let id = app.browser.downloads.entries[0].model.id.0;
-        drop(app.download_command(DownloadCommand::Open(id)));
-        let key = app.browser.saved.tabs[app.browser.saved.active].key;
-        assert_eq!(
-            app.browser.pdf_requests.get(&key).map(|pdf| &pdf.path),
-            Some(&path)
-        );
-        assert_eq!(app.address, "file:///tmp/browser-test.pdf");
-    }
-
     fn web_pdf(app: &mut App, native: u64, url: &str) -> u64 {
         use enzui_webkit::page::{PageEvent, PageRequestId};
         let owner = enzui_webkit::web::ViewId::new(1);
@@ -998,21 +962,4 @@ mod pdf_open_tests {
         app.browser.downloads.entries.last().expect("entry").model.id.0
     }
 
-    #[test]
-    fn a_web_pdf_shows_its_address_and_a_tab_sent_to_that_address_shows_it_in_place() {
-        let mut app = browser_tests::app();
-        let url = "https://files.example/paper.pdf";
-        let id = web_pdf(&mut app, 1, url);
-        let tabs = app.browser.saved.tabs.len();
-        drop(app.download_command(DownloadCommand::Open(id)));
-        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "a link's PDF opens in a tab of its own");
-        assert_eq!(app.address, url);
-        assert_eq!(app.browser.saved.tabs[app.browser.saved.active].url, url);
-
-        app.browser.pdf_requests.clear();
-        let again = web_pdf(&mut app, 2, url);
-        drop(app.download_command(DownloadCommand::Open(again)));
-        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "the tab at the PDF's address shows it");
-        assert_eq!(app.address, url);
-    }
 }

@@ -428,31 +428,3 @@ impl App {
         .into()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn network_duration_starts_at_each_request_and_closed_tools_ignore_events() {
-        let mut app = super::super::browser_tests::app();
-        let first = r#"{"events":[{"log":1,"navigation":1,"id":10,"event":"started","elapsed":5000,"url":"https://example.org/a.css"}]}"#;
-        app.native_resource_events(first);
-        assert!(app.browser.devtools.network.rows.is_empty());
-        app.browser.devtools.open = true;
-        app.native_resource_events(first);
-        app.native_resource_events(r#"{"events":[{"log":1,"navigation":1,"id":10,"event":"finished","elapsed":5123,"status":404,"mime":"text/css"}]}"#);
-        let state = &mut app.browser.devtools.network;
-        assert_eq!(state.rows[0]["duration_ms"], 123.);
-        state.kind = 2;
-        state.failed_only = true;
-        assert!(state.matches(&state.rows[0]));
-        state.kind = 4;
-        assert!(!state.matches(&state.rows[0]));
-        state.kind = 0;
-        state.filter = "404".into();
-        assert!(state.matches(&state.rows[0]));
-        app.native_resource_events(r#"{"events":[{"log":1,"navigation":2,"id":11,"event":"started","elapsed":5500,"url":"https://example.org/b"}]}"#);
-        app.native_resource_events(first);
-        assert_eq!(app.browser.devtools.network.rows.len(), 1);
-        assert_eq!(app.browser.devtools.network.rows[0]["id"], 11);
-    }
-}

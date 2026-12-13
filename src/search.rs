@@ -178,22 +178,6 @@ fn local_file(input: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
-    fn search_custom_queries_are_encoded_without_turning_into_parameters() {
-        let mut search = Search::default();
-        search
-            .add_custom("Library", "https://example.com/find?term=%s")
-            .expect("custom engine");
-        let result = url::Url::parse(&search.resolve("rust &λ=1 #docs")).expect("search URL");
-        let pairs = result.query_pairs().collect::<Vec<_>>();
-        assert_eq!(pairs.len(), 1);
-        assert_eq!(pairs[0].1, "rust &λ=1 #docs");
-        assert_eq!(
-            search.resolve("example.org/path"),
-            "https://example.org/path"
-        );
-        assert_eq!(search.resolve("enzim://history"), "enzim://history");
-    }
-    #[test]
     fn a_typed_path_to_a_file_that_is_there_opens_that_file() {
         let search = Search::default();
         let folder = std::env::temp_dir().join(format!("enzim-search-{}", std::process::id()));

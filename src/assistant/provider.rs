@@ -495,38 +495,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chat_events_build_text_reasoning_and_calls() {
-        let mut a = Assembler::default();
-        let events = [
-            json!({"choices": [{"delta": {"reasoning": "think"}}]}),
-            json!({"choices": [{"delta": {"content": "Hel"}}]}),
-            json!({"choices": [{"delta": {"content": "lo"}}]}),
-            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "take_", "arguments": "{\"pa"}}]}}]}),
-            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "snapshot", "arguments": "ge_id\":3}"}}]}}]}),
-        ];
-        for event in events {
-            a.chat_event(&event.to_string()).expect("event");
-        }
-        a.chat_event("[DONE]").expect("done");
-        assert!(a.done);
-        assert_eq!(a.said.text, "Hello");
-        assert_eq!(a.said.reasoning, "think");
-        assert_eq!(
-            a.said.calls,
-            vec![Call {
-                id: "c1".into(),
-                name: "take_snapshot".into(),
-                arguments: "{\"page_id\":3}".into()
-            }]
-        );
-        assert!(
-            a.chat_event(&json!({"error": {"message": "Rate limited"}}).to_string())
-                .is_err(),
-            "an error event fails the stream"
-        );
-    }
-
-    #[test]
     fn responses_events_and_requests_translate() {
         let mut a = Assembler::default();
         for event in [

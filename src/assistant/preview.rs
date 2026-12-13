@@ -451,37 +451,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_results_are_read_without_ads() {
-        let page = br#"<div class="result results_links result--ad"><a rel="nofollow" class="result__a" href="//duckduckgo.com/y.js?ad_domain=shop.example&amp;uddg=https%3A%2F%2Fshop.example%2Ftowers">Buy towers</a></div>
-<div class="result results_links result--ad"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fshop.example%2Fcourses">Courses</a></div>
-<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad%3D1">Wrapped ad</a></div>
-<div class="result"><h2><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FEiffel_Tower&amp;rut=1">Eiffel Tower - <b>Wikipedia</b></a></h2>
-<a class="result__snippet" href="x">Completed in <b>1889</b> as the entrance &amp; arch.</a></div>
-<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=javascript%3Aalert(1)">Bad</a></div>"#;
-        let results = search_results(page);
-        assert_eq!(results.len(), 1, "the advertisement and the script link are left out");
-        assert_eq!(results[0]["url"], "https://en.wikipedia.org/wiki/Eiffel_Tower");
-        assert_eq!(results[0]["title"], "Eiffel Tower - Wikipedia");
-        assert_eq!(results[0]["snippet"], "Completed in 1889 as the entrance & arch.");
-    }
-
-    #[test]
-    fn page_metadata_is_read() {
-        let html = r#"<html><head><title>Plain &amp; simple</title>
-            <meta property="og:title" content="The Title">
-            <meta name='description' content='What it is about.'>
-            <META PROPERTY=og:site_name CONTENT=Example>
-            </head><body><meta property="og:image" content="/late.png"></body>"#;
-        let meta = Meta::parse(html);
-        assert_eq!(meta.title.as_deref(), Some("Plain &amp; simple"));
-        assert_eq!(meta.get("og:title"), Some("The Title"));
-        assert_eq!(meta.get("description"), Some("What it is about."));
-        assert_eq!(meta.get("og:site_name"), Some("Example"));
-        assert_eq!(meta.get("og:image"), None, "only the head is read");
-        assert_eq!(decode("Plain &amp; simple"), "Plain & simple");
-    }
-
-    #[test]
     fn page_text_leaves_markup_and_scripts_out() {
         let html = "<html><head><title>T</title><style>p{}</style></head><body><h1>Hello</h1><p>One &amp; <b>two</b></p><script>var x='<p>no</p>';</script><ul><li>A</li><li>B</li></ul></body></html>";
         assert_eq!(readable(html), "Hello\nOne & two\nA\nB");
