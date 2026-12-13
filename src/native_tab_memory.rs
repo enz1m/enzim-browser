@@ -329,7 +329,6 @@ impl Worker {
             &replacement.session,
             address.unwrap_or_default(),
             false,
-            &replacement.default_user_agent,
         );
         replacement
             .configure_permissions(self.permission_choices.clone())
@@ -381,7 +380,6 @@ impl Worker {
                         &worker.session,
                         retry_url.as_deref().or_else(|| page.uri()).unwrap_or_default(),
                         worker.developer_tools,
-                        &worker.default_user_agent,
                     );
                     let _ = if let Some(url) = &retry_url {
                         worker.session.begin_load_uri(url)

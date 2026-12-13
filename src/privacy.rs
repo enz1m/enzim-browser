@@ -135,16 +135,9 @@ impl Privacy {
         session: &enzui_webkit::ffi::runtime::WebSession,
         address: &str,
         developer_tools: bool,
-        native_default_agent: &str,
     ) {
-        let mut policy = self.for_site(address);
-        if self.user_agent.is_empty()
-            && let Some(agent) =
-                crate::user_agent::site_compatibility_default(address, native_default_agent)
-        {
-            policy.user_agent = agent;
-        }
-        policy.apply_with_developer_tools(session, developer_tools);
+        self.for_site(address)
+            .apply_with_developer_tools(session, developer_tools);
     }
     pub(crate) fn blocking_for(&self, url: &str) -> usize {
         let ads = self.value_for("ads", url);
@@ -235,6 +228,24 @@ impl Privacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn video_sites_keep_native_identity_and_explicit_overrides() {
+        for origin in [
+            "https://www.youtube.com/watch?v=example",
+            "https://m.youtube.com/",
+            "https://www.youtube-nocookie.com/embed/example",
+            "https://example.org/",
+        ] {
+            for agent in ["", "Custom WebKit client"] {
+                let policy = Privacy {
+                    user_agent: agent.into(),
+                    ..Default::default()
+                };
+                assert_eq!(policy.for_site(origin).user_agent, agent, "{origin}");
+            }
+        }
+    }
+
     #[test]
     fn encrypted_media_is_opt_in_and_keeps_site_and_container_choices_separate() {
         let mut defaults: Privacy = serde_json::from_str("{}").expect("old privacy settings");

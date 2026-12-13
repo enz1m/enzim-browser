@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.34
+
+- YouTube uses the native WebKit platform identity to keep video playback running across tab switches.
+
 ## 0.1.33
 
 - Background tabs keep their media buffers while playing audio.

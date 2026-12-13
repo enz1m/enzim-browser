@@ -77,7 +77,6 @@ impl Worker {
             &self.session,
             address.as_deref().unwrap_or_default(),
             enabled,
-            &self.default_user_agent,
         );
         if enabled && self.resource_log.is_none() {
             match self.session.open_resource_log() {

@@ -1973,7 +1973,6 @@ mod real {
         download_requests: Vec<(String, crate::native_jobs::Job, std::time::Instant)>,
         profile: WebProfile,
         privacy: crate::privacy::Privacy,
-        default_user_agent: String,
         permission_choices: Vec<crate::site_permissions::Choice>,
         notifications_enabled: bool,
         filter_mode: std::rc::Rc<std::cell::Cell<Option<usize>>>,
@@ -3193,7 +3192,6 @@ mod real {
                 #[cfg(feature = "benchmark")]
                 super::trace_navigation("cosmetics-prepare-end");
             }
-            let default_user_agent = session.user_agent();
             session
                 .set_font_families("Times New Roman", "Times New Roman", "Arial", "monospace")
                 .map_err(|error| format!("browser font defaults: {error}"))?;
@@ -3317,7 +3315,6 @@ mod real {
                 filter_mode: Default::default(),
                 filter_generation: Default::default(),
                 privacy: Default::default(),
-                default_user_agent,
                 permission_choices: Vec::new(),
                 notifications_enabled: true,
                 pdf_job: None,
@@ -3478,7 +3475,6 @@ mod real {
                         &self.session,
                         address,
                         self.developer_tools,
-                        &self.default_user_agent,
                     );
                 }
             }
@@ -4894,7 +4890,6 @@ mod real {
                                     &worker.session,
                                     &url,
                                     worker.developer_tools,
-                                    &worker.default_user_agent,
                                 );
                                 #[cfg(feature = "benchmark")]
                                 super::trace_navigation("site-privacy-applied");
@@ -4916,7 +4911,6 @@ mod real {
                                     &worker.session,
                                     &url,
                                     worker.developer_tools,
-                                    &worker.default_user_agent,
                                 );
                                 worker.refresh_document_scripts(Some(&url));
                                 worker.session.resume_popup();
@@ -5051,7 +5045,6 @@ mod real {
                                     &worker.session,
                                     &address,
                                     worker.developer_tools,
-                                    &worker.default_user_agent,
                                 );
                                 worker.privacy = *privacy;
                                 Ok(())

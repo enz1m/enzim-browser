@@ -12,36 +12,6 @@ const FAMILIES: [&str; 6] = [
 ];
 const PLATFORMS: [&str; 5] = ["Linux", "Windows", "macOS", "Android", "iOS"];
 
-pub(crate) fn site_compatibility_default(address: &str, native: &str) -> Option<String> {
-    let url = url::Url::parse(address).ok()?;
-    if url.scheme() != "https"
-        || url.port_or_known_default() != Some(443)
-        || !matches!(
-            url.host_str(),
-            Some(
-                "youtube.com"
-                    | "www.youtube.com"
-                    | "m.youtube.com"
-                    | "music.youtube.com"
-                    | "youtube-nocookie.com"
-                    | "www.youtube-nocookie.com"
-            )
-        )
-        || !native.starts_with("Mozilla/5.0 (X11; Linux ")
-        || !native.contains("AppleWebKit/")
-        || !native.contains("Version/")
-        || !native.contains("Safari/")
-        || native.contains("Chrome/")
-    {
-        return None;
-    }
-    let (_, engine) = native.split_once(')')?;
-    // YouTube serves its legacy JavaScript bundle to Safari's Linux platform token.
-    Some(format!(
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7){engine}"
-    ))
-}
-
 #[derive(Clone, Debug)]
 pub(crate) enum Change {
     Browser(usize),
@@ -323,49 +293,4 @@ pub(crate) fn picker<'a>(
         );
     }
     body.into()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn youtube_compatibility_preserves_webkit_tokens_and_exact_origin_scope() {
-        let native = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15";
-        for host in [
-            "youtube.com",
-            "www.youtube.com",
-            "m.youtube.com",
-            "music.youtube.com",
-            "youtube-nocookie.com",
-            "www.youtube-nocookie.com",
-        ] {
-            let compatible =
-                site_compatibility_default(&format!("https://{host}/watch?v=example"), native)
-                    .expect("YouTube desktop compatibility");
-            assert_eq!(
-                compatible,
-                native.replacen("X11; Linux x86_64", "Macintosh; Intel Mac OS X 10_15_7", 1)
-            );
-            assert!(site_compatibility_default(&format!("https://{host}/"), &compatible).is_none());
-        }
-        for address in [
-            "http://www.youtube.com/",
-            "https://www.youtube.com:8443/",
-            "https://youtube.com.example.org/",
-            "https://example.org/?youtube.com",
-            "https://consent.youtube.com/",
-            "https://notyoutube.com/",
-        ] {
-            assert!(
-                site_compatibility_default(address, native).is_none(),
-                "{address}"
-            );
-        }
-        assert!(site_compatibility_default("https://www.youtube.com/", "explicit agent").is_none());
-        assert!(
-            site_compatibility_default("https://www.youtube.com/", &Identity::default().value())
-                .is_none()
-        );
-    }
-
 }

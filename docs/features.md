@@ -226,12 +226,8 @@ until it calls `requestPermission()`; that call applies the saved choice without
 another prompt. Scoped native permission-cache initialization is tracked in
 WPE #41.
 
-For YouTube’s standard HTTPS origins, the default Linux/WebKit identity uses
-a Safari-compatible platform token for compatibility. YouTube can serve ES5
-or ES2021 scripts in modular or monolithic form; the identity alone does not
-guarantee matching bundle bytes. Engine/version tokens and explicit user-agent overrides are preserved.
-Other sites retain the native default identity. The upstream platform-identity
-issue is tracked in WPE #82.
+YouTube uses the same native WebKit identity as other sites. Explicit user-agent
+choices still take precedence.
 
 The user-agent selector shares OS, browser and version choices between global
 privacy settings and containers. A container can inherit the global choice or
