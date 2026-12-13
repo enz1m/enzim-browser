@@ -142,18 +142,36 @@ Changing these visual fields does not expand an existing permission set. Legacy 
 keep their original canonical bytes. Compatible 1.2 updates preserve 1.1 rules and pins.
 Unknown layout fields and CSS values are rejected.
 
-## Future store integration
+## Store installation
 
-No URI handler is registered and no signing authority is configured.
-Reserve `enzim-extension://install/<id>` for an explicit handoff to a regular
-window. The handler should accept only a canonical package ID, resolve it
-against a trusted catalog, and refuse arbitrary download URLs or file paths.
+In a regular window use **Settings → Extensions → Browse store**. A trusted
+top-level HTTPS link such as
+`enzim-extension://install?id=reading-lamp&version=1.0` or the same address
+typed in the address bar can request native review. This is an internal
+Browser scheme. No OS handler, page API or web permission is registered.
+The default WebKit identity includes `EnzimBrowser/<version>`. Explicit
+user-agent overrides are preserved.
 
-The proposed entry point is `review_store_install(id, bytes, signature, verifier)`.
-Require `verifier.verify(id, bytes, signature)` to authenticate the exact bounded
-package bytes and expected publisher before parsing. Fail closed if verification
-is unavailable. Parse with `Manifest::parse_in(bytes, None)` to prohibit sibling
-files, check the signed ID and version against the manifest, then pass the
-snapshot to the same review flow as `ExtensionCommand::Loaded`. Carry verified
-provenance into the review and persist publisher identity for update checks.
-Keep the explicit install confirmation, disabled default and scope checks.
+The default build has no production root until launch. It rejects installation
+before making a store request. The **store-preview** Cargo feature is for
+debug builds with a disposable profile only. It pins the disposable preview
+root and uses `https://browser.enzim.dev/preview/dl/`. Production uses
+`https://browser.enzim.dev/dl/` and never activates preview packages.
+
+Browser fetches the catalogue and detached signature without browsing cookies
+or redirects. The pinned Ed25519 root authenticates the compact, sorted key
+record. The certified key authenticates the exact catalogue bytes. The browser
+checks both validity windows and persists the latest accepted issue time.
+It constructs the expected relative package path from the signed ID, version
+and digest. Size and SHA-256 must match before reading the single stored
+manifest. Format 1 validation and a comparison with the signed permissions,
+sites, action and network destinations precede review.
+
+New installs start disabled. Unsigned local packages cannot replace store
+entries. With store packages installed, one regular window checks daily and
+retries failed checks after an hour. A newer version from the same account,
+repository and owner with the same authority and publisher updates silently.
+Changes in scope or publisher name appear in Settings for fresh review.
+Confirming a changed scope clears grants and pins and leaves the new version
+off. A revoked entry is switched off, loses its grants and cannot be re-enabled.
+Removing it is still possible. Local extensions never join automatic updates.

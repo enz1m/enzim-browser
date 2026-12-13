@@ -19,6 +19,7 @@ default = ["wpe", "center"]
 center = ["dep:enzui-agent"]
 wpe = ["enzui-webview/wpe"]
 benchmark = ["wpe", "enzui-webview/diagnostics"]
+store-preview = []
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
@@ -29,6 +30,8 @@ roxmltree = "0.20"
 url = "2"
 tree_magic_mini = "=3.2.2"
 base64 = "0.22"
+openssl-sys = "0.9"
+crc32fast = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 iced = { workspace = true, features = ["x11", "wayland", "image-without-codecs"] }
 iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", default-features = false, features = ["fira-sans"] }

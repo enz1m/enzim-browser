@@ -1,6 +1,8 @@
 //! Browser-owned controls. A website cannot dispatch an extension command.
 use super::*;
-use crate::extensions::{Manifest, Registry};
+use crate::extensions::{Manifest, Registry, store};
+#[path = "extension_store_ui.rs"]
+mod store_ui;
 use std::sync::Arc;
 
 #[path = "extension_popup.rs"]
@@ -19,6 +21,8 @@ pub(crate) struct InstallReview {
     revision: String,
     manifest: Arc<Manifest>,
     replaces: Option<String>,
+    pub(super) package: Option<store::Package>,
+    reset: bool,
 }
 #[derive(Clone, Debug)]
 pub(crate) enum ExtensionCommand {
@@ -37,6 +41,9 @@ pub(crate) enum ExtensionCommand {
         resource: String,
         serial: u64,
     },
+    Store(store::Request),
+    CheckStore,
+    Checked(Option<store::Request>, Result<Arc<store::Batch>, String>),
     Choose,
     Install(String),
     CancelReview,
@@ -101,6 +108,15 @@ impl App {
         use ExtensionCommand::*;
         if self.browser.private {
             return Task::none();
+        }
+        match command {
+            Store(req) => return self.start_store(Some(req)),
+            CheckStore => return self.start_store(None),
+            Checked(target, result) => {
+                self.finish_store(target, result);
+                return Task::none();
+            }
+            _ => {}
         }
         if let Video(event) = command {
             return self.video_event(event);
@@ -190,14 +206,31 @@ impl App {
                     return Task::none();
                 };
                 let update = review.replaces.is_some();
-                let result = self
-                    .browser
-                    .saved
-                    .extensions
-                    .install(&review.revision, (*review.manifest).clone());
+                let reset = review.reset;
+                let saved = &mut self.browser.saved;
+                let result = if saved.extensions.revision() != review.revision {
+                    Err("Extensions changed. Review again.".into())
+                } else if let Some(package) = &review.package {
+                    saved
+                        .extensions
+                        .install_store(package, true, &saved.store_clock)
+                        .map(|()| {
+                            saved
+                                .store_clock
+                                .pending
+                                .retain(|r| r.id != package.manifest.id);
+                            if saved.store_clock.next == 0 {
+                                saved.store_clock.next = store::now() + store::DAY;
+                            }
+                        })
+                } else {
+                    saved
+                        .extensions
+                        .install(&review.revision, (*review.manifest).clone())
+                };
                 self.browser.extension_review = None;
                 result.map(|()| {
-                    if update {
+                    if update && !reset {
                         "Update installed. Site rules and pins kept."
                     } else {
                         "Added but off. Enable after reviewing the permissions."
@@ -236,6 +269,8 @@ impl App {
                     Ok(InstallReview {
                         token,
                         revision,
+                        package: None,
+                        reset: false,
                         manifest: m,
                         replaces,
                     })
@@ -251,7 +286,10 @@ impl App {
                 .extensions
                 .change(&revision, &id, enabled)
                 .map(|()| "Extensions updated. Reload open pages to see all changes."),
-            Shortcut(..)
+            Store(_)
+            | CheckStore
+            | Checked(..)
+            | Shortcut(..)
             | Video(_)
             | Filter(..)
             | Recover(..)
@@ -319,6 +357,10 @@ impl App {
         use iced::widget::{column, text};
         let registry = &self.browser.saved.extensions;
         let mut rows = column![
+            enz_preferences_row("Extension store")
+                .icon("puzzle")
+                .action("Browse store", c(Command::Visit(store::SITE.into())))
+                .into_element(),
             enz_preferences_row("Local extensions")
                 .id(iced::widget::Id::new("extensions-add"))
                 .icon("puzzle")
@@ -326,9 +368,18 @@ impl App {
                 .into_element(),
             text("New extensions start off. Check the sites and actions below before enabling. Regular tabs only, not containers or private windows.").size(13),
         ].spacing(8);
+        if self.browser.store_request.is_some() {
+            return section(
+                "Extensions",
+                text("Verifying the signed store catalogue and package…"),
+            );
+        }
         if let Some(review) = &self.browser.extension_review {
             use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
             let m = &review.manifest;
+            if review.package.is_some() {
+                rows = column![text("Review store extension").size(20)].spacing(8);
+            }
             rows = rows.push(settings_divider()).push(
                 iced::widget::row![
                     m.icon_source().into_element(24.),
@@ -339,9 +390,50 @@ impl App {
                 .align_y(iced::Alignment::Center)
                 .spacing(10),
             );
-            rows = rows.push(text(format!("{} · unsigned local file", m.id)).size(12));
+            if let Some(package) = &review.package {
+                let s = &package.source;
+                let network = if s.network.is_empty() {
+                    "None".to_owned()
+                } else {
+                    s.network.join(", ")
+                };
+                rows = rows
+                    .push(text(format!("Publisher · {} · {}", s.publisher, m.id)))
+                    .push(text(format!("Network destinations · {network}")).size(14));
+                if cfg!(feature = "store-preview") {
+                    rows = rows.push(text("Preview catalogue · test key only").size(14));
+                }
+            } else {
+                rows = rows.push(text(format!("{} · unsigned local file", m.id)).size(12));
+            }
             if let Some(old) = &review.replaces {
-                rows=rows.push(text(format!("Replaces {old}. Check the source. Same permissions; existing settings and enabled status stay in place.")).size(13));
+                let policy = if review.reset {
+                    "Permissions or publisher details changed. Installing clears previous grants and turns the extension off."
+                } else {
+                    "Permissions are unchanged. Existing settings and enabled status stay in place."
+                };
+                rows = rows.push(text(format!("Replaces {old}. {policy}")).size(13));
+            }
+            if review.reset
+                && let Some(old) = registry.entries().iter().find(|e| e.manifest.id == m.id)
+            {
+                rows = rows.push(text("Current access").size(15));
+                if let Some(source) = &old.store {
+                    rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
+                    if !source.network.is_empty() {
+                        rows = rows.push(
+                            text(format!(
+                                "Network destinations · {}",
+                                source.network.join(", ")
+                            ))
+                            .size(13),
+                        );
+                    }
+                }
+                for line in old.manifest.review() {
+                    rows = rows.push(text(line).size(13));
+                }
+                rows = rows.push(text("Requested access").size(15));
             }
             for line in m.review() {
                 rows = rows.push(
@@ -400,6 +492,29 @@ impl App {
                 .align_y(iced::Alignment::Center)
                 .spacing(6),
             );
+            if let Some(source) = &entry.store {
+                rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
+                if !source.allowed() {
+                    rows = rows
+                        .push(text("Disabled by the store or unavailable in this build.").size(13));
+                } else if let Some(req) = self
+                    .browser
+                    .saved
+                    .store_clock
+                    .pending
+                    .iter()
+                    .find(|r| r.id == manifest.id)
+                {
+                    rows = rows.push(
+                        enz_preferences_row(format!("Review update to {}", req.version))
+                            .action(
+                                "Review changes",
+                                message(ExtensionCommand::Store(req.clone())),
+                            )
+                            .into_element(),
+                    );
+                }
+            }
             for line in manifest.review() {
                 rows = rows.push(
                     text(line)

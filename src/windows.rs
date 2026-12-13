@@ -597,6 +597,7 @@ impl Windows {
         }
         if private {
             next.browser.saved.extensions = Default::default();
+            next.browser.saved.store_clock = Default::default();
             next.browser.saved.site_permissions.clear();
             next.browser.saved.local_sites.clear();
         }
@@ -785,6 +786,14 @@ impl Windows {
                         .map(|(id, message)| Event::App(id, message))
                 })
                 .chain([
+                    self.apps
+                        .iter()
+                        .find(|(_, a)| !a.browser.private && !a.popup_window && a.welcome.is_none())
+                        .map_or_else(Subscription::none, |(id, app)| {
+                            app.store_subscription()
+                                .with(*id)
+                                .map(|(id, m)| Event::App(id, m))
+                        }),
                     self.chooser
                         .as_ref()
                         .map_or_else(Subscription::none, |chooser| {
@@ -861,10 +870,11 @@ impl Windows {
 }
 
 fn preferences(saved: &crate::browser::Saved) -> serde_json::Value {
-    serde_json::json!({"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
+    serde_json::json!({"store_clock":saved.store_clock,"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
 }
 fn copy_preferences(source: &crate::browser::Saved, target: &mut crate::browser::Saved) {
     target.extensions.clone_from(&source.extensions);
+    target.store_clock.clone_from(&source.store_clock);
     target.local_sites.clone_from(&source.local_sites);
     target.local_without_asking = source.local_without_asking;
     target.middle_autoscroll = source.middle_autoscroll;

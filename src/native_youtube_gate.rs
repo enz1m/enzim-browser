@@ -33,7 +33,11 @@ pub(super) fn run_youtube_gate(scratch: PathBuf) -> Result<serde_json::Value, St
         MediaGeneration::FIRST,
         WebProfile::ephemeral(),
     )?;
+    crate::privacy::Privacy::default().apply(&worker.session);
     let default_agent = worker.session.user_agent();
+    if !default_agent.contains(concat!("EnzimBrowser/", env!("CARGO_PKG_VERSION"))) {
+        return Err("Missing Browser application identity".into());
+    }
     let policy = crate::privacy::Privacy::default();
     policy.apply_for_site(&worker.session, "https://www.youtube.com/", false);
     if worker.session.user_agent() != default_agent {

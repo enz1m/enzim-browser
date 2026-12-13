@@ -27,6 +27,7 @@ fn wait(task: NativeTask<CompiledContentFilter>) -> Result<CompiledContentFilter
 impl Manifest {
     pub(crate) fn check_network(&self) -> Result<bool, String> {
         let plan = Plan::compile(&[Entry {
+            store: None,
             manifest: self.clone(),
             enabled: true,
             pinned: false,

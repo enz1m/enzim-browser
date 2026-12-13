@@ -170,7 +170,10 @@ impl Privacy {
         use enzui_webkit::page::{CookiePolicy, UserAgent, WebSettings};
         session.apply_settings(&WebSettings {
             user_agent: if self.user_agent.is_empty() {
-                UserAgent::Default
+                UserAgent::Application {
+                    name: "EnzimBrowser".into(),
+                    version: env!("CARGO_PKG_VERSION").into(),
+                }
             } else {
                 UserAgent::Custom(self.user_agent.clone())
             },

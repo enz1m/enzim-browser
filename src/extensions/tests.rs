@@ -305,6 +305,7 @@ fn full_policy() -> Vec<Entry> {
             m.permissions.push(Permission::PasswordPicker);
             m.password_picker = true;
             Entry {
+                store: None,
                 manifest: m,
                 enabled: true,
                 pinned: false,

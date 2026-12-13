@@ -9,6 +9,7 @@ mod icon;
 pub(crate) mod menu;
 pub(crate) mod panel;
 pub(crate) mod services;
+pub(crate) mod store;
 pub(crate) mod tools;
 
 const MAX_BYTES: usize = 16 * 1024;
@@ -407,6 +408,8 @@ impl Manifest {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) store: Option<store::Source>,
     pub(crate) manifest: Manifest,
     pub(crate) enabled: bool,
     #[serde(default)]
@@ -436,6 +439,9 @@ impl<'de> Deserialize<'de> for Registry {
                 for e in &mut entries {
                     // A stored package cannot read a local file, even if a snapshot
                     // was damaged. Discard only bad art, never a user's other grants.
+                    if e.store.as_ref().is_some_and(|s| !s.allowed()) {
+                        e.enabled = false;
+                    }
                     if !e.enabled {
                         e.pinned = false;
                         for grant in &mut e.grants {
@@ -509,6 +515,9 @@ impl Registry {
         let Some(old) = self.entries.iter().find(|e| e.manifest.id == m.id) else {
             return Ok(None);
         };
+        if old.store.is_some() {
+            return Err("Update store extensions through the store.".into());
+        }
         if !m.same_authority(&old.manifest) {
             return Err("Different site scope, permissions or actions. Keep the existing installation or choose a separate ID.".into());
         }
@@ -538,6 +547,7 @@ impl Registry {
     pub(crate) fn add(&mut self, manifest: Manifest) -> Result<(), String> {
         let mut next = self.entries.as_ref().clone();
         next.push(Entry {
+            store: None,
             manifest,
             enabled: false,
             pinned: false,
@@ -582,6 +592,9 @@ impl Registry {
             .position(|e| e.manifest.id == id)
             .ok_or("Extension no longer installed.")?;
         if let Some(enabled) = enabled {
+            if enabled && next[index].store.as_ref().is_some_and(|s| !s.allowed()) {
+                return Err("This store extension is unavailable or withdrawn.".into());
+            }
             next[index].enabled = enabled;
             // Re-enabling a tool must never silently resume cookie consent.
             if !enabled {

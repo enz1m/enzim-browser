@@ -462,6 +462,7 @@ pub(crate) struct Saved {
     pub(crate) privacy: crate::privacy::Privacy,
     #[serde(skip_serializing_if = "crate::extensions::Registry::is_empty")]
     pub(crate) extensions: crate::extensions::Registry,
+    pub(crate) store_clock: crate::extensions::store::Clock,
     /// The zoom chosen for a site, by host and port; 100 is not kept.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) site_zoom: std::collections::BTreeMap<String, i32>,
@@ -515,6 +516,7 @@ impl Default for Saved {
             welcome_version: None,
             privacy: Default::default(),
             extensions: Default::default(),
+            store_clock: Default::default(),
             site_zoom: Default::default(),
             download_folder: None,
             ask_download_place: false,
@@ -533,6 +535,7 @@ pub(crate) struct Browser {
     pub(crate) video_tools: extensions_ui::youtube::Session,
     pub(crate) extension_menu: crate::extensions::menu::Offered,
     pub(crate) extension_review: Option<extensions_ui::InstallReview>,
+    pub(crate) store_request: Option<crate::extensions::store::Request>,
     pub(crate) remote_search: crate::search_suggestions::State,
     pub(crate) credentials: credentials_ui::State,
     pub(crate) appearance: appearance_ui::State,
@@ -712,6 +715,7 @@ impl Browser {
         if private {
             saved.site_permissions.clear();
             saved.extensions = Default::default();
+            saved.store_clock = Default::default();
             saved.local_sites.clear();
             saved.tabs.clear();
             saved.history.clear();
@@ -766,6 +770,7 @@ impl Browser {
             video_tools: Default::default(),
             extension_menu: Default::default(),
             extension_review: None,
+            store_request: None,
             remote_search: Default::default(),
             credentials: Default::default(),
             appearance: Default::default(),
@@ -989,6 +994,10 @@ impl App {
             MaintenancePoll
                 | Extension(extensions_ui::ExtensionCommand::Refreshed(_))
                 | Extension(extensions_ui::ExtensionCommand::Video(_))
+                | Extension(
+                    extensions_ui::ExtensionCommand::CheckStore
+                        | extensions_ui::ExtensionCommand::Checked(..)
+                )
                 | SearchSuggestionsReady(..)
                 | Notifications(crate::website_notifications::Command::Wake)
         ) || matches!(&cmd, Credential(command) if command.is_background_update())
@@ -2493,6 +2502,7 @@ impl App {
         let mut prompt_field = None;
         let mut fullscreen_changes = Vec::new();
         let mut external_link = None;
+        let mut store_link = None;
         let events = std::mem::take(&mut service.page_events);
         for ev in events {
             use enzui_webkit::page::PageEvent;
@@ -2586,6 +2596,21 @@ impl App {
                 }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimExternalLink" => {
                     external_link = actions::external_link(&json);
+                    if !self.browser.private
+                        && !self.popup_window
+                        && current.container.is_none()
+                        && self.browser.library.is_none()
+                        && !service.loading
+                        && !service.mixed_content
+                        && service.native_error.is_none()
+                        && service.profile == enzui_webkit::web::WebProfile::shared()
+                        && crate::webview_native::certificate_verified(service.tls.as_deref())
+                        && service.location.as_deref() == Some(current.url.as_str())
+                        && current.url.starts_with("https://")
+                        && let Ok(link) = serde_json::from_str::<String>(&json)
+                    {
+                        store_link = crate::extensions::store::Request::parse(&link);
+                    }
                 }
                 PageEvent::Authentication(challenge) => {
                     self.browser.sign_in = Some(prompts::SignIn::new(challenge));
@@ -2901,6 +2926,11 @@ impl App {
             self.tab_sounds(key, sounding);
         }
         self.follow_site_zoom();
+        if let Some(request) = store_link {
+            self.pending_tasks.push(Task::done(c(Command::Extension(
+                extensions_ui::ExtensionCommand::Store(request),
+            ))));
+        }
         if let Some(link) = external_link {
             let task = self.action_command(ActionCommand::External(link));
             self.pending_tasks.push(task);
@@ -3700,6 +3730,16 @@ impl App {
                 body = body.push(self.site_permissions_panel());
             }
             Panel::Settings => {
+                if !self.browser.private
+                    && (self.browser.store_request.is_some()
+                        || self
+                            .browser
+                            .extension_review
+                            .as_ref()
+                            .is_some_and(|r| r.package.is_some()))
+                {
+                    return self.extension_settings();
+                }
                 if self.browser.private {
                     body = body.push(pref(
                         "Private window",

@@ -118,6 +118,7 @@ impl App {
     }
     pub(crate) fn close_library(&mut self) {
         self.browser.extension_review = None;
+        self.browser.store_request = None;
         let previous = self.browser.library.take();
         if previous == Some(InternalPage::Passwords) {
             self.browser.credentials.dismiss();
