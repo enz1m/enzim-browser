@@ -3,6 +3,7 @@
 ## 0.1.33
 
 - Background tabs keep their media buffers while playing audio.
+- The Network panel handles responses with unknown lengths without crashing.
 
 ## 0.1.32
 

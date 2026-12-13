@@ -43,6 +43,15 @@ fn resource_kind(row: &serde_json::Value) -> usize {
     }
 }
 impl Network {
+    fn declared_bytes(&self) -> u128 {
+        self.rows
+            .iter()
+            .filter(|row| self.matches(row))
+            .filter_map(|row| row["length"].as_u64())
+            .map(u128::from)
+            .sum()
+    }
+
     fn matches(&self, row: &serde_json::Value) -> bool {
         let query = self.filter.to_lowercase();
         (self.kind == 0 || self.kind == resource_kind(row))
@@ -134,7 +143,10 @@ impl App {
                         );
                     }
                     for (key, value) in fields {
-                        if !value.is_null() {
+                        // WebKit can expose an unknown signed length as guint64(-1).
+                        if key == "length" && value.as_u64() == Some(u64::MAX) {
+                            target.remove(key);
+                        } else if !value.is_null() {
                             target.insert(key.clone(), value.clone());
                         }
                     }
@@ -410,12 +422,7 @@ impl App {
                 .height(Length::Fill),
         );
         let shown = state.rows.iter().filter(|row| state.matches(row)).count();
-        let known_bytes: u64 = state
-            .rows
-            .iter()
-            .filter(|row| state.matches(row))
-            .filter_map(|row| row["length"].as_u64())
-            .sum();
+        let known_bytes = state.declared_bytes();
         body.push(
             text(format!(
                 "{shown} / {} requests · {:.1} KiB declared",
@@ -427,4 +434,19 @@ impl App {
         .height(Length::Fill)
         .into()
     }
+}
+
+#[test]
+fn network_totals_respect_filters_and_wide_response_lengths() {
+    let mut network = Network {
+        rows: vec![
+            serde_json::json!({"length": u64::MAX - 1, "status": 200}),
+            serde_json::json!({"length": 64, "status": 404}),
+            serde_json::json!({"status": 500}),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(network.declared_bytes(), u128::from(u64::MAX) + 63);
+    network.failed_only = true;
+    assert_eq!(network.declared_bytes(), 64);
 }
