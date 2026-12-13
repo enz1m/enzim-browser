@@ -949,17 +949,4 @@ mod pdf_open_tests {
         assert!(!open_request_pending(true, reading));
         assert!(!open_request_pending(false, Duration::from_secs(600)));
     }
-
-    fn web_pdf(app: &mut App, native: u64, url: &str) -> u64 {
-        use enzui_webkit::page::{PageEvent, PageRequestId};
-        let owner = enzui_webkit::web::ViewId::new(1);
-        let path = std::path::PathBuf::from(format!("/incoming/{native}.pdf"));
-        let id = PageRequestId::new(native);
-        let url = enzui_webkit::web::PolicyUrl::new(url);
-        app.browser.downloads.accept(owner, &PageEvent::DownloadStarted { id, url, suggested_name: "paper.pdf".into(), path: path.clone() });
-        app.browser.downloads.note_places(false, true);
-        app.browser.downloads.accept(owner, &PageEvent::DownloadFinished { id, path });
-        app.browser.downloads.entries.last().expect("entry").model.id.0
-    }
-
 }
