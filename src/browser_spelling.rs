@@ -252,9 +252,9 @@ impl App {
         }
         column![
             switch,
-            iced::widget::container(iced::widget::scrollable(languages).direction(
+            iced::widget::container(enzui_widgets::scrollable(languages).direction(
                 iced::widget::scrollable::Direction::Horizontal(
-                    iced::widget::scrollable::Scrollbar::new()
+                    enzui_widgets::overlay_scrollbar()
                 )
             ))
             .padding([0, 12])

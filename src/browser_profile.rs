@@ -707,12 +707,8 @@ impl Chooser {
             text("Create a profile").size(16),
             enzui_widgets::text_field::enz_text_field("", "Profile name", &self.name, Event::Name)
                 .id(iced::advanced::widget::Id::new("profile-name"))
-                .on_submit(Event::Create)
-                .into_element(),
-            enzui_widgets::button::enz_button("Create and open", Event::Create)
-                .icon("plus")
-                .kind(enzui_widgets::button::ButtonKind::Accent)
-                .enabled(self.registry.is_some() && valid_name(self.name.trim()))
+                .submit_action("Create and open", Event::Create)
+                .submit_action_enabled(self.registry.is_some() && valid_name(self.name.trim()))
                 .into_element()
         ]
         .spacing(10);

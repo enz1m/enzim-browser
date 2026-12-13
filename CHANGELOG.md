@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.35
+
+- Create profiles directly in the name field. Bookmark and spelling lists use thin overlay scrollbars.
+
 ## 0.1.34
 
 - YouTube uses the native WebKit platform identity to keep video playback running across tab switches.
