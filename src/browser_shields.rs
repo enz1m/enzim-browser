@@ -135,6 +135,11 @@ impl App {
     ) {
         #[cfg(feature = "benchmark")]
         crate::webview_native::trace_navigation("prepare-rules");
+        if let Some(prepared) = crate::filters::bundled_for_privacy(&privacy) {
+            let task = self.shield_command(ShieldCommand::Prepared(key, action, Ok(prepared)));
+            self.pending_tasks.push(task);
+            return;
+        }
         self.pending_tasks.push(Task::perform(
             async move {
                 let (send, receive) = iced::futures::channel::oneshot::channel();

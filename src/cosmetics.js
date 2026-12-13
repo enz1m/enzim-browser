@@ -4,8 +4,12 @@
   let timer, style, surveyedUrl, budget = 20000;
   const scan = (node, subtree = true) => {
     if (!(node instanceof Element)) return;
+    if (node !== document.documentElement && pending.get(document.documentElement) === true) return;
     pending.set(node, subtree || pending.get(node) === true);
-    if (pending.size > 2048) pending.clear();
+    if (pending.size > 2048) {
+      pending.clear();
+      if (document.documentElement) pending.set(document.documentElement, true);
+    }
     if (!timer) timer = setTimeout(flush, 100);
   };
   function flush() {

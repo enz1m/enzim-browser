@@ -1,6 +1,6 @@
 [package]
 name = "enzim-browser"
-version = "0.1.36"
+version = "0.1.37"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -156,6 +156,12 @@ iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba
     "svg",
     "a11y",
 ] }
+
+[profile.release]
+opt-level = 3
+debug = 0
+codegen-units = 16
+strip = "debuginfo"
 
 # Use the same optimization level for the browser and its dependencies.
 [profile.dev]

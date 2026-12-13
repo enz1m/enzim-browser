@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.37
+
+- Start reading desktop font preferences earlier and reduce repeated work when filtering page content.
+
 ## 0.1.36
 
 - Review and install optional toolbar extensions. Browser verifies store downloads, checks for updates and disables revoked extensions.

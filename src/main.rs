@@ -511,6 +511,7 @@ pub(crate) fn main() -> iced::Result {
     );
 
     let _ = enzui_clipboard_runtime::adopt_process_clipboard();
+    web_fonts::start_early();
 
     // The accessibility bridge is seated before the first window and owned for
     // the whole loop.

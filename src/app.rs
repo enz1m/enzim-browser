@@ -60,6 +60,7 @@ impl App {
         Self::with_browser(theme, crate::browser::Browser::load())
     }
     pub(crate) fn with_browser(theme: EnzTheme, browser: crate::browser::Browser) -> Self {
+        let web_system_font = crate::web_fonts::cached();
         Self {
             welcome: None,
             window_id: None,
@@ -83,8 +84,8 @@ impl App {
             pending_pdf: None,
             local_files: crate::desktop_files::Sources::default(),
             renderer_ready: false,
-            web_system_font_ready: false,
-            web_system_font: None,
+            web_system_font_ready: web_system_font.is_some(),
+            web_system_font: web_system_font.flatten(),
             pending_native_open: false,
             stopped_page_reopens: 0,
             prepared_new_tab: None,

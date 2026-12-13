@@ -33,7 +33,7 @@
       "name": "browser",
       "buildsystem": "simple",
       "build-commands": [
-        "cargo build --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
+        "cargo build --release --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
         "python3 packaging/flatpak/install-app.py --cargo-messages cargo-messages.jsonl --target enzim-browser",
         "python3 tools/prepare_bitwarden.py --offline --bundle-dir packaging/flatpak/bitwarden --install-prefix /app",
         "sed 's/enzim-browser-launch/enzim-browser/g' resources/org.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/org.enzim.Browser.desktop",

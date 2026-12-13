@@ -263,6 +263,7 @@ impl App {
             self.discard_prepared_tab();
             return None;
         }
+        self.prepared_new_tab_due = None;
         self.prepared_new_tab.take().map(|prepared| prepared.host)
     }
 

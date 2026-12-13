@@ -6,20 +6,43 @@ use iced::futures::{Stream, channel::oneshot, stream};
 
 static DESKTOP_FONT: OnceLock<Option<String>> = OnceLock::new();
 
+fn resolve_desktop_font() -> Option<String> {
+    DESKTOP_FONT
+        .get_or_init(|| {
+            let read = enzui_core::font_preferences::portal_with_file_fallback().read();
+            match read {
+                FontPreferenceRead::Delivered(preferences) => system_font(&preferences),
+                FontPreferenceRead::Unsupported | FontPreferenceRead::Failed { .. } => None,
+            }
+        })
+        .clone()
+}
+
+pub(crate) fn start_early() {
+    if DESKTOP_FONT.get().is_some() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("enzim-desktop-web-font".into())
+        .spawn(|| {
+            let _ = resolve_desktop_font();
+        });
+}
+
+pub(crate) fn cached() -> Option<Option<String>> {
+    DESKTOP_FONT.get().cloned()
+}
+
 pub(crate) fn read_once() -> impl Stream<Item = Option<String>> {
     stream::once(async {
+        if let Some(font) = DESKTOP_FONT.get() {
+            return font.clone();
+        }
         let (sender, receiver) = oneshot::channel();
         let spawned = std::thread::Builder::new()
             .name("enzim-desktop-web-font".into())
             .spawn(move || {
-                let font = DESKTOP_FONT.get_or_init(|| {
-                    let read = enzui_core::font_preferences::portal_with_file_fallback().read();
-                    match read {
-                        FontPreferenceRead::Delivered(preferences) => system_font(&preferences),
-                        FontPreferenceRead::Unsupported | FontPreferenceRead::Failed { .. } => None,
-                    }
-                });
-                let _ = sender.send(font.clone());
+                let _ = sender.send(resolve_desktop_font());
             });
         if spawned.is_err() {
             return None;
