@@ -491,6 +491,9 @@ impl App {
                 webview.host_navigation = true;
                 webview.history_navigation =
                     repeated || !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                if matches!(action, crate::webview_native::BrowserAction::Forward) {
+                    webview.sign_in_answer = None;
+                }
                 webview.history_step = matches!(
                     action,
                     crate::webview_native::BrowserAction::Back | crate::webview_native::BrowserAction::Forward

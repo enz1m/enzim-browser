@@ -87,6 +87,13 @@ fn demo_page() -> CannedAtspiNode {
 // never reads as asked-and-satisfied.
 pub(crate) const NEVER_CHECKED: &str = "not checked yet";
 
+#[derive(Debug)]
+pub(crate) enum SignInAnswer {
+    Pending(String),
+    Current,
+    Previous,
+}
+
 /// Why a back or forward step was refused; see [`WebViewService::history_refusal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HistoryRefusal {
@@ -209,8 +216,7 @@ pub(crate) struct WebViewService {
     /// The Browser's load under way goes back or forward: its target is an
     /// entry of the tab's history, which the address bar does not show.
     pub(crate) history_step: bool,
-    /// A sign-in answer on this computer opened in this tab without asking.
-    pub(crate) sign_in_answered: bool,
+    pub(crate) sign_in_answer: Option<SignInAnswer>,
     /// Names the latest failure, so a refused local destination is acted
     /// on once, as it arrives, and never again on a later update.
     pub(crate) failure_serial: u64,
@@ -335,9 +341,7 @@ impl WebViewService {
         // grant allows it, or for its address when it uses HTTPS.
         let local = detail.contains("destination-not-public");
         let this_computer = detail.contains("Loopback") || detail.contains("cleartext-refused");
-        // Only a sign-in answer opens on this computer without asking, and
-        // its code has been used: going back to it can only fail.
-        Some(if self.sign_in_answered && this_computer {
+        Some(if matches!(self.sign_in_answer, Some(SignInAnswer::Previous)) && this_computer {
             HistoryRefusal::SignInExpired
         } else if local {
             HistoryRefusal::Local
@@ -481,7 +485,7 @@ impl WebViewService {
             host_navigation: true,
             history_navigation: false,
             history_step: false,
-            sign_in_answered: false,
+            sign_in_answer: None,
             failure_serial: 0,
             history_visit: None,
             can_go_back: false,
@@ -1043,6 +1047,22 @@ impl WebViewService {
         self.page_cursor.clone_from(&metadata.cursor);
         self.page_ime.set_cursor(self.page_cursor.as_deref());
         self.dom_report.clone_from(&metadata.dom_report);
+        // A refused history step carries no URL, so only infer a callback for
+        // the immediately preceding document. Never retain the answer's code.
+        if self.location != metadata.committed_location
+            && let Some(url) = metadata.committed_location.as_deref()
+            && let Some(answer) = self.sign_in_answer.take()
+        {
+            self.sign_in_answer = match answer {
+                SignInAnswer::Pending(origin)
+                    if crate::browser::local::loopback_origin(url).as_ref() == Some(&origin) =>
+                {
+                    Some(SignInAnswer::Current)
+                }
+                SignInAnswer::Current => Some(SignInAnswer::Previous),
+                _ => None,
+            };
+        }
         self.location.clone_from(&metadata.committed_location);
         self.can_go_back = metadata.can_go_back;
         self.can_go_forward = metadata.can_go_forward;

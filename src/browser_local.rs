@@ -166,7 +166,7 @@ impl App {
         }
         let task = self.open_granted(origin.clone(), target);
         let key = self.browser.saved.tabs[self.browser.saved.active].key;
-        self.webview.borrow_mut().sign_in_answered = true;
+        self.webview.borrow_mut().sign_in_answer = Some(crate::webview::SignInAnswer::Pending(origin.clone()));
         self.browser.loopback_answers.push((key, container, origin));
         task
     }
@@ -984,14 +984,24 @@ mod lan_redirect_tests {
         let refusal = |a: &mut crate::App| {
             fail(a, "destination REFUSED before any request: destination-not-public (Address { class: Loopback })");
         };
+        let commit = |a: &mut crate::App, url: &str| {
+            a.webview.borrow_mut().apply_native_metadata(std::sync::Arc::new(
+                crate::webview_native::NativeMetadata {
+                    committed_location: Some(url.into()),
+                    can_go_back: true,
+                    ..Default::default()
+                },
+            ));
+        };
         let mut a = app();
         a.browser_mode = true;
         a.address = "https://auth.example.com/authorize".into();
         refused(&mut a, callback, true, None);
         let _ = a.open_loopback_navigation();
+        commit(&mut a, callback);
         a.address = "https://example.org/".into();
         let _ = a.update(Message::BrowserGo);
-        a.webview.borrow_mut().can_go_back = true;
+        commit(&mut a, "https://example.org/");
         let _ = a.update(Message::BrowserBack);
         refusal(&mut a);
         assert_eq!(a.webview.borrow().history_refusal(), Some(HistoryRefusal::SignInExpired));
@@ -1000,6 +1010,11 @@ mod lan_redirect_tests {
         fail(&mut a, "destination REFUSED before any request: cleartext-refused (Url(CleartextRefused))");
         assert_eq!(a.webview.borrow().history_refusal(), Some(HistoryRefusal::SignInExpired));
         assert_eq!(a.webview.borrow().refusal_title(&a.address).as_deref(), Some("Sign-in page expired"));
+        commit(&mut a, "http://localhost:8080/project");
+        commit(&mut a, "https://example.org/next");
+        let _ = a.update(Message::BrowserBack);
+        refusal(&mut a);
+        assert_eq!(a.webview.borrow().history_refusal(), Some(HistoryRefusal::Local));
         // A tab that never opened a sign-in answer is told only that the
         // page is on this computer.
         let mut a = app();
