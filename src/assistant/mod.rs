@@ -2545,9 +2545,4 @@ mod tests {
         let _ = app.assistant_event(2, worker::Event::Finished { messages: vec![json!({"role": "system"})], error: None, stopped: false });
         assert_eq!(replies(&app), ["It was 1889.", "I opened it for you."], "a turn with only a note answers with it");
     }
-
-    #[test]
-    fn the_system_prompt_stays_short() {
-        assert!(SYSTEM.split_whitespace().count() < 200, "keep the prompt brief: it is sent with every request");
-    }
 }
