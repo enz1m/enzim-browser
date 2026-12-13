@@ -58,8 +58,6 @@ pub(crate) fn compiled(mode: usize) -> Result<Compiled, String> {
         .get_or_init(|| convert(mode))
         .clone()
 }
-#[cfg(test)]
-use crate::filter_rules::native_rules_json;
 use crate::filter_rules::sources;
 
 pub(crate) fn cold_preparation_enabled() -> bool {

@@ -5045,8 +5045,3 @@ mod password_review_menu_tests {
         assert_eq!(app.browser.library, Some(InternalPage::Containers));
     }
 }
-
-#[cfg(test)]
-mod popup_refresh_review {
-    use super::*;
-}

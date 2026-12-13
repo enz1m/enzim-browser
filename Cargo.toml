@@ -68,7 +68,6 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 enzui-security = { workspace = true, features = ["secret-observer"] }
 # The scratch-directory cleanup tests arm the shared fault injector.
 enzui-core = { workspace = true, features = ["security-fault-injection"] }
-iced_test.workspace = true
 
 [lints]
 workspace = true
@@ -153,7 +152,6 @@ iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8119fb7c5c5e432
     "svg",
     "a11y",
 ] }
-iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1" }
 
 # Use the same optimization level for the browser and its dependencies.
 [profile.dev]

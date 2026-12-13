@@ -5371,7 +5371,7 @@ mod real {
     use enzui_core::media::Generation as MediaGeneration;
     use enzui_webkit::clipboard_route::HostGesture;
     use enzui_webkit::ime_bridge::ImeEffect;
-    use enzui_webkit::web::{Generation as FocusGeneration, ViewId, ViewRouter};
+    use enzui_webkit::web::{ViewId, ViewRouter};
     #[cfg(test)]
     use enzui_webkit::worker::{CommandWorker, TeardownOutcome};
 

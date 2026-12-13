@@ -1245,7 +1245,6 @@ dependencies = [
  "hmac 0.12.1",
  "iced",
  "iced_renderer",
- "iced_test",
  "image",
  "p256",
  "psl",
@@ -2298,30 +2297,6 @@ dependencies = [
  "iced_core",
  "iced_futures",
  "log",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "iced_selector"
-version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1#8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1"
-dependencies = [
- "iced_core",
-]
-
-[[package]]
-name = "iced_test"
-version = "0.15.0-dev"
-source = "git+https://github.com/enz1m/enzim-iced.git?rev=8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1#8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1"
-dependencies = [
- "iced_futures",
- "iced_program",
- "iced_renderer",
- "iced_runtime",
- "iced_selector",
- "nom",
- "png 0.18.1",
- "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
 

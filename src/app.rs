@@ -1134,9 +1134,3 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
     }
     None
 }
-
-#[cfg(test)]
-mod input_sync_checks {
-    use super::*;
-    use crate::browser::{Command, c};
-}
