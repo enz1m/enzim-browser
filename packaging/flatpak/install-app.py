@@ -72,6 +72,7 @@ def launcher(target):
         '    fi',
         'fi',
     ])
+    lines.append('export WEBKIT_FORCE_SANDBOX=1')
     lines.append('export ENZIM_WEBKIT_DEFER_RENDERER_PROBE=1')
     lines.append(f'exec /usr/local/bin/enzim-webkit-run --abi=1 -- {binary} "$@"')
     return '\n'.join(lines) + '\n'
