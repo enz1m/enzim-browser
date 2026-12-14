@@ -258,13 +258,22 @@ impl Store {
         Ok(inserted)
     }
     pub(crate) fn count(&self, filter: &str, start: i64) -> Result<usize, String> {
-        self.connection()?
-            .query_row(
-                "SELECT COUNT(*) FROM visits WHERE instr(search,?1)>0 AND visited_at>=?2",
-                params![filter.trim().to_lowercase(), start],
+        let db = self.connection()?;
+        let filter = filter.trim();
+        if filter.is_empty() {
+            db.query_row(
+                "SELECT COUNT(*) FROM visits WHERE visited_at>=?1",
+                [start],
                 |r| r.get(0),
             )
-            .map_err(|e| e.to_string())
+        } else {
+            db.query_row(
+                "SELECT COUNT(*) FROM visits WHERE instr(search,?1)>0 AND visited_at>=?2",
+                params![filter.to_lowercase(), start],
+                |r| r.get(0),
+            )
+        }
+        .map_err(|e| e.to_string())
     }
     pub(crate) fn query(&self, filter: &str, start: i64) -> Result<Vec<Visit>, String> {
         self.page(filter, start, 10000, 0)
