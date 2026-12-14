@@ -457,8 +457,57 @@ impl Registry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn archive_package() -> Package {
+        Package {
+            manifest: Arc::new(Manifest::parse(tools::DEV_FIXTURES[5]).expect("store example")),
+            issued: 1,
+            expires: now() + DAY,
+            source: Source {
+                account: 1,
+                repository: 2,
+                owner: 3,
+                publisher: "example".into(),
+                network: vec![],
+                preview: cfg!(feature = "store-preview"),
+                revoked: false,
+            },
+        }
+    }
+
+    pub(crate) fn batch(package: Package) -> Batch {
+        Batch {
+            issued: package.issued,
+            expires: package.expires,
+            revoked: vec![],
+            packages: vec![package],
+            error: None,
+        }
+    }
+
+    #[test]
+    fn fresh_store_install_can_be_enabled_and_restored() {
+        let package = archive_package();
+        let mut registry = Registry::default();
+        registry
+            .install_store(&package, true, &Clock::default())
+            .expect("install reviewed store package");
+        assert!(registry.entries()[0].store.is_some());
+        assert!(!registry.entries()[0].enabled);
+        let id = package.manifest.id.clone();
+        registry
+            .change(&registry.revision().to_owned(), &id, Some(true))
+            .expect("enable installed store package");
+        assert!(registry.entries()[0].enabled);
+        let restored: Registry = serde_json::from_slice(
+            &serde_json::to_vec(&registry).expect("serialize enabled store package"),
+        )
+        .expect("restore enabled store package");
+        assert!(restored.entries()[0].enabled);
+        assert_eq!(registry.revision(), restored.revision());
+    }
 
     #[test]
     fn store_links_select_one_version_only() {

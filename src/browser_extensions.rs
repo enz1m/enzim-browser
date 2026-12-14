@@ -90,6 +90,17 @@ impl Registry {
 }
 
 impl App {
+    pub(super) fn settings_page_is_open(&self) -> bool {
+        !self.popup_window
+            && match self.browser.library {
+                Some(page) => page == InternalPage::Settings,
+                None => {
+                    InternalPage::from_url(&self.browser.saved.tabs[self.browser.saved.active].url)
+                        == Some(InternalPage::Settings)
+                }
+            }
+    }
+
     pub(super) fn extension_file_chosen(&self, paths: Vec<std::path::PathBuf>) -> Task<Message> {
         if self.browser.private || paths.len() != 1 {
             return Task::none();
@@ -188,7 +199,7 @@ impl App {
             }
             return Task::none();
         }
-        if self.browser.library != Some(InternalPage::Settings) {
+        if !self.settings_page_is_open() {
             return Task::none();
         }
         let result = match command {
@@ -587,11 +598,51 @@ mod tests {
     }
 
     #[test]
+    fn settings_panel_allows_enabling_installed_extensions() {
+        let mut app = browser_tests::app();
+        let _ = app.browser_command(Command::Panel(Panel::Settings));
+        assert!(app.browser.library.is_none());
+        install(&mut app, QUIET);
+        assert!(!app.browser.saved.extensions.entries()[0].enabled);
+        change(&mut app, "quiet-wiki", Some(true));
+        assert!(app.browser.saved.extensions.entries()[0].enabled);
+    }
+
+    #[test]
+    fn popups_and_library_overlays_cannot_grant_or_revoke() {
+        for covered in [false, true] {
+            let mut app = browser_tests::app();
+            let _ = app.browser_command(Command::Panel(Panel::Settings));
+            if covered {
+                app.browser.library = Some(InternalPage::Bookmarks);
+            } else {
+                app.popup_window = true;
+            }
+            assert!(!app.settings_page_is_open());
+            install(&mut app, QUIET);
+            assert!(app.browser.saved.extensions.is_empty());
+            app.browser.library = None;
+            app.popup_window = false;
+            install(&mut app, QUIET);
+            assert_eq!(app.browser.saved.extensions.entries().len(), 1);
+            if covered {
+                app.browser.library = Some(InternalPage::Bookmarks);
+            } else {
+                app.popup_window = true;
+            }
+            change(&mut app, "quiet-wiki", Some(true));
+            assert!(!app.browser.saved.extensions.entries()[0].enabled);
+            change(&mut app, "quiet-wiki", None);
+            assert_eq!(app.browser.saved.extensions.entries().len(), 1);
+        }
+    }
+
+    #[test]
     fn only_settings_in_regular_windows_can_grant_and_revoke() {
         let mut app = browser_tests::app();
         install(&mut app, QUIET);
         assert!(app.browser.saved.extensions.is_empty());
-        app.browser.library = Some(InternalPage::Settings);
+        let _ = app.browser_command(Command::Panel(Panel::Settings));
         app.browser.private = true;
         install(&mut app, QUIET);
         assert!(app.browser.saved.extensions.is_empty());

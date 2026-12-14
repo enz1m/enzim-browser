@@ -40,9 +40,7 @@ impl App {
             if self.browser.store_request.is_some() {
                 return Task::none();
             }
-            if self.browser.library != Some(InternalPage::Settings) {
-                self.open_library(InternalPage::Settings);
-            }
+            self.open_internal_page(InternalPage::Settings);
             self.browser.extension_review = None;
             self.browser.store_request = Some(req.clone());
             self.reset_library_scroll();
@@ -69,9 +67,7 @@ impl App {
         result: Result<Arc<store::Batch>, String>,
     ) {
         let manual = request.is_some();
-        let show = manual
-            && self.browser.library == Some(InternalPage::Settings)
-            && self.browser.store_request == request;
+        let show = manual && self.settings_page_is_open() && self.browser.store_request == request;
         if show {
             self.browser.store_request = None;
         }
@@ -187,5 +183,51 @@ impl App {
                 .done("Extension permissions changed. Review updates in Settings → Extensions.");
         }
         self.browser.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_review_stays_on_the_settings_page_after_opening_it() {
+        let mut app = crate::browser::browser_tests::app();
+        let _ = app.browser_command(Command::Panel(Panel::Settings));
+        assert!(app.settings_page_is_open());
+        let request = store::Request {
+            id: "archive-lens".into(),
+            version: "1.3".into(),
+        };
+        let _ = app.start_store(Some(request.clone()));
+        assert!(app.settings_page_is_open());
+        app.browser.store_request = Some(store::Request {
+            id: "archive-lens".into(),
+            version: "1.3".into(),
+        });
+        let package = store::tests::archive_package();
+        app.finish_store(
+            Some(store::Request {
+                id: "archive-lens".into(),
+                version: "1.3".into(),
+            }),
+            Ok(Arc::new(store::tests::batch(package))),
+        );
+        let token = app.browser.extension_review.as_ref().unwrap().token.clone();
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Install(token)));
+        assert!(app.browser.saved.extensions.entries()[0].store.is_some());
+        assert!(!app.browser.saved.extensions.entries()[0].enabled);
+        let revision = app.browser.saved.extensions.revision().to_owned();
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Change(
+            revision,
+            "archive-lens".into(),
+            Some(true),
+        )));
+        assert!(app.browser.saved.extensions.entries()[0].enabled);
+        let restored: Saved = serde_json::from_slice(
+            &serde_json::to_vec(&app.browser.saved).expect("serialize enabled store entry"),
+        )
+        .expect("restore enabled store entry");
+        assert!(restored.extensions.entries()[0].enabled);
     }
 }
