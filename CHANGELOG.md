@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.41
+
+- Enable newly installed extensions from Settings.
+- Save sessions without copying history.
+- Count unfiltered history without text matching.
+
 ## 0.1.40
 
 - Open media pages sooner by reusing the installed plugin registry and bundled content filters.
