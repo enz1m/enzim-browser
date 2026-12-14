@@ -29,6 +29,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.42" date="2026-12-14"><description><p>Seed fresh GStreamer registries from the prebuilt plugin cache and require the WebKit sandbox in the Flatpak launcher.</p></description></release>
     <release version="0.1.41" date="2026-12-14"><description><p>Enable newly installed extensions from Settings, save sessions without copying history, and count unfiltered history without text matching.</p></description></release>
     <release version="0.1.40" date="2026-12-14"><description><p>Open media pages sooner by reusing the installed plugin registry and bundled content filters.</p></description></release>
     <release version="0.1.39" date="2026-12-13"><description><p>Speed up text rendering in new tabs by reusing the Flatpak font cache.</p></description></release>

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.42
+
+- Seed fresh GStreamer registries from the prebuilt plugin cache.
+- Require the WebKit sandbox in the Flatpak launcher.
+
 ## 0.1.41
 
 - Enable newly installed extensions from Settings.

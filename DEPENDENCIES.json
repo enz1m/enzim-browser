@@ -30,7 +30,7 @@
     "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "97d2766cb78664d384b1fb3b255d5c242916e653"
+    "source_commit": "dc012019f99718a8e164d3d9f2bcc84904a5b96e"
   },
   "bundled_connectors": {
     "bitwarden": {
