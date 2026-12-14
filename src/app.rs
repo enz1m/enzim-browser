@@ -153,6 +153,19 @@ impl App {
         let credentials = Task::done(Message::Chrome(crate::browser::Command::Credential(
             crate::browser::credentials_ui::CredentialCommand::Initialize,
         )));
+        #[cfg(feature = "wpe")]
+        if !cfg!(test)
+            && !app.browser.private
+            && app.welcome.is_none()
+            && app.browser.library.is_none()
+            && !app.address.is_empty()
+            && crate::browser::InternalPage::from_url(&app.address).is_none()
+        {
+            let container = app.browser.saved.tabs[app.browser.saved.active].container;
+            if let Ok(profile) = app.profile_for_container(container) {
+                crate::webview_native::prewarm_launch_session(profile);
+            }
+        }
         app.publish_look();
         app.appearance_own_read();
         let corners = app.appearance_corners();

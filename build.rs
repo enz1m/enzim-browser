@@ -20,8 +20,11 @@ fn main() {
     ] {
         writeln!(cargo, "cargo:rerun-if-changed={path}").expect("publish build dependency");
     }
-    writeln!(cargo, "cargo:rerun-if-env-changed=ENZIM_BROWSER_FLATPAK_BUILD")
-        .expect("publish Flatpak build dependency");
+    writeln!(
+        cargo,
+        "cargo:rerun-if-env-changed=ENZIM_BROWSER_FLATPAK_BUILD"
+    )
+    .expect("publish Flatpak build dependency");
     if env::var_os("ENZIM_BROWSER_FLATPAK_BUILD").is_some() {
         writeln!(
             cargo,
@@ -52,13 +55,26 @@ fn main() {
             .status()
             .expect("start native filter compiler");
         assert!(status.success(), "native filter preparation failed");
+        writeln!(
+            cargo,
+            "cargo:rustc-env=ENZIM_NATIVE_FILTER_OUTPUT={}",
+            out.display()
+        )
+        .expect("publish native filter store");
     }
     let mut generated = String::from(
         "type BundledFilter = (&'static str, &'static [u8], usize, usize, usize);\nfn bundled(mode: usize) -> Option<BundledFilter> {\nmatch mode {\n",
     );
     for (mode, bundle) in modes.iter().zip(&bundles) {
         let bytecode = if native {
-            format!("include_bytes!(concat!(env!(\"OUT_DIR\"), \"/native/{mode}.bin\"))")
+            let bytes =
+                format!("include_bytes!(concat!(env!(\"OUT_DIR\"), \"/native/{mode}.bin\"))");
+            // Flatpak installs the same bytecode separately. Keep it embedded for seed tests.
+            if env::var_os("ENZIM_BROWSER_FLATPAK_BUILD").is_some() {
+                format!("{{ #[cfg(test)] {{ {bytes} }} #[cfg(not(test))] {{ &[] }} }}")
+            } else {
+                bytes
+            }
         } else {
             "&[]".to_owned()
         };

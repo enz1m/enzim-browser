@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "enzim-browser"
-version = "0.1.39"
+version = "0.1.40"
 dependencies = [
  "adblock",
  "argon2",
@@ -1518,7 +1518,7 @@ dependencies = [
 [[package]]
 name = "enzui-webkit"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=be846cff9f8de278259a723260a384164c20398c#be846cff9f8de278259a723260a384164c20398c"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=b2ac5d1c615ae48fe15404d2d0a8dc5b9fa107de#b2ac5d1c615ae48fe15404d2d0a8dc5b9fa107de"
 dependencies = [
  "enzui-security",
  "memchr",
@@ -1532,7 +1532,7 @@ dependencies = [
 [[package]]
 name = "enzui-webview"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=be846cff9f8de278259a723260a384164c20398c#be846cff9f8de278259a723260a384164c20398c"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=b2ac5d1c615ae48fe15404d2d0a8dc5b9fa107de#b2ac5d1c615ae48fe15404d2d0a8dc5b9fa107de"
 dependencies = [
  "enzui-core",
  "enzui-external-image",

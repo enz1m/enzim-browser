@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.40
+
+- Open media pages sooner by reusing the installed plugin registry and bundled content filters.
+
 ## 0.1.39
 
 - Show text sooner in new tabs by reusing the Flatpak font cache.

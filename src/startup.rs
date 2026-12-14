@@ -193,3 +193,46 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "wpe"))]
+pub(crate) fn prepare_media_cache() -> bool {
+    use std::{env, fs, os::unix::fs::DirBuilderExt, path::Path};
+    if !Path::new("/.flatpak-info").is_file() || env::var_os("GST_REGISTRY").is_some() {
+        return false;
+    }
+    let Some(root) = env::var_os("XDG_CACHE_HOME").map(std::path::PathBuf::from) else {
+        return false;
+    };
+    if !root.is_absolute() || root.canonicalize().as_ref().ok() != Some(&root) {
+        return false;
+    }
+    // WebKit freezes the read-only mounts when the application is configured.
+    let cache = root.join("gstreamer-1.0");
+    let Some(registry) = env::var_os("GST_REGISTRY_1_0").map(std::path::PathBuf::from) else {
+        return false;
+    };
+    if registry.parent() != Some(cache.as_path()) {
+        return false;
+    }
+    let _ = fs::DirBuilder::new().mode(0o700).create(&cache);
+    cache.symlink_metadata().is_ok_and(|entry| entry.is_dir()) && !registry.is_file()
+}
+
+#[cfg(all(target_os = "linux", feature = "wpe"))]
+pub(crate) fn refresh_media_cache() {
+    // The renderer validates existing registries itself. Only the outer process
+    // can persist one for a new runtime or extension set.
+    let _ = std::thread::Builder::new()
+        .name("media-cache".into())
+        .spawn(|| {
+            use std::process::{Command, Stdio};
+            // Avoid competing with the first page's own synchronous media scan.
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            let _ = Command::new("/usr/bin/timeout")
+                .args(["-k", "1", "10", "/usr/bin/gst-inspect-1.0", "fakesink"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        });
+}

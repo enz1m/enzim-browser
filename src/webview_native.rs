@@ -2543,6 +2543,13 @@ mod real {
                     return;
                 }
             };
+            let bundled = (!crate::filters::cold_preparation_enabled())
+                .then(|| {
+                    ContentFilterStore::open_readonly("/app/share/enzim-browser/content-filters")
+                        .ok()
+                })
+                .flatten();
+            let mut tried_bundle = false;
             let generation = self.filter_generation.get();
             let deadline = std::time::Instant::now() + Duration::from_secs(30);
             let mut index = 0;
@@ -2567,21 +2574,30 @@ mod real {
                     return true;
                 }
                 if task.is_none() {
-                    if !compiling {
+                    let started = if compiling {
+                        store.compile(&filters[index], Duration::from_secs(15))
+                    } else if let Some(bundle) = &bundled
+                        && !tried_bundle
+                        && bundle
+                            .cache_path()
+                            .join(format!("ContentRuleList-{}", ids[index].as_str()))
+                            .is_file()
+                    {
+                        tried_bundle = true;
+                        bundle.load(&ids[index], Duration::from_secs(15))
+                    } else {
+                        tried_bundle = false;
                         let _ = crate::native_filter_cache::seed(
                             store.cache_path(),
                             ids[index].as_str(),
                             &filters[index],
                         );
-                    }
-                    let started = if compiling {
-                        store.compile(&filters[index], Duration::from_secs(15))
-                    } else {
                         store.load(&ids[index], Duration::from_secs(15))
                     };
                     match started {
                         Ok(started) => task = Some(started),
                         Err(enzui_webkit::ffi::native_task::NativeTaskError::Busy) => return false,
+                        Err(_) if tried_bundle => return false,
                         Err(error) => {
                             job.complete(Err(error.to_string()));
                             return true;
@@ -2597,6 +2613,7 @@ mod real {
                 match result {
                     Ok(filter) => {
                         compiled.push(filter);
+                        tried_bundle = false;
                         index += 1;
                         task = None;
                         compiling = false;
@@ -2633,6 +2650,10 @@ mod real {
                                 .map_err(|e| e.to_string()),
                         );
                         true
+                    }
+                    Err(_) if tried_bundle => {
+                        task = None;
+                        false
                     }
                     Err(_) if !compiling => {
                         compiling = true;
@@ -5825,6 +5846,11 @@ pub(crate) async fn remove_profile_storage(name: String) -> Result<(), String> {
 #[cfg(feature = "wpe")]
 pub(crate) fn release_profiles(ids: Vec<enzui_webkit::web::profile::ProfileId>) {
     real::release_profiles(ids);
+}
+
+#[cfg(feature = "wpe")]
+pub(crate) fn prewarm_launch_session(profile: enzui_webkit::web::WebProfile) {
+    real::prewarm_launch_session(profile);
 }
 
 #[cfg(feature = "benchmark")]

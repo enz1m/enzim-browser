@@ -129,6 +129,8 @@ pub(crate) fn main() -> iced::Result {
     #[cfg(target_os = "linux")]
     startup::prepare_descriptor_table();
     #[cfg(all(target_os = "linux", feature = "wpe"))]
+    let refresh_registry = startup::prepare_media_cache();
+    #[cfg(all(target_os = "linux", feature = "wpe"))]
     if std::path::Path::new("/.flatpak-info").is_file()
         && let Err(error) = enzui_webkit::ffi::deployment::configure_flatpak_application(
             "org.enzim.Browser",
@@ -512,6 +514,10 @@ pub(crate) fn main() -> iced::Result {
 
     let _ = enzui_clipboard_runtime::adopt_process_clipboard();
     web_fonts::start_early();
+    #[cfg(all(target_os = "linux", feature = "wpe"))]
+    if refresh_registry {
+        startup::refresh_media_cache();
+    }
 
     // The accessibility bridge is seated before the first window and owned for
     // the whole loop.

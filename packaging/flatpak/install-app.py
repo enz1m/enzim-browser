@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Install one Cargo executable and its exact credential guard into /app."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ GUARD = 'libenzui_credential_guard.so'
 
 
 def artifacts(messages, target):
-    binaries, guards = set(), set()
+    binaries, guards, filter_stores = set(), set(), set()
     completed = False
     for line in messages.splitlines():
         try:
@@ -26,8 +27,11 @@ def artifacts(messages, target):
         if item.get('reason') == 'compiler-artifact' and item.get('target', {}).get('name') == target and item.get('executable'):
             binaries.add(Path(item['executable']))
         if item.get('reason') == 'build-script-executed':
-            guards.update(Path(value) / GUARD for name, value in item.get('env', [])
-                          if name == 'ENZUI_WPE_EXTENSION_DIR')
+            for name, value in item.get('env', []):
+                if name == 'ENZUI_WPE_EXTENSION_DIR':
+                    guards.add(Path(value) / GUARD)
+                elif name == 'ENZIM_NATIVE_FILTER_OUTPUT':
+                    filter_stores.add(Path(value))
     if not completed:
         raise ValueError('Cargo JSON does not contain a successful completed build')
     if len(binaries) != 1 or len(guards) != 1:
@@ -35,7 +39,8 @@ def artifacts(messages, target):
     binary, guard = binaries.pop(), guards.pop()
     if not binary.is_file() or not guard.is_file():
         raise ValueError('Cargo executable or credential guard is missing')
-    return binary, guard
+    filter_store = filter_stores.pop() if len(filter_stores) == 1 else None
+    return binary, guard, filter_store
 
 
 def launcher(target):
@@ -50,18 +55,41 @@ def launcher(target):
                 raise ValueError('invalid startup environment variable')
             lines.append(f'if [ "${{{name}+x}}" != x ]; then export {name}={shlex.quote(value)}; fi')
     binary = shlex.quote('/app/libexec/enzim-browser/' + target)
+    # Hardware-backed features can change even when the plugin binary is unchanged.
+    lines.extend([
+        'if [ -n "$XDG_CACHE_HOME" ] && [ -z "${GST_REGISTRY_1_0+x}${GST_REGISTRY+x}" ]; then',
+        '    runtime=$(grep -E "^(runtime-commit|runtime-extensions|app-extensions)=" /.flatpak-info)',
+        '    if [ -n "$runtime" ]; then',
+        '        key=$(printf "%s" "$runtime" | sha256sum)',
+        '        export GST_REGISTRY_1_0="$XDG_CACHE_HOME/gstreamer-1.0/registry.${key%% *}.bin"',
+        '    fi',
+        'fi',
+    ])
     lines.append('export ENZIM_WEBKIT_DEFER_RENDERER_PROBE=1')
     lines.append(f'exec /usr/local/bin/enzim-webkit-run --abi=1 -- {binary} "$@"')
     return '\n'.join(lines) + '\n'
 
 
+def install_bundled_filters(output, prefix):
+    if output is None:
+        raise ValueError('expected one native filter build output')
+    destination = prefix / 'share/enzim-browser/content-filters'
+    destination.mkdir(parents=True, exist_ok=True)
+    for mode in (5, 6, 9, 10):
+        digest = hashlib.sha256((output / f'filters-{mode}.json').read_bytes()).hexdigest()
+        target = destination / f'ContentRuleList-enzui-rules-v1-{digest}'
+        shutil.copyfile(output / 'native' / f'{mode}.bin', target)
+        target.chmod(0o644)
+
+
 def install(messages, target, prefix):
     script = launcher(target)
-    binary, guard = artifacts(messages, target)
+    binary, guard, filter_store = artifacts(messages, target)
     for directory in ['bin', 'libexec/enzim-browser', 'lib/wpe-extensions']:
         (prefix / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, prefix / 'libexec/enzim-browser' / target)
     shutil.copy2(guard, prefix / 'lib/wpe-extensions' / GUARD)
+    install_bundled_filters(filter_store, prefix)
     wrapper = prefix / 'bin' / target
     wrapper.write_text(script)
     wrapper.chmod(0o755)
