@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.39
+
+- Show text sooner in new tabs by reusing the Flatpak font cache.
+
 ## 0.1.38
 
 - Share website logins with Passwords in the default enzimOS profile. Existing logins stay separate until you choose to copy them.
