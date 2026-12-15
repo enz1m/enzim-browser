@@ -41,7 +41,7 @@ def main():
     args = parser.parse_args()
     directory = args.runtime.resolve()
     if not directory.is_relative_to((ROOT / metadata["artifacts_directory"]).resolve()):
-        parser.error("only private copies in enz_browser-deps may be sealed")
+        parser.error("only private copies in browser-deps may be sealed")
     source = (ROOT / metadata["webkit"]["path"] / "tools/source_runtime.py").resolve()
     spec = importlib.util.spec_from_file_location("enzim_source_runtime", source)
     helper = importlib.util.module_from_spec(spec)

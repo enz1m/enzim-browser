@@ -10,7 +10,7 @@
   "license": "GPL-3.0",
   "provenance": "https://api.github.com/repos/bitwarden/clients/releases/tags/cli-v2026.10.1",
   "binary_size": 143321507,
-  "development_directory": "../../enz_browser-deps/bitwarden-2026.10.1/linux-x86_64",
+  "development_directory": "../../browser-deps/bitwarden-2026.10.1/linux-x86_64",
   "source_commit": "91214c3b978edb5496a32a946451960fe7d44531",
   "source_sha256": "40980212769c9fa3a74ab04d0017ba6336433f2323b490aadfebe97f83d86ddf",
   "source_size": 53216443
