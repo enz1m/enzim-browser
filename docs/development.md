@@ -16,8 +16,8 @@ download and verify the native runtime and development SDK before unpacking
 them:
 
 ```sh
-mkdir -p enz_browser-deps
-cd enz_browser-deps
+mkdir -p browser-deps
+cd browser-deps
 gh release download v0.1.6 --repo enz1m/enzim-webkit \
   --pattern 'SHA256SUMS*' \
   --pattern 'enzim-webkit-*-v0.1.6*.tar.xz'
@@ -45,7 +45,7 @@ From the browser checkout:
 ```sh
 python3 tools/prepare_bitwarden.py
 cargo fetch --locked
-../../enz_browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
+../../browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
 ./tools/browser https://example.org/
 ```
 

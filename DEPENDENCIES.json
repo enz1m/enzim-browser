@@ -1,5 +1,5 @@
 {
-  "artifacts_directory": "../../enz_browser-deps",
+  "artifacts_directory": "../../browser-deps",
   "framework": {
     "revision": "a4835f0e422765bce55ee4424ec9bd21d1b07cf1",
     "repository": "https://github.com/enz1m/enzui.git",
@@ -16,17 +16,17 @@
   },
   "webkit": {
     "revision": "a0849702d5afb7e32c70b0267238135d51fd38a9",
-    "path": "../../enzui-webkit",
+    "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
   },
   "native_runtime": {
     "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.6",
-    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64",
+    "path": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64",
     "source_commit": "ff7057de44ecd6b5105a703f1a8b06d6ff753436",
-    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/source-runtime.json",
+    "manifest": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/source-runtime.json",
     "encrypted_media": false,
-    "source_pin": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/runtime/engine.json",
+    "source_pin": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/runtime/engine.json",
     "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
