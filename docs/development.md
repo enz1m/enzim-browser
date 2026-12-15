@@ -63,8 +63,8 @@ Install the shared SDK and Platform from enzim Apps. The Rust compiler comes
 from the Freedesktop 26.08 SDK extension on Flathub.
 
 ```sh
-flatpak remote-add --user --if-not-exists enzimos https://flatpak.enzim.dev/enzimos.flatpakrepo
-flatpak install --user enzimos dev.enzim.WebKit.Platform//26.08-1 dev.enzim.WebKit.Sdk//26.08-1
+flatpak remote-add --user --if-not-exists enzim https://flatpak.enzim.dev/enzim.flatpakrepo
+flatpak install --user enzim dev.enzim.WebKit.Platform//26.08-1 dev.enzim.WebKit.Sdk//26.08-1
 flatpak install --user flathub org.freedesktop.Sdk.Extension.rust-stable//26.08
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
   flatpak-builder --user --jobs=1 --sandbox --disable-rofiles-fuse \
