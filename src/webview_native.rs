@@ -1561,24 +1561,6 @@ mod real {
     }
 
     impl NativePage {
-        #[cfg(test)]
-        pub(crate) fn with_pending_update(update: NativeUpdate) -> Self {
-            Self {
-                worker: PageWorker {
-                    commands: None,
-                    stop: Arc::new(StopBool::new(false)),
-                    completed: Arc::new(AtomicU8::new(1)),
-                    budget: Duration::ZERO,
-                    outcome: None,
-                    on_main: true,
-                },
-                updates: Arc::new(Mutex::new(VecDeque::from([update]))),
-                admission: Arc::new(Mutex::new(Admission::default())),
-                blur_requests: Arc::new(AtomicUsize::new(0)),
-                teardown_timed_out: None,
-            }
-        }
-
         pub(crate) fn open_with_profile(
             router: &ViewRouter,
             view: ViewId,
@@ -6124,7 +6106,7 @@ mod permission_update_tests {
         apply_permission_update(
             &mut sink,
             &mut stored,
-            vec![alpha_allow.clone(), beta_allow.clone()],
+            vec![alpha_allow, beta_allow.clone()],
         )
         .expect("allow second");
         assert_eq!(sink.notification_resets, 0);
@@ -6133,14 +6115,11 @@ mod permission_update_tests {
         // Flipping alpha from Allow to Block updates in place (WebKit closes only alpha).
         sink.applied.clear();
         let alpha_block = choice("http://127.0.0.1:18251", "notifications", false);
-        apply_permission_update(
-            &mut sink,
-            &mut stored,
-            vec![alpha_block.clone(), beta_allow.clone()],
-        )
-        .expect("block alpha");
+        let beta_applied = beta_allow.clone();
+        apply_permission_update(&mut sink, &mut stored, vec![alpha_block, beta_applied])
+            .expect("block alpha");
         assert_eq!(sink.notification_resets, 0);
-        assert_eq!(sink.applied[0].2, false);
+        assert!(!sink.applied[0].2);
 
         // Removing a remembered notification choice back to Ask resets notification grants
         // and re-applies remaining notification choices.

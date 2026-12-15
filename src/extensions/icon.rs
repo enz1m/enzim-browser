@@ -3,6 +3,7 @@
 use super::*;
 use enzui_widgets::icon::IconSource;
 use rustix::fs::{Mode, OFlags};
+use std::fmt::Write as _;
 use std::path::Component;
 
 const MAX_ICON: usize = 4096;
@@ -244,7 +245,6 @@ fn sanitize(s: &str) -> Option<String> {
         roxmltree::ParsingOptions {
             allow_dtd: false,
             nodes_limit: 64,
-            ..Default::default()
         },
     )
     .ok()?;
@@ -277,7 +277,7 @@ fn sanitize(s: &str) -> Option<String> {
     }
     let colored = root
         .children()
-        .filter(|n| n.is_element())
+        .filter(roxmltree::Node::is_element)
         .any(|n| n.has_attribute("fill") || n.has_attribute("stroke"));
     if colored && (root.has_attribute("stroke") || root.has_attribute("stroke-width")) {
         return None;
@@ -322,7 +322,7 @@ fn sanitize(s: &str) -> Option<String> {
         match shape {
             "path" => {
                 let d = outline(node.attribute("d")?, &mut budget)?;
-                result.push_str(&format!(r#"<path{paint} d="{d}"/>"#));
+                write!(result, r#"<path{paint} d="{d}"/>"#).expect("SVG string");
             }
             "circle" => {
                 let x = number(node.attribute("cx")?)?;
@@ -331,7 +331,8 @@ fn sanitize(s: &str) -> Option<String> {
                 if r < 0.5 || x - r < 0. || y - r < 0. || x + r > 24. || y + r > 24. {
                     return None;
                 }
-                result.push_str(&format!(r#"<circle{paint} cx="{x}" cy="{y}" r="{r}"/>"#));
+                write!(result, r#"<circle{paint} cx="{x}" cy="{y}" r="{r}"/>"#)
+                    .expect("SVG string");
             }
             _ => return None,
         }

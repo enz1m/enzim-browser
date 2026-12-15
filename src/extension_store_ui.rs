@@ -1,6 +1,10 @@
 use super::*;
 use iced::Subscription;
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "iced subscription builders receive their data by reference"
+)]
 fn wake(deadline: &u64) -> impl iced::futures::Stream<Item = ()> + Send + 'static + use<> {
     let delay = deadline.saturating_sub(store::now()).min(store::DAY);
     iced::futures::stream::once(async move {
@@ -199,7 +203,7 @@ mod tests {
             id: "archive-lens".into(),
             version: "1.3".into(),
         };
-        let _ = app.start_store(Some(request.clone()));
+        let _ = app.start_store(Some(request));
         assert!(app.settings_page_is_open());
         app.browser.store_request = Some(store::Request {
             id: "archive-lens".into(),

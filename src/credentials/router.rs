@@ -457,7 +457,7 @@ impl CredentialProvider for Router {
         if self.last_source == "system"
             && let Some(web) = self.system.shared_binding()
         {
-            bindings.push(web)
+            bindings.push(web);
         }
         if let Some(authority) = &self.authority
             && let Some(identity) = authority.identity()

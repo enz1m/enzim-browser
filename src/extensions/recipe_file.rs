@@ -22,9 +22,8 @@ fn tokens(mut body: &str) -> Option<Vec<Token<'_>>> {
             body = comment.split_once('\n').map_or("", |(_, rest)| rest);
         } else if let Some(comment) = body.strip_prefix("/*") {
             body = comment.split_once("*/")?.1;
-        } else if body.starts_with(['\'', '"', '`']) {
-            let quotes = body.chars().next()?;
-            let (literal, rest) = body[1..].split_once(quotes)?;
+        } else if let Some(quotes @ ('\'' | '"' | '`')) = body.chars().next() {
+            let (literal, rest) = body.get(quotes.len_utf8()..)?.split_once(quotes)?;
             if literal.contains('\\')
                 || literal.contains("${")
                 || quotes != '`' && literal.contains(['\n', '\r'])
@@ -46,8 +45,8 @@ fn tokens(mut body: &str) -> Option<Vec<Token<'_>>> {
             if n == 0 {
                 return None;
             }
-            result.push(Token::Word(&body[..n]));
-            body = &body[n..];
+            result.push(Token::Word(body.get(..n)?));
+            body = body.get(n..)?;
         }
     }
     Some(result)
@@ -324,22 +323,22 @@ impl Recipe {
                 return None;
             }
             match key {
-                "@name" if name.is_none() => name = Some(value.to_string()),
-                "@match" | "@include" if patterns.len() < 8 => patterns.push(value.to_string()),
+                "@name" if name.is_none() => name = Some(value.to_owned()),
+                "@match" | "@include" if patterns.len() < 8 => patterns.push(value.to_owned()),
                 "@exclude" | "@exclude-match" if exclude.len() < 8 => {
-                    exclude.push(value.to_string())
+                    exclude.push(value.to_owned());
                 }
                 "@grant"
                     if grant.is_none()
                         && matches!(value, "none" | "GM_addStyle" | "GM.addStyle") =>
                 {
-                    grant = Some(value)
+                    grant = Some(value);
                 }
                 "@run-at"
                     if timing.is_none()
                         && matches!(value, "document-start" | "document-end" | "document-idle") =>
                 {
-                    timing = Some(value)
+                    timing = Some(value);
                 }
                 "@noframes" if !top && value.is_empty() => top = true,
                 "@version" | "@description" | "@namespace" | "@license" | "@author"
@@ -437,7 +436,7 @@ mod tests {
                 "// @match https://elsewhere.example.org/*\n// @match",
             ),
         ] {
-            assert!(Recipe::import_styles(&malformed, origin).is_none())
+            assert!(Recipe::import_styles(&malformed, origin).is_none());
         }
     }
     #[test]

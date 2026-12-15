@@ -216,15 +216,6 @@ fn convert(mode: usize) -> Result<Compiled, String> {
     Ok(result)
 }
 
-#[cfg(test)]
-fn add_cosmetic_list(
-    set: &mut adblock::lists::FilterSet,
-    source: &str,
-    options: adblock::lists::ParseOptions,
-) {
-    crate::cosmetic_engine::add_list(set, source, options, false);
-}
-
 #[cfg(feature = "benchmark")]
 fn full_filter_engines() -> bool {
     std::env::var_os("ENZIM_BENCH_FULL_FILTER_ENGINES").is_some_and(|value| value == "1")
@@ -410,6 +401,52 @@ pub(crate) fn allows_image(address: &str, source: &str, mode: usize) -> bool {
         });
         !engine.check_network_request(&request).should_block()
     })
+}
+
+#[cfg(feature = "benchmark")]
+pub(crate) fn benchmark() -> Result<serde_json::Value, String> {
+    use sha2::Digest;
+    let mut samples = Vec::new();
+    for mode in [1, 2, 5, 6, 9, 10] {
+        let compiled = compiled(mode)?;
+        let mut value: serde_json::Value =
+            serde_json::from_str(&compiled.json).map_err(|error| error.to_string())?;
+        value.sort_all_objects();
+        if let Some(rules) = value.as_array_mut() {
+            for rule in rules {
+                if let Some(types) = rule
+                    .get_mut("trigger")
+                    .and_then(|trigger| trigger.get_mut("resource-type"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    types.sort_unstable_by(|left, right| left.as_str().cmp(&right.as_str()));
+                }
+            }
+        }
+        let canonical = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+        let mut actions = std::collections::BTreeMap::<String, usize>::new();
+        let network_rules = value
+            .as_array()
+            .ok_or("Expected filter array")?
+            .iter()
+            .filter(|rule| {
+                let kind = rule["action"]["type"].as_str().unwrap_or("unknown");
+                *actions.entry(kind.to_owned()).or_default() += 1;
+                kind != "css-display-none"
+            })
+            .collect::<Vec<_>>();
+        let network = serde_json::to_vec(&network_rules).map_err(|error| error.to_string())?;
+        samples.push(serde_json::json!({
+            "mode": mode,
+            "rules": compiled.rules,
+            "bytes": compiled.json.len(),
+            "native_sha256": format!("{:x}", sha2::Sha256::digest(compiled.json.as_bytes())),
+            "semantic_sha256": format!("{:x}", sha2::Sha256::digest(canonical)),
+            "actions": actions,
+            "network_sha256": format!("{:x}", sha2::Sha256::digest(network)),
+        }));
+    }
+    Ok(serde_json::json!(samples))
 }
 
 #[cfg(test)]
@@ -669,50 +706,4 @@ mod tests {
         );
         COSMETIC_URLS.with(|cache| assert_eq!(cache.borrow().len(), 4));
     }
-}
-
-#[cfg(feature = "benchmark")]
-pub(crate) fn benchmark() -> Result<serde_json::Value, String> {
-    use sha2::Digest;
-    let mut samples = Vec::new();
-    for mode in [1, 2, 5, 6, 9, 10] {
-        let compiled = compiled(mode)?;
-        let mut value: serde_json::Value =
-            serde_json::from_str(&compiled.json).map_err(|error| error.to_string())?;
-        value.sort_all_objects();
-        if let Some(rules) = value.as_array_mut() {
-            for rule in rules {
-                if let Some(types) = rule
-                    .get_mut("trigger")
-                    .and_then(|trigger| trigger.get_mut("resource-type"))
-                    .and_then(serde_json::Value::as_array_mut)
-                {
-                    types.sort_unstable_by(|left, right| left.as_str().cmp(&right.as_str()));
-                }
-            }
-        }
-        let canonical = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
-        let mut actions = std::collections::BTreeMap::<String, usize>::new();
-        let network_rules = value
-            .as_array()
-            .ok_or("Expected filter array")?
-            .iter()
-            .filter(|rule| {
-                let kind = rule["action"]["type"].as_str().unwrap_or("unknown");
-                *actions.entry(kind.to_owned()).or_default() += 1;
-                kind != "css-display-none"
-            })
-            .collect::<Vec<_>>();
-        let network = serde_json::to_vec(&network_rules).map_err(|error| error.to_string())?;
-        samples.push(serde_json::json!({
-            "mode": mode,
-            "rules": compiled.rules,
-            "bytes": compiled.json.len(),
-            "native_sha256": format!("{:x}", sha2::Sha256::digest(compiled.json.as_bytes())),
-            "semantic_sha256": format!("{:x}", sha2::Sha256::digest(canonical)),
-            "actions": actions,
-            "network_sha256": format!("{:x}", sha2::Sha256::digest(network)),
-        }));
-    }
-    Ok(serde_json::json!(samples))
 }

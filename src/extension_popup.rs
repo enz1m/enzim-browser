@@ -65,6 +65,10 @@ fn gesture(target: &Target, click: Gesture) -> Command {
 }
 
 impl App {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "context-menu authorization checks each snapshot component"
+    )]
     pub(super) fn review_resource(
         &mut self,
         document: (u64, Option<enzui_webkit::web::view_id::ViewId>),
@@ -359,9 +363,7 @@ impl App {
                 }
                 popup.about = !popup.about;
                 popup.tool.cancel_review();
-                return if popup.about {
-                    surface::start("extension-about")
-                } else if popup.tool.heading() == Some("More") {
+                return if popup.about || popup.tool.heading() == Some("More") {
                     surface::start("extension-about")
                 } else if popup.tool.heading().is_some() {
                     focus("extension-action-go-back")
@@ -578,8 +580,8 @@ mod tests {
         let reg = &mut app.browser.saved.extensions;
         reg.add(Manifest::parse(include_bytes!("../examples/extensions/quiet-wiki.json")).unwrap())
             .unwrap();
-        reg.change(&reg.revision().to_owned(), "quiet-wiki", Some(true))
-            .unwrap();
+        let revision = reg.revision().to_owned();
+        reg.change(&revision, "quiet-wiki", Some(true)).unwrap();
         app.browser.saved.tabs[0].url = "https://en.wikipedia.org/wiki/Test".into();
         app.webview.borrow_mut().location = Some(app.browser.saved.tabs[0].url.clone());
         app.webview.borrow_mut().tls = Some(crate::webview_native::CERTIFICATE_VERIFIED.into());

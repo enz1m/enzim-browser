@@ -57,7 +57,7 @@ pub(super) fn toggle<'a>(
         .spacing(2)
         .width(Length::Fill);
     if !caption.is_empty() {
-        label = label.push(surface::muted(caption))
+        label = label.push(surface::muted(caption));
     }
     row![glyph(icon, 18.), label, button]
         .spacing(10)
@@ -78,14 +78,16 @@ pub(super) fn resource<'a>(source: String, media: bool) -> Element<'a, Message> 
         .rsplit_once('.')
         .map(|a| a.1)
         .filter(|x| x.len() <= 5 && x.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .map(str::to_ascii_uppercase)
-        .unwrap_or_else(|| {
-            if media {
-                "Media".into()
-            } else {
-                "Image".into()
-            }
-        });
+        .map_or_else(
+            || {
+                if media {
+                    "Media".into()
+                } else {
+                    "Image".into()
+                }
+            },
+            str::to_ascii_uppercase,
+        );
     let icon = container(glyph(if media { "play" } else { "image" }, 24.))
         .center_x(52)
         .center_y(48)
@@ -200,7 +202,7 @@ pub(super) fn segments<'a>(
             }
         }
         if ends < 10000 {
-            rail = rail.push(band(10000 - ends, false))
+            rail = rail.push(band(10000 - ends, false));
         }
         group = group.push(rail).push(row![
             container(surface::muted("0:00")).width(Length::Fill),
@@ -259,7 +261,7 @@ pub(super) fn segments<'a>(
                 .spacing(10)
                 .padding([2, 4])
                 .align_y(iced::Alignment::Center),
-        )
+        );
     }
     result.into()
 }
@@ -302,23 +304,26 @@ pub(super) fn level_trace<'a>(position: f32, muted: bool) -> Element<'a, Message
 pub(super) fn year<'a>(target: &Target, value: u16) -> Element<'a, Message> {
     let (_, _, min, max, _) = Adjust::Year.spec();
     let t = target.clone();
-    let slider =
-        enzui_widgets::slider::enz_slider(min as f32..=max as f32, value as f32, move |n| {
+    let slider = enzui_widgets::slider::enz_slider(
+        f32::from(min)..=f32::from(max),
+        f32::from(value),
+        move |n| {
             c(gesture(
                 &t,
                 Gesture::Tool(Input::Adjust(Adjust::Year, n.round() as u16)),
             ))
-        })
-        .id(Id::new("extension-slider-year"))
-        .step(1.)
-        .step_marks(false)
-        .show_value(false)
-        .aria_label("Capture year")
-        .track_height(7.)
-        .thumb_width(17.)
-        .thumb_height(17.)
-        .hover_preview(true)
-        .into_element();
+        },
+    )
+    .id(Id::new("extension-slider-year"))
+    .step(1.)
+    .step_marks(false)
+    .show_value(false)
+    .aria_label("Capture year")
+    .track_height(7.)
+    .thumb_width(17.)
+    .thumb_height(17.)
+    .hover_preview(true)
+    .into_element();
     iced::widget::column![
         row![
             container(surface::strong(value.to_string(), 36.)).width(Length::Fill),

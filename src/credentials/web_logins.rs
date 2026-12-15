@@ -122,9 +122,9 @@ impl Book {
                 // Rotate the reference on every edit. An old editor can never recreate a deleted login.
                 row.id = data_encoding::HEXLOWER.encode(&random::<16>()?);
                 if let Some(i) = index {
-                    self.rows[i] = row
+                    self.rows[i] = row;
                 } else {
-                    self.rows.push(row)
+                    self.rows.push(row);
                 }
             }
         }
@@ -296,7 +296,7 @@ impl Scope {
         }
         let backend = self.backend().await?;
         let (item, bytes) = backend.read(self).await?;
-        let mut book = Book::decode(bytes.as_ref().map(|s| s.as_bytes()))?;
+        let mut book = Book::decode(bytes.as_ref().map(oo7::Secret::as_bytes))?;
         if !allowed() || !self.valid(version) {
             return Err(STALE);
         }
@@ -309,7 +309,7 @@ impl Scope {
             }
             backend.write(self, item, &raw).await?;
             let (_, saved) = backend.read(self).await?;
-            if !saved.is_some_and(|b| b.as_bytes() == raw.as_slice()) {
+            if saved.is_none_or(|b| b.as_bytes() != raw.as_slice()) {
                 return Err(BUSY);
             }
         }
@@ -343,11 +343,6 @@ impl Scope {
             return Err(UNAVAILABLE);
         }
         Ok(Backend::Service(c))
-    }
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub(crate) fn unavailable_test_scope(root: &Path) -> Self {
-        Self::at(root, root)
     }
     #[cfg(test)]
     pub(crate) fn synthetic() -> Self {
@@ -420,7 +415,7 @@ impl Backend {
         match self {
             Self::Service(c) => {
                 if let Some(item) = item {
-                    item.set_secret(blob).await.map_err(|_| BUSY)?
+                    item.set_secret(blob).await.map_err(|_| BUSY)?;
                 } else {
                     c.create_item(LABEL, &scope.attrs(), blob, false, None)
                         .await

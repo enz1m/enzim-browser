@@ -453,7 +453,14 @@ impl App {
                         .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
                 );
             }
-            rows = rows.push(text(format!("Snapshot SHA-256 · {}…", &m.digest()[..16])).size(12));
+            let digest = m.digest();
+            rows = rows.push(
+                text(format!(
+                    "Snapshot SHA-256 · {}…",
+                    digest.get(..16).expect("SHA-256 prefix")
+                ))
+                .size(12),
+            );
             rows = rows.push(
                 enz_button(
                     if review.replaces.is_some() {
@@ -778,36 +785,36 @@ mod tests {
         type Change = fn(&mut App);
         let changes: &[(&str, Change)] = &[
             ("target changed", |a| {
-                report_form(a, "2", "https://github.com")
+                report_form(a, "2", "https://github.com");
             }),
             ("cross-origin action", |a| {
-                report_form(a, "1", "https://other.example")
+                report_form(a, "1", "https://other.example");
             }),
             ("private", |a| a.browser.private = true),
             ("container", |a| a.browser.saved.tabs[0].container = Some(5)),
             ("unverified", |a| a.webview.borrow_mut().tls = None),
             ("mixed content", |a| {
-                a.webview.borrow_mut().mixed_content = true
+                a.webview.borrow_mut().mixed_content = true;
             }),
             ("loading", |a| a.webview.borrow_mut().loading = true),
             ("hidden", |a| a.webview.borrow_mut().hide_view()),
             ("failed", |a| {
-                a.webview.borrow_mut().native_error = Some("error".into())
+                a.webview.borrow_mut().native_error = Some("error".into());
             }),
             ("shown-site change", |a| {
-                a.browser.saved.tabs[0].url = "https://gitlab.com/".into()
+                a.browser.saved.tabs[0].url = "https://gitlab.com/".into();
             }),
             ("native-site change", |a| {
-                a.webview.borrow_mut().location = Some("https://other.example/".into())
+                a.webview.borrow_mut().location = Some("https://other.example/".into());
             }),
             ("manager off", |a| {
-                a.browser.credentials.settings.enabled = false
+                a.browser.credentials.settings.enabled = false;
             }),
             ("autofill off", |a| {
-                a.browser.credentials.settings.autofill = false
+                a.browser.credentials.settings.autofill = false;
             }),
             ("extension revoked", |a| {
-                a.browser.saved.extensions = Registry::default()
+                a.browser.saved.extensions = Registry::default();
             }),
         ];
         for (case, alter) in changes {

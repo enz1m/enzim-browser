@@ -621,27 +621,4 @@ mod tests {
         assert_eq!(app.browser.panel, Panel::None);
         assert_eq!(app.browser.prompt_tab, None);
     }
-
-    fn choices(labels: &[&str]) -> enzui_webkit::page::OptionMenuRequest {
-        enzui_webkit::page::OptionMenuRequest {
-            id: PageRequestId::new(1),
-            items: labels
-                .iter()
-                .map(|label| enzui_webkit::page::OptionMenuItem {
-                    label: label.trim_start_matches(['#', '-']).to_owned(),
-                    tooltip: None,
-                    group_label: label.starts_with('#'),
-                    group_child: false,
-                    enabled: !label.starts_with('-'),
-                    selected: *label == "Belgium",
-                })
-                .collect(),
-            area: enzui_webkit::page::ViewRect {
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 20,
-            },
-        }
-    }
 }

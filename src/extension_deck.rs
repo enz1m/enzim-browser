@@ -117,9 +117,11 @@ pub(super) fn knob<'a>(
         return Space::new().into();
     };
     let t = target.clone();
-    enzui_widgets::slider::enz_slider(min as f32..=max as f32, v.value as f32, move |n| {
-        c(gesture(&t, Gesture::Tool(Input::Set(i, n.round() as u16))))
-    })
+    enzui_widgets::slider::enz_slider(
+        f32::from(min)..=f32::from(max),
+        f32::from(v.value),
+        move |n| c(gesture(&t, Gesture::Tool(Input::Set(i, n.round() as u16)))),
+    )
     .id(Id::from(format!("extension-knob-{i}")))
     .label(&label)
     .step(1.)
@@ -278,9 +280,9 @@ pub(super) fn volume<'a>(
     ]
     .align_y(iced::Alignment::Center);
     let pos = if over {
-        100. + (level - 100) as f32 / 5.
+        100. + f32::from(level - 100) / 5.
     } else {
-        level as f32
+        f32::from(level)
     };
     let t = target.clone();
     let slider = enzui_widgets::slider::enz_slider(0.0..=200.0, pos, move |n| {

@@ -111,8 +111,6 @@ pub(crate) enum ContainerCommand {
     Override(&'static str, Option<bool>),
     #[cfg(test)]
     Agent(usize),
-    #[cfg(test)]
-    AgentText(String),
     Identity(crate::user_agent::Change),
     Proxy(String),
     DenyAgents(bool),
@@ -683,10 +681,6 @@ pub(crate) fn state_path() -> std::path::PathBuf {
 pub(crate) fn state_path() -> std::path::PathBuf {
     crate::browser_profile::paths().config.join("session.json")
 }
-#[cfg(test)]
-fn resolve(input: &str) -> String {
-    crate::search::Search::default().resolve(input)
-}
 impl Browser {
     pub(crate) fn load() -> Self {
         Self::load_with_privacy(std::env::args().any(|arg| arg == "--private-window"))
@@ -1029,10 +1023,10 @@ impl App {
         let background_update = matches!(
             &cmd,
             MaintenancePoll
-                | Extension(extensions_ui::ExtensionCommand::Refreshed(_))
-                | Extension(extensions_ui::ExtensionCommand::Video(_))
                 | Extension(
-                    extensions_ui::ExtensionCommand::CheckStore
+                    extensions_ui::ExtensionCommand::Refreshed(_)
+                        | extensions_ui::ExtensionCommand::Video(_)
+                        | extensions_ui::ExtensionCommand::CheckStore
                         | extensions_ui::ExtensionCommand::Checked(..)
                 )
                 | SearchSuggestionsReady(..)
@@ -2584,23 +2578,21 @@ impl App {
                 }
                 PageEvent::CloseRequested => closing_popups.push(current.key),
                 PageEvent::ColorChooser(request) => colors.push((current.key, request)),
-                PageEvent::FileChooser(request) => {
-                    if service.live_view.is_some() {
-                        let operation = if request.multiple {
-                            enzui_core::portal::backend::PortalOperation::OpenMultiple
-                        } else {
-                            enzui_core::portal::backend::PortalOperation::OpenFile
-                        };
-                        if let Err(error) = self.browser.chooser.start(
-                            (current.key, request.id),
-                            operation,
-                            enzui_core::portal::chooser::ChooserOptions::new()
-                                .title("Choose files to upload"),
-                        ) {
-                            self.browser
-                                .toasts
-                                .error("file-chooser", format!("File chooser: {error:?}"));
-                        }
+                PageEvent::FileChooser(request) if service.live_view.is_some() => {
+                    let operation = if request.multiple {
+                        enzui_core::portal::backend::PortalOperation::OpenMultiple
+                    } else {
+                        enzui_core::portal::backend::PortalOperation::OpenFile
+                    };
+                    if let Err(error) = self.browser.chooser.start(
+                        (current.key, request.id),
+                        operation,
+                        enzui_core::portal::chooser::ChooserOptions::new()
+                            .title("Choose files to upload"),
+                    ) {
+                        self.browser
+                            .toasts
+                            .error("file-chooser", format!("File chooser: {error:?}"));
                     }
                 }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimIcon" => {
@@ -2741,17 +2733,16 @@ impl App {
                         self.browser.panel = Panel::Permissions;
                     }
                 }
-                PageEvent::PermissionCancelled { id } => {
+                PageEvent::PermissionCancelled { id }
                     if self
                         .browser
                         .permission
                         .as_ref()
-                        .is_some_and(|request| request.id == id)
-                    {
-                        self.browser.permission = None;
-                        if self.browser.panel == Panel::Permissions {
-                            self.browser.panel = Panel::None;
-                        }
+                        .is_some_and(|request| request.id == id) =>
+                {
+                    self.browser.permission = None;
+                    if self.browser.panel == Panel::Permissions {
+                        self.browser.panel = Panel::None;
                     }
                 }
                 PageEvent::FindMatches(n) => {

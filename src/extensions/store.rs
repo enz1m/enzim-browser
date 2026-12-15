@@ -497,8 +497,9 @@ pub(crate) mod tests {
         assert!(registry.entries()[0].store.is_some());
         assert!(!registry.entries()[0].enabled);
         let id = package.manifest.id.clone();
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), &id, Some(true))
+            .change(&revision, &id, Some(true))
             .expect("enable installed store package");
         assert!(registry.entries()[0].enabled);
         let restored: Registry = serde_json::from_slice(
@@ -568,12 +569,11 @@ pub(crate) mod tests {
         let clock = Clock::default();
         assert!(r.install_store(&p, false, &clock).is_err());
         r.install_store(&p, true, &clock).unwrap();
-        r.change(&r.revision().to_owned(), &id, Some(true)).unwrap();
+        let revision = r.revision().to_owned();
+        r.change(&revision, &id, Some(true)).unwrap();
         Arc::make_mut(&mut p.manifest).version = "1.3".into();
-        assert!(
-            r.install(&r.revision().to_owned(), (*p.manifest).clone())
-                .is_err()
-        );
+        let revision = r.revision().to_owned();
+        assert!(r.install(&revision, (*p.manifest).clone()).is_err());
         r.install_store(&p, false, &clock).unwrap();
         assert!(r.entries()[0].enabled);
         Arc::make_mut(&mut p.manifest).version = "1.4".into();
@@ -586,7 +586,8 @@ pub(crate) mod tests {
         p.source.repository = 2;
         r.install_store(&p, true, &clock).unwrap();
         assert!(!r.entries()[0].enabled);
-        r.change(&r.revision().to_owned(), &id, Some(true)).unwrap();
+        let revision = r.revision().to_owned();
+        r.change(&revision, &id, Some(true)).unwrap();
         assert!(
             r.revoke(&Batch {
                 issued: 2,
@@ -600,10 +601,7 @@ pub(crate) mod tests {
         let mut restored: Registry =
             serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
         assert!(!restored.entries()[0].enabled);
-        assert!(
-            restored
-                .change(&restored.revision().to_owned(), &id, Some(true))
-                .is_err()
-        );
+        let revision = restored.revision().to_owned();
+        assert!(restored.change(&revision, &id, Some(true)).is_err());
     }
 }

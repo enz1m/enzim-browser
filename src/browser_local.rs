@@ -1105,7 +1105,7 @@ mod lan_redirect_tests {
         a.end_loopback_answer();
         assert_eq!(
             a.browser.local_grants,
-            vec![grant.clone()],
+            vec![grant],
             "kept while the page loads"
         );
         {

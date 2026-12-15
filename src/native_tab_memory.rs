@@ -150,6 +150,10 @@ fn playing_tabs_keep_media_buffers_while_idle_tabs_release() {
         protected: false,
         discarded: false,
     };
+    #[expect(
+        clippy::redundant_clone,
+        reason = "the audible fixture is reused in subsequent policy calls"
+    )]
     let idle = TabState {
         key: 2,
         playing_audio: false,

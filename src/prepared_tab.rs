@@ -400,27 +400,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "wpe")]
-    fn show_live_page(app: &mut App) {
-        let mut host = app.webview.borrow_mut();
-        let view = host.live_view.expect("test host view");
-        host.native = Some(crate::webview_native::NativePage::with_pending_update(
-            crate::webview_native::NativeUpdate {
-                view,
-                page_events: Vec::new(),
-                frame: None,
-                gpu_frame: None,
-                metadata: None,
-                report: None,
-                tab_reply: None,
-                clipboard: None,
-                selection: None,
-                view_focused: None,
-                error: None,
-            },
-        ));
-    }
-
     #[test]
     fn blank_preparation_adopts_only_its_original_tab() {
         let mut app = crate::browser::browser_tests::app();

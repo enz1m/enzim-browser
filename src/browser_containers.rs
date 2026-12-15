@@ -122,10 +122,6 @@ impl App {
             Agent(index) => {
                 return self.container_command(Identity(crate::user_agent::Change::Browser(index)));
             }
-            #[cfg(test)]
-            AgentText(value) => {
-                return self.container_command(Identity(crate::user_agent::Change::Custom(value)));
-            }
             Identity(change) => {
                 let focus_custom = matches!(change, crate::user_agent::Change::Browser(3));
                 let inherit = matches!(change, crate::user_agent::Change::Browser(0));

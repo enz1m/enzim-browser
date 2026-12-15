@@ -62,6 +62,10 @@ enum Route {
 }
 
 impl Route {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the portal sandbox classifier accepts borrowed evidence"
+    )]
     fn for_evidence(evidence: &SandboxEvidence) -> Self {
         if is_sandboxed(evidence) {
             Self::Portal
@@ -72,7 +76,7 @@ impl Route {
 }
 
 enum Backend {
-    Portal(DbusBackend),
+    Portal(Box<DbusBackend>),
     Freedesktop(FreedesktopNotificationBackend),
     #[cfg(test)]
     Fake(tests::FakeBackend),
@@ -142,10 +146,10 @@ impl State {
             let id = AppId::new("dev.enzim.Browser")
                 .map_err(|_| "Invalid desktop notification identity.".to_owned())?;
             let backend = match Route::for_evidence(&SandboxEvidence::from_host()) {
-                Route::Portal => Backend::Portal(
+                Route::Portal => Backend::Portal(Box::new(
                     DbusBackend::for_application(id.clone(), PortalIdentity::Sandbox)
                         .map_err(|_| "Desktop notifications are unavailable.".to_owned())?,
-                ),
+                )),
                 Route::Freedesktop => Backend::Freedesktop(
                     FreedesktopNotificationBackend::new(id.clone())
                         .map_err(|_| "Desktop notifications are unavailable.".to_owned())?,
@@ -731,8 +735,7 @@ mod tests {
         let mut state = fake_state();
         let profile = WebProfile::shared();
         let alpha_target = target(1, 1, profile.clone(), 10);
-        let beta_target = target(2, 2, profile.clone(), 20);
-
+        let beta_target = target(2, 2, profile, 20);
         let (relays, error) = state.show(
             alpha_target.clone(),
             request(10, "https://alpha.example", "Alpha 1", Some("shared-tag")),
@@ -794,6 +797,10 @@ mod tests {
             1
         }
 
+        #[expect(
+            clippy::unused_async,
+            reason = "zbus dispatches interface methods asynchronously"
+        )]
         async fn add_notification(
             &self,
             id: &str,
@@ -823,6 +830,10 @@ mod tests {
             Ok(())
         }
 
+        #[expect(
+            clippy::unused_async,
+            reason = "zbus dispatches interface methods asynchronously"
+        )]
         async fn remove_notification(&self, id: &str) -> zbus::fdo::Result<()> {
             self.record
                 .lock()
@@ -865,7 +876,7 @@ mod tests {
         let mut state = State {
             client: Some(DesktopNotificationClient::new(
                 app_id,
-                Backend::Portal(backend),
+                Backend::Portal(Box::new(backend)),
             )),
             ..State::default()
         };

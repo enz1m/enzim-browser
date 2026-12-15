@@ -5,6 +5,7 @@ use super::{
 };
 use enzui_webkit::page::ContextTarget;
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,7 +94,7 @@ impl Registration {
 }
 impl Manifest {
     pub(super) fn validate_menus(&self) -> Result<(), String> {
-        if self.permissions.contains(&Permission::ContextMenus) != !self.context_menus.is_empty()
+        if self.permissions.contains(&Permission::ContextMenus) == self.context_menus.is_empty()
             || self.context_menus.len() > 4
             || self.context_menus.iter().enumerate().any(|(i, item)| {
                 self.toolbar_action.is_none()
@@ -130,16 +131,16 @@ impl Manifest {
                     m.context, m.title
                 );
                 if !m.sites.is_empty() {
-                    s.push_str(&format!(" Pages: {}.", m.sites.join(", ")))
+                    write!(s, " Pages: {}.", m.sites.join(", ")).expect("menu review");
                 }
                 if !m.target_sites.is_empty() {
-                    s.push_str(&format!(" Targets: {}.", m.target_sites.join(", ")))
+                    write!(s, " Targets: {}.", m.target_sites.join(", ")).expect("menu review");
                 }
                 if !m.extensions.is_empty() {
-                    s.push_str(&format!(" File types: {}.", m.extensions.join(", ")))
+                    write!(s, " File types: {}.", m.extensions.join(", ")).expect("menu review");
                 }
                 if m.context == Kind::Selection {
-                    s.push_str(" No selected text is read.")
+                    s.push_str(" No selected text is read.");
                 }
                 s
             })

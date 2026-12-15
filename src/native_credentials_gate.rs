@@ -146,10 +146,10 @@ pub(super) fn run_credentials_gate(scratch: PathBuf) -> Result<serde_json::Value
         .session
         .load("https://example.com/", 20_000)
         .map_err(|_| "HTTPS fixture failed to load".to_owned())?;
-    if !worker
+    if worker
         .session
         .connection_tls_info()
-        .is_some_and(|tls| tls.errors == 0)
+        .is_none_or(|tls| tls.errors != 0)
     {
         return Err("HTTPS fixture has no authenticated TLS connection".into());
     }

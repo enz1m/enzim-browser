@@ -293,7 +293,7 @@ fn extension_automatic_lookups_require_separate_visible_site_choices_and_pause_i
         "ask-service",
         "auto-service",
     ] {
-        choose(&mut app, &t, id)
+        choose(&mut app, &t, id);
     }
     assert_eq!(app.browser.extension_popup.tool.sheet, Sheet::Home);
     assert!(!app.browser.saved.extensions.plan().inline_video);

@@ -899,22 +899,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Glass is light glass, with dark ink, above this linear luminance of
-    /// its tint, and dark glass below the lower one (the material shader's
-    /// `light_glass` ramp).
-    const LIGHT_GLASS: (f32, f32) = (0.35, 0.65);
-
-    fn linear_luminance(color: Color) -> f32 {
-        let linear = |c: f32| {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-    }
-
     fn chosen() -> Appearance {
         Appearance {
             mode: Some(EnzThemeMode::Light),
@@ -936,22 +920,6 @@ mod tests {
             rail: Some(56.0),
             tab: Some(38.0),
         }
-    }
-
-    /// WCAG contrast of two opaque colours.
-    fn contrast(a: Color, b: Color) -> f32 {
-        let luminance = |color: Color| {
-            let linear = |c: f32| {
-                if c <= 0.04045 {
-                    c / 12.92
-                } else {
-                    ((c + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-        };
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
     #[test]

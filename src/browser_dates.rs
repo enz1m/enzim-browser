@@ -360,10 +360,6 @@ impl App {
 mod tests {
     use super::*;
 
-    fn day(year: i32, month: u32, date: u32) -> Date {
-        Date::new(year, month, date).expect("date")
-    }
-
     #[test]
     fn what_is_chosen_reaches_the_page_as_a_string_and_nothing_else() {
         assert_eq!(

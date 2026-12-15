@@ -70,7 +70,7 @@ impl Contribution {
             .data
             .join("segment-skip.identity");
         let id = local_identity(&path)
-            .map_err(|_| "Private contributor identity unavailable. Nothing sent.")?;
+            .map_err(|()| "Private contributor identity unavailable. Nothing sent.")?;
         self.send_using(&id, |url, bytes| {
             super::request(url, Some(bytes)).map(|(code, _)| code)
         })
@@ -91,7 +91,7 @@ fn local_identity(path: &Path) -> Result<String, ()> {
             if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
                 return Err(());
             }
-            String::from_utf8(bytes.to_vec()).map_err(|_| ())
+            String::from_utf8(bytes).map_err(|_| ())
         }
         Err(e)
             if e.kind() == std::io::ErrorKind::NotFound

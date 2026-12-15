@@ -1407,7 +1407,7 @@ impl crate::App {
                             }
                             Some(_) => chat.notice = Some("Four pictures at most.".into()),
                             None => {
-                                chat.notice = Some("A file could not be read as a picture.".into())
+                                chat.notice = Some("A file could not be read as a picture.".into());
                             }
                         }
                     }
@@ -1485,7 +1485,7 @@ impl crate::App {
                 Task::perform(
                     async move {
                         let _ = tokio::task::spawn_blocking(move || {
-                            history::delete(&history::folder(), &id)
+                            history::delete(&history::folder(), &id);
                         })
                         .await;
                     },
@@ -1590,17 +1590,18 @@ impl crate::App {
                     draft.error = None;
                     match field {
                         DraftField::Name(name) => {
-                            draft.name = name.chars().filter(|c| !c.is_control()).take(40).collect()
+                            draft.name =
+                                name.chars().filter(|c| !c.is_control()).take(40).collect();
                         }
                         DraftField::Address(url) => {
                             draft.base_url = url
                                 .chars()
                                 .filter(|c| !c.is_whitespace())
                                 .take(300)
-                                .collect()
+                                .collect();
                         }
                         DraftField::Key(key) => {
-                            draft.key = key.chars().filter(|c| !c.is_control()).take(400).collect()
+                            draft.key = key.chars().filter(|c| !c.is_control()).take(400).collect();
                         }
                         DraftField::Preset(index) => {
                             if let Some((name, url, _)) = PRESETS.get(index) {
@@ -2440,10 +2441,10 @@ impl crate::App {
                 for row in &mut chat.rows {
                     match &mut row.body {
                         Body::Tool { status, .. } if *status == ToolStatus::Running => {
-                            *status = ToolStatus::Stopped
+                            *status = ToolStatus::Stopped;
                         }
                         Body::Approval { decision, .. } if *decision == Decision::Pending => {
-                            *decision = Decision::Closed
+                            *decision = Decision::Closed;
                         }
                         Body::Reply { streaming, .. } => *streaming = false,
                         Body::Thought { live, .. } => *live = false,

@@ -99,28 +99,22 @@ impl Worker {
                 ));
                 return;
             }
-            let task = match self
+            let Ok(task) = self
                 .session
                 .remove_website_data(&WebsiteDataSelection::ExactOrigin(origin), cache)
-            {
-                Ok(task) => task,
-                Err(_) => {
-                    job.complete(Err("Exact-origin cache removal unavailable.".into()));
-                    return;
-                }
+            else {
+                job.complete(Err("Exact-origin cache removal unavailable.".into()));
+                return;
             };
             self.native_operations.push(Box::new(move |_|{
                 if job.closed(){task.cancel();return true}
                 let Some(result)=task.take_result() else{return false};
-                job.complete(result.map(|()|Payload::Json(serde_json::json!({"notice":"Only this origin’s cache was cleared."}))).map_err(|_|"Cache clear failed.".to_string()));true
+                job.complete(result.map(|()|Payload::Json(serde_json::json!({"notice":"Only this origin’s cache was cleared."}))).map_err(|_|"Cache clear failed.".to_owned()));true
             }));
         } else {
-            let task = match self.session.website_data_inventory(cache) {
-                Ok(task) => task,
-                Err(_) => {
-                    job.complete(Err("Cache inventory unavailable.".into()));
-                    return;
-                }
+            let Ok(task) = self.session.website_data_inventory(cache) else {
+                job.complete(Err("Cache inventory unavailable.".into()));
+                return;
             };
             self.native_operations.push(Box::new(move |_| {
                 if job.closed() {
@@ -135,7 +129,7 @@ impl Worker {
                         .map(|rows| {
                             Payload::Json(serde_json::json!({"notice":cache_report(&rows,&origin)}))
                         })
-                        .map_err(|_| "Cache inventory unavailable.".to_string()),
+                        .map_err(|_| "Cache inventory unavailable.".to_owned()),
                 );
                 true
             }));
@@ -251,8 +245,9 @@ mod extension_native_tests {
         registry
             .add(Manifest::parse(crate::extensions::tools::DEV_FIXTURES[9]).unwrap())
             .unwrap();
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), "night-palette", Some(true))
+            .change(&revision, "night-palette", Some(true))
             .unwrap();
         assert!(same_document_hooks(None, Some(registry.plan())));
         assert!(
@@ -261,27 +256,21 @@ mod extension_native_tests {
                 .tools
                 .contains_key("enzim-toolbar-night-palette")
         );
-        let before = registry.plan().clone();
+        let before = Arc::clone(registry.plan());
         let rule = Grant {
             origin: "https://site.example".into(),
             enabled: true,
             rule: Rule::Night("dynamic".into()),
         };
+        let revision = registry.revision().to_owned();
         registry
-            .edit(
-                &registry.revision().to_owned(),
-                "night-palette",
-                Edit::Save(rule),
-            )
+            .edit(&revision, "night-palette", Edit::Save(rule))
             .unwrap();
-        let applied = registry.plan().clone();
+        let applied = Arc::clone(registry.plan());
         assert!(!same_document_hooks(Some(&before), Some(&applied)));
+        let revision = registry.revision().to_owned();
         registry
-            .edit(
-                &registry.revision().to_owned(),
-                "night-palette",
-                Edit::Remove(0),
-            )
+            .edit(&revision, "night-palette", Edit::Remove(0))
             .unwrap();
         assert!(!same_document_hooks(Some(&applied), Some(registry.plan())));
         assert!(same_document_hooks(Some(&before), Some(registry.plan())));
@@ -296,8 +285,9 @@ mod extension_native_tests {
             let m = Manifest::parse(src.as_bytes()).expect("valid");
             let id = m.id.clone();
             registry.add(m).expect("install");
+            let revision = registry.revision().to_owned();
             registry
-                .change(&registry.revision().to_owned(), &id, Some(true))
+                .change(&revision, &id, Some(true))
                 .expect("enable");
         }
         registry
@@ -316,8 +306,9 @@ mod extension_native_tests {
                 .unwrap(),
             )
             .unwrap();
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), "page-recipes", Some(true))
+            .change(&revision, "page-recipes", Some(true))
             .unwrap();
         for name in ["iana-reading", "iana-type"] {
             let path = format!("examples/extensions/{name}.user.js");
@@ -327,12 +318,9 @@ mod extension_native_tests {
                 enabled: true,
                 rule: Rule::Recipe(Recipe::parse(&text, site).unwrap()),
             };
+            let revision = registry.revision().to_owned();
             registry
-                .edit(
-                    &registry.revision().to_owned(),
-                    "page-recipes",
-                    Edit::Save(grant),
-                )
+                .edit(&revision, "page-recipes", Edit::Save(grant))
                 .unwrap();
         }
         let restored: Registry =
@@ -362,21 +350,17 @@ mod extension_native_tests {
                 timing == ScriptTiming::DocumentEnd
             );
         }
+        let revision = registry.revision().to_owned();
         registry
-            .edit(
-                &registry.revision().to_owned(),
-                "page-recipes",
-                Edit::Toggle(0),
-            )
+            .edit(&revision, "page-recipes", Edit::Toggle(0))
             .unwrap();
         assert_eq!(registry.plan().startup.len(), 1);
         assert_eq!(
             registry.plan().startup[0].script.timing,
             ScriptTiming::DocumentEnd
         );
-        registry
-            .change(&registry.revision().to_owned(), "page-recipes", None)
-            .unwrap();
+        let revision = registry.revision().to_owned();
+        registry.change(&revision, "page-recipes", None).unwrap();
         assert!(registry.plan().startup.is_empty());
     }
     #[test]
@@ -391,8 +375,9 @@ mod extension_native_tests {
                 .unwrap(),
             )
             .unwrap();
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), "night-palette", Some(true))
+            .change(&revision, "night-palette", Some(true))
             .unwrap();
         assert!(registry.plan().startup.is_empty());
         let grant = Grant {
@@ -400,12 +385,9 @@ mod extension_native_tests {
             enabled: true,
             rule: Rule::Night("warm".into()),
         };
+        let revision = registry.revision().to_owned();
         registry
-            .edit(
-                &registry.revision().to_owned(),
-                "night-palette",
-                Edit::Save(grant),
-            )
+            .edit(&revision, "night-palette", Edit::Save(grant))
             .unwrap();
         let script = &registry.plan().startup[0];
         assert_eq!(script.matches, ["https://example.org/*"]);
@@ -416,9 +398,8 @@ mod extension_native_tests {
             ScriptWorld::Isolated("enzim-toolbar-night-palette".into())
         );
         assert!(script.script.source.contains(r#""mode":"warm""#));
-        registry
-            .change(&registry.revision().to_owned(), "night-palette", None)
-            .unwrap();
+        let revision = registry.revision().to_owned();
+        registry.change(&revision, "night-palette", None).unwrap();
         assert!(registry.plan().startup.is_empty());
     }
     #[test]

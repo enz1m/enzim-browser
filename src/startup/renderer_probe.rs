@@ -68,10 +68,11 @@ mod tests {
             ("exit 1", false),
             ("kill -TERM $$", false),
         ] {
-            let child = Command::new("sh").arg("-c").arg(command).spawn().unwrap();
+            let mut child = Command::new("sh").arg("-c").arg(command).spawn().unwrap();
             let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
             assert_eq!(probe_status(pid).is_ok(), succeeds);
             assert!(probe_status(pid).is_err());
+            assert!(child.wait().is_err(), "child was already reaped");
         }
     }
 }

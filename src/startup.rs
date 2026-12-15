@@ -277,9 +277,10 @@ pub(crate) fn prepare_media_cache() -> bool {
     if registry.parent() != Some(cache.as_path()) {
         return false;
     }
-    let base = env::var_os("ENZIM_BASE_MEDIA_REGISTRY")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/app/share/enzim-browser/gstreamer-1.0/base.bin"));
+    let base = env::var_os("ENZIM_BASE_MEDIA_REGISTRY").map_or_else(
+        || PathBuf::from("/app/share/enzim-browser/gstreamer-1.0/base.bin"),
+        PathBuf::from,
+    );
     prepare_media_cache_at(&cache, &registry, &base)
 }
 

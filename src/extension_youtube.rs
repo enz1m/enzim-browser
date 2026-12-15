@@ -54,10 +54,10 @@ impl Grant {
                     };
                     let mut mode = self.categories[i] as usize;
                     if mode == 2 && self.mode == Inline::Ask {
-                        mode = 1
+                        mode = 1;
                     }
                     if let Some(group) = groups.get_mut(mode) {
-                        group.push(s)
+                        group.push(s);
                     }
                 }
                 Some(popup::actions_ui::player_ranges(
@@ -362,7 +362,7 @@ impl App {
         let work = self.browser.video_tools.begin(document, registry);
         for item in work {
             let task = self.video_work(item);
-            self.pending_tasks.push(task)
+            self.pending_tasks.push(task);
         }
     }
     fn video_work(&mut self, work: Work) -> Task<Message> {
@@ -388,7 +388,7 @@ impl App {
                             }
                         })
                         .await
-                        .map_err(|_| "Lookup interrupted.".to_string())?
+                        .map_err(|_| "Lookup interrupted.".to_owned())?
                     },
                     move |r| message(ExtensionCommand::Video(Event::Fetched(generation, tool, r))),
                 )
@@ -457,7 +457,8 @@ mod tests {
             let m = Manifest::parse(bytes).unwrap();
             let id = m.id.clone();
             r.add(m).unwrap();
-            r.change(&r.revision().to_owned(), &id, Some(true)).unwrap();
+            let revision = r.revision().to_owned();
+            r.change(&revision, &id, Some(true)).unwrap();
         }
         r
     }
@@ -467,8 +468,9 @@ mod tests {
         } else {
             "segment-skip"
         };
+        let revision = r.revision().to_owned();
         r.edit(
-            &r.revision().to_owned(),
+            &revision,
             key,
             Edit::Save(tools::Grant {
                 origin: SITE.into(),
@@ -476,7 +478,7 @@ mod tests {
                 rule,
             }),
         )
-        .unwrap()
+        .unwrap();
     }
     fn doc(r: &Registry, video: &str) -> Document {
         Document {
@@ -612,14 +614,14 @@ mod tests {
         s.last[0].expires = Instant::now();
         assert_eq!(s.begin(next.clone(), &r).len(), 1);
         let old = s.generation;
-        let cancel = s.cancel.clone();
-        r.change(&r.revision().to_owned(), "youtube-tools", Some(false))
-            .unwrap();
+        let cancel = Arc::clone(&s.cancel);
+        let revision = r.revision().to_owned();
+        r.change(&revision, "youtube-tools", Some(false)).unwrap();
         assert!(s.begin(doc(&r, ID), &r).is_empty());
         assert!(cancel.load(Ordering::Acquire));
         assert!(s.fetched(old, tool, Ok(mock(tool, &next))).is_none() && s.last.is_empty());
-        r.change(&r.revision().to_owned(), "youtube-tools", Some(true))
-            .unwrap();
+        let revision = r.revision().to_owned();
+        r.change(&revision, "youtube-tools", Some(true)).unwrap();
         assert!(s.begin(doc(&r, ID), &r).is_empty());
         assert!(!r.plan().inline_video);
     }

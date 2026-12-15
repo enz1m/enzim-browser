@@ -1434,7 +1434,7 @@ impl App {
             PublishWebsite | Tick | StatusChanged | ClipboardWritten(..)
         ) && let Some(e) = state.editor.as_mut()
         {
-            e.confirm_publish = false
+            e.confirm_publish = false;
         }
         if matches!(action, Transfer(TransferMode::Settings)) {
             state.transfer = TransferMode::Settings;

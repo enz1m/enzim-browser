@@ -621,29 +621,6 @@ impl App {
 mod tests {
     use super::*;
 
-    fn tabs(count: usize) -> App {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.tabs[0].url = "https://tab0.example/".into();
-        for index in 1..count {
-            let mut tab = app.browser.saved.tabs[0].clone();
-            tab.key = next_tab_key();
-            tab.url = format!("https://tab{index}.example/");
-            app.browser.saved.tabs.push(tab);
-            app.browser.sleeping.push(None);
-        }
-        app
-    }
-
-    fn addresses(app: &App) -> Vec<&str> {
-        app.browser
-            .saved
-            .tabs
-            .iter()
-            .map(|tab| tab.url.as_str())
-            .collect()
-    }
-
     #[test]
     fn only_links_to_mail_and_phone_are_handed_to_the_desktop() {
         assert_eq!(

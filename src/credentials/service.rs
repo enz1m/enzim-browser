@@ -287,8 +287,6 @@ pub(crate) struct Service {
     automatic_unlock_blocked: Arc<AtomicBool>,
     notifications: watch::Sender<(u64, bool)>,
     feed: ChangeFeed,
-    #[cfg(test)]
-    cycles: Arc<AtomicU64>,
     generation: Arc<AtomicU64>,
     unlocked: Arc<AtomicBool>,
 }
@@ -358,7 +356,7 @@ impl Service {
         if let Some(scope) = scope
             && super::config::load(&settings_path).is_ok_and(|s| s.web_logins)
         {
-            paths.push(scope.marker())
+            paths.push(scope.marker());
         }
         let watches = install_watches(
             &paths,
@@ -383,10 +381,6 @@ impl Service {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             receiver: notifications_rx,
         };
-        #[cfg(test)]
-        let cycles = Arc::new(AtomicU64::new(0));
-        #[cfg(test)]
-        let worker_cycles = Arc::clone(&cycles);
         let generation = Arc::new(AtomicU64::new(1));
         let unlocked = Arc::new(AtomicBool::new(false));
         let identity = Arc::new(Mutex::new(ProviderState::default()));
@@ -413,8 +407,6 @@ impl Service {
                         status.store(false, Ordering::Release);
                     }
                     pending.store(false, Ordering::Release);
-                    #[cfg(test)]
-                    worker_cycles.fetch_add(1, Ordering::Relaxed);
                     if !failed.load(Ordering::Acquire)
                         && let Ok(settings) = super::config::load(&settings_path)
                         && settings.enabled
@@ -554,18 +546,12 @@ impl Service {
             automatic_unlock_blocked,
             notifications: status_notifications,
             feed,
-            #[cfg(test)]
-            cycles,
             generation,
             unlocked,
         })
     }
     pub(crate) fn subscription(&self) -> iced::Subscription<()> {
         iced::Subscription::run_with(self.feed.clone(), changes)
-    }
-    #[cfg(test)]
-    pub(super) fn test_cycles(&self) -> u64 {
-        self.cycles.load(Ordering::Relaxed)
     }
     #[cfg(test)]
     pub(super) fn test_changes(&self) -> watch::Receiver<(u64, bool)> {
@@ -949,7 +935,6 @@ mod authority_watch_tests {
                 id: 909090,
                 receiver,
             },
-            cycles: Default::default(),
             generation: Arc::new(AtomicU64::new(1)),
             unlocked: Arc::new(AtomicBool::new(true)),
         };

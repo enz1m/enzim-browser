@@ -146,19 +146,22 @@ impl Adjust {
     fn view<'a>(self, target: &Target, value: u16) -> Element<'a, Message> {
         let target = target.clone();
         let (name, id, min, max, step) = self.spec();
-        let bar =
-            enzui_widgets::slider::enz_slider(min as f32..=max as f32, value as f32, move |n| {
+        let bar = enzui_widgets::slider::enz_slider(
+            f32::from(min)..=f32::from(max),
+            f32::from(value),
+            move |n| {
                 c(gesture(
                     &target,
                     Gesture::Tool(Input::Adjust(self, n.round() as u16)),
                 ))
-            })
-            .step(step as f32)
-            .step_marks(false)
-            .label(name)
-            .show_value(true)
-            .value_format(move |n| self.text(n.round() as u16))
-            .id(Id::from(format!("extension-slider-{id}")));
+            },
+        )
+        .step(f32::from(step))
+        .step_marks(false)
+        .label(name)
+        .show_value(true)
+        .value_format(move |n| self.text(n.round() as u16))
+        .id(Id::from(format!("extension-slider-{id}")));
         bar.into_element()
     }
 }
@@ -510,7 +513,12 @@ fn panel_values(entry: &Entry, origin: &str, state: &State) -> Vec<Setting> {
             return values.clone();
         }
     }
-    entry.manifest.panel.iter().map(|c| c.initial()).collect()
+    entry
+        .manifest
+        .panel
+        .iter()
+        .map(crate::extensions::panel::Control::initial)
+        .collect()
 }
 fn note(s: impl Into<String>) -> Row {
     Row::Note(s.into())
@@ -718,7 +726,7 @@ fn controls(
             } else {
                 surface::Tone::Info
             },
-        ))
+        ));
     }
     if state.pending && !compact_volume {
         return rows;
@@ -1070,10 +1078,10 @@ fn controls(
                         Ok(ranges) => Action::Page(json!({"op":"segments","ranges":ranges})),
                         Err(e) => Action::Error(e),
                     };
-                    if let Action::Error(message) = &apply {
-                        if !state.draft.is_empty() {
-                            rows.push(problem(message.clone()));
-                        }
+                    if let Action::Error(message) = &apply
+                        && !state.draft.is_empty()
+                    {
+                        rows.push(problem(message.clone()));
                     }
                     if let Ok(ranges) = services::parse_ranges(&state.draft) {
                         if let Some(first) = ranges.first() {
@@ -1222,14 +1230,12 @@ fn controls(
                             "Right-click an image to search for it.",
                         ));
                     }
-                    if media {
-                        if state.items.is_empty() && state.status.is_empty() {
-                            rows.push(spotlight(
-                                "download",
-                                "Find a file",
-                                "Right-click a video or audio file to review it.",
-                            ));
-                        }
+                    if media && state.items.is_empty() && state.status.is_empty() {
+                        rows.push(spotlight(
+                            "download",
+                            "Find a file",
+                            "Right-click a video or audio file to review it.",
+                        ));
                     }
                     rows.push(page(
                         "discover",
@@ -1618,7 +1624,7 @@ fn controls(
                                     )),
                                 ));
                             } else {
-                                rows.push(problem("Enter a date in YYYY-MM-DD format."))
+                                rows.push(problem("Enter a date in YYYY-MM-DD format."));
                             }
                         }
                     }
@@ -1636,11 +1642,11 @@ fn controls(
                                 Action::Open(format!("https://web.archive.org/save/{url}")),
                             ));
                         } else {
-                            rows.push(button("confirm", "Save Page Now…", Action::Confirm))
+                            rows.push(button("confirm", "Save Page Now…", Action::Confirm));
                         }
                     }
                 } else {
-                    rows.push(note("This address is too long to send."))
+                    rows.push(note("This address is too long to send."));
                 }
             }
             Tool::Cache => {
@@ -1912,6 +1918,10 @@ fn controls(
                                 &next,
                             );
                             if !recipe.early {
+                                #[expect(
+                                    clippy::redundant_clone,
+                                    reason = "subsequent recipe rows borrow the unmodified source"
+                                )]
                                 let mut start = recipe.clone();
                                 start.idle = false;
                                 start.early = true;
@@ -1967,7 +1977,7 @@ fn controls(
                         }
                         Err(e) => {
                             if !state.draft.is_empty() {
-                                rows.push(problem(e))
+                                rows.push(problem(e));
                             }
                         }
                     }
@@ -1994,7 +2004,7 @@ fn controls(
                         });
                     let size = state
                         .reading_size
-                        .or_else(|| match active {
+                        .or(match active {
                             Some(Rule::Reading(_, n)) => Some(*n),
                             _ => None,
                         })
@@ -2088,7 +2098,7 @@ fn controls(
                     .into_iter()
                     .zip(values.unwrap_or([90, 110, 10, 115]))
                     {
-                        rows.push(Row::Slider(key, n as u16));
+                        rows.push(Row::Slider(key, u16::from(n)));
                     }
                     rows.push(Row::Field("90, 110, 10, 115"));
                     if let Some(tone) = values {
@@ -2397,7 +2407,7 @@ impl App {
                         snapshot
                             .ok_or_else(|| "Image review expired.".to_owned())?
                             .save(&paths[0])
-                            .map(|_| Answer::SavedCrop)
+                            .map(|()| Answer::SavedCrop)
                     } else {
                         photo::Photo::read(&paths[0]).map(Answer::Image)
                     }
@@ -2405,7 +2415,7 @@ impl App {
                 .await
                 .map_err(|_| "Local image review interrupted.".to_owned())?
             },
-            move |r| response(target.clone(), r),
+            move |r| response(target, r),
         )
     }
     pub(in crate::browser) fn recipe_file_chosen(
@@ -2431,7 +2441,7 @@ impl App {
                     .map_err(|_| "Recipe review was interrupted.".to_owned())?
                     .map(Answer::Import)
             },
-            move |result| response(target.clone(), result),
+            move |result| response(target, result),
         )
     }
     fn action_rows(&self, target: &Target) -> Option<(String, Tool, Vec<Row>)> {
@@ -2745,12 +2755,13 @@ impl App {
                 }
             };
         }
-        if menu && !self.browser.extension_popup.tool.pending {
-            if let Some(entry) = self.popup_entry(target) {
-                rows = rows
-                    .push(settings_divider())
-                    .push(surface::manage(target, entry.pinned));
-            }
+        if menu
+            && !self.browser.extension_popup.tool.pending
+            && let Some(entry) = self.popup_entry(target)
+        {
+            rows = rows
+                .push(settings_divider())
+                .push(surface::manage(target, entry.pinned));
         }
         (rows.into(), tail)
     }
@@ -2932,7 +2943,7 @@ impl App {
             Action::Modes(modes) => state.modes = Some(modes),
             Action::ReloadChoice(_) => unreachable!(),
             Action::NextCategory => {
-                state.category = (state.category + 1) % services::CATEGORIES.len()
+                state.category = (state.category + 1) % services::CATEGORIES.len();
             }
             Action::Cancel => {
                 if tool == Tool::Cache {
@@ -2945,7 +2956,7 @@ impl App {
                 }
             }
             Action::Publish(item) => {
-                state.status = "Submitting to SponsorBlock…".to_owned();
+                "Submitting to SponsorBlock…".clone_into(&mut state.status);
                 state.pending = true;
                 state.duration = None;
                 return Task::perform(
@@ -2957,7 +2968,7 @@ impl App {
                             })?
                             .map(|s| Answer::Page(json!({"notice":s})))
                     },
-                    move |r| response(target.clone(), r),
+                    move |r| response(target, r),
                 );
             }
             Action::SiteConfirm => {
@@ -3080,7 +3091,7 @@ impl App {
                         .map_err(|_| "Crop interrupted.".to_owned())?
                         .map(Answer::Image)
                     },
-                    move |r| response(target.clone(), r),
+                    move |r| response(target, r),
                 );
             }
             Action::Import => {
@@ -3098,7 +3109,7 @@ impl App {
                     )
                     .is_err()
                 {
-                    state.status = "Cannot open file chooser.".into()
+                    state.status = "Cannot open file chooser.".into();
                 }
             }
             Action::Export(text) => return self.browser_command(Command::CopyText(text)),
@@ -3197,7 +3208,7 @@ impl App {
                             Err("The tab could not complete this action. Reload and retry.".into())
                         }
                     };
-                    response(target.clone(), answer)
+                    response(target, answer)
                 });
             }
         }

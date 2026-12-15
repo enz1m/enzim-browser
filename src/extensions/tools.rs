@@ -194,10 +194,11 @@ impl Step {
         }
         (2..=64).contains(&s.len())
             && s.starts_with(['.', '#'])
-            && s.as_bytes()[1].is_ascii_alphabetic()
-            && s[1..]
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+            && s.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic)
+            && s.get(1..).is_some_and(|s| {
+                s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+            })
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -486,7 +487,7 @@ impl Registry {
                 grants.push(g);
             }
             Edit::Toggle(i) if entry.enabled && i < grants.len() => {
-                grants[i].enabled = !grants[i].enabled
+                grants[i].enabled = !grants[i].enabled;
             }
             Edit::Remove(i) if i < grants.len() => {
                 grants.remove(i);
@@ -516,11 +517,11 @@ pub(crate) fn script(origin: &str, href: Option<&str>, operations: &[Value]) -> 
     }
     static SECTIONS: std::sync::LazyLock<Sections> = std::sync::LazyLock::new(|| {
         let mut parts = include_str!("action.js").split("\n    // @for ");
-        let header = parts.next().unwrap();
+        let header = parts.next().expect("embedded action script");
         let mut names = std::collections::BTreeMap::new();
         let chunks = parts
             .map(|part| {
-                let (labels, code) = part.split_once('\n').unwrap();
+                let (labels, code) = part.split_once('\n').expect("action section labels");
                 let mask = labels
                     .split_whitespace()
                     .map(|name| {
@@ -579,7 +580,7 @@ pub(crate) fn script(origin: &str, href: Option<&str>, operations: &[Value]) -> 
             operations,
             origin,
         })
-        .unwrap(),
+        .expect("serialize action request"),
     );
     // The transfer capability never enters a startup script, generic page
     // action, recipe or content matcher. Only one reviewed gesture gets it.

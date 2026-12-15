@@ -38,7 +38,8 @@ impl Photo {
         file.take(MAX_FILE + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| "Cannot read the image.")?;
-        Self::decode(bytes).ok_or("Select a PNG or JPEG up to 8 MiB and 12 megapixels.".into())
+        Self::decode(bytes)
+            .ok_or_else(|| "Select a PNG or JPEG up to 8 MiB and 12 megapixels.".into())
     }
     pub(super) fn decode(bytes: Vec<u8>) -> Option<Arc<Self>> {
         if bytes.len() as u64 > MAX_FILE {
@@ -80,19 +81,20 @@ impl Photo {
         Self::render(Arc::new(pixels), [0, 0, 100, 100])
     }
     pub(crate) fn crop(&self, region: [u32; 4]) -> Result<Arc<Self>, String> {
-        Self::render(self.original.clone(), region).ok_or("Check the selection and retry.".into())
+        Self::render(Arc::clone(&self.original), region)
+            .ok_or_else(|| "Check the selection and retry.".into())
     }
     pub(crate) fn square(&self) -> Result<Arc<Self>, String> {
         let (w, h) = self.original.dimensions();
         let size = w.min(h);
         Self::render_pixels(
-            self.original.clone(),
+            Arc::clone(&self.original),
             (w - size) / 2,
             (h - size) / 2,
             size,
             size,
         )
-        .ok_or("Could not crop the original image.".into())
+        .ok_or_else(|| "Could not crop the original image.".into())
     }
     fn render(original: Arc<RgbaImage>, [x, y, w, h]: [u32; 4]) -> Option<Arc<Self>> {
         if w == 0 || h == 0 || x.checked_add(w)? > 100 || y.checked_add(h)? > 100 {
@@ -142,7 +144,7 @@ impl Photo {
         .map_err(|_| "Choose a new PNG filename. Existing files are never replaced.")?;
         let mut file = std::fs::File::from(fd);
         file.write_all(&self.png)
-            .and_then(|_| file.sync_all())
+            .and_then(|()| file.sync_all())
             .map_err(|_| "Unable to finish writing the PNG. Do not share a partial file.".into())
     }
 }

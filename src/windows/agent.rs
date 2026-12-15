@@ -1812,10 +1812,6 @@ mod tests {
         assert!(parse_key("Hyper+A").is_err(), "unknown modifier refused");
     }
 
-    fn page(windows: &crate::windows::Windows, id: window::Id, index: usize) -> u64 {
-        crate::page_ids::page_of(windows.apps[&id].browser.saved.tabs[index].key)
-    }
-
     /// Two windows; the first holds a default tab, a Work tab and a Banking
     /// tab, and the person closed Banking to agents.
     fn contained() -> (crate::windows::Windows, window::Id, window::Id, u64, u64) {

@@ -539,7 +539,7 @@ impl App {
             }
             Command::Passwords(index) => {
                 state.chosen = true;
-                state.passwords = index.min(3)
+                state.passwords = index.min(3);
             }
             Command::Privacy(index) => {
                 state.privacy.blocking = match index {
@@ -731,7 +731,7 @@ mod tests {
             let chosen = w.settings(&s);
             assert!(!chosen.web_logins && !chosen.system_store);
             if i == 3 {
-                assert!(chosen.setup_provider.is_some())
+                assert!(chosen.setup_provider.is_some());
             }
             let mut existing = chosen.clone();
             credentials::shared::fresh(&mut existing, true, false);

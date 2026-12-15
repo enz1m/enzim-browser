@@ -58,7 +58,7 @@ pub(super) fn run_privacy_gate(scratch: PathBuf) -> Result<serde_json::Value, St
             worker,
             "[document.getElementById('ad').naturalWidth,document.getElementById('tracker').naturalWidth]",
         )?;
-        if !state[0].as_u64().is_some_and(|n| (n > 0) == ad_allowed) || state[1] != 0 {
+        if state[0].as_u64().is_none_or(|n| (n > 0) != ad_allowed) || state[1] != 0 {
             return Err(format!(
                 "Site request policy mismatch at {address}: {state}"
             ));

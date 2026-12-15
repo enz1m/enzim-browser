@@ -20,8 +20,9 @@ fn reject(doc: Value) {
 }
 
 fn enable(registry: &mut Registry, id: &str) {
+    let revision = registry.revision().to_owned();
     registry
-        .change(&registry.revision().to_owned(), id, Some(true))
+        .change(&revision, id, Some(true))
         .expect("reviewed and approved");
 }
 
@@ -97,14 +98,14 @@ fn examples_install_disabled_and_revocation_survives_restart() {
         serde_json::from_value(serde_json::to_value(&registry).expect("save")).expect("restore");
     assert_eq!(registry.revision(), restored.revision());
     assert_eq!(registry.plan().network, restored.plan().network);
+    let revision = restored.revision().to_owned();
     restored
-        .change(&restored.revision().to_owned(), "quiet-wiki", Some(false))
+        .change(&revision, "quiet-wiki", Some(false))
         .expect("disable");
     assert!(restored.plan().network.is_none());
     for id in ["wrap-code", "login-shortcut"] {
-        restored
-            .change(&restored.revision().to_owned(), id, None)
-            .expect("remove");
+        let revision = restored.revision().to_owned();
+        restored.change(&revision, id, None).expect("remove");
     }
     let final_state: Registry =
         serde_json::from_value(serde_json::to_value(&restored).expect("save")).expect("restore");
@@ -427,19 +428,16 @@ fn legacy_upgrade_preserves_pins_rules_and_identity_not_changed_scope() {
     let mut good = next;
     good.version = "1.10".into();
     reg.install(&rev, good).unwrap();
-    reg.change(&reg.revision().to_owned(), "night-palette", Some(false))
-        .unwrap();
+    let revision = reg.revision().to_owned();
+    reg.change(&revision, "night-palette", Some(false)).unwrap();
     assert!(reg.plan().startup.is_empty());
+    let revision = reg.revision().to_owned();
     assert!(
-        reg.edit(
-            &reg.revision().to_owned(),
-            "night-palette",
-            tools::Edit::Toggle(0)
-        )
-        .is_err()
+        reg.edit(&revision, "night-palette", tools::Edit::Toggle(0))
+            .is_err()
     );
-    reg.change(&reg.revision().to_owned(), "night-palette", None)
-        .unwrap();
+    let revision = reg.revision().to_owned();
+    reg.change(&revision, "night-palette", None).unwrap();
     assert!(reg.is_empty());
 }
 #[test]
@@ -489,7 +487,10 @@ fn extension_incremental_grants_preserve_other_worlds_and_match_a_cold_restore()
         })
     };
     let origin = "https://reading.example";
-    let apply = |r: &mut Registry, id: &str, edit| r.edit(&r.revision().to_owned(), id, edit);
+    let apply = |r: &mut Registry, id: &str, edit| {
+        let revision = r.revision().to_owned();
+        r.edit(&revision, id, edit)
+    };
     apply(
         &mut registry,
         "night-palette",
@@ -571,8 +572,9 @@ fn extension_menu_eligibility_stays_bound_to_the_current_origin_and_enabled_owne
     target.editable = true;
     assert_eq!(registry.context_hits(url, &target).count(), 0);
     target.editable = false;
+    let revision = registry.revision().to_owned();
     registry
-        .change(&registry.revision().to_owned(), "image-lookup", Some(false))
+        .change(&revision, "image-lookup", Some(false))
         .unwrap();
     assert!(!registry.plan().context_tools);
     assert_eq!(registry.context_hits(url, &target).count(), 0);

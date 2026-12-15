@@ -73,7 +73,7 @@ fn endpoint(tool: Tool, id: &str) -> Option<String> {
             let hash = format!("{:x}", Sha256::digest(id.as_bytes()));
             let mut url = Url::parse(&format!(
                 "https://sponsor.ajay.app/api/skipSegments/{}",
-                &hash[..4]
+                hash.get(..4)?
             ))
             .ok()?;
             url.query_pairs_mut()
@@ -173,7 +173,7 @@ pub(crate) fn lookup_using(
     let id = video_id(address).ok_or("Open one YouTube video first.")?;
     let url = endpoint(tool, &id).ok_or("No service for this tool.")?;
     let data = request(&url)
-        .map_err(|_| "Service unavailable or no record found. No changes were made.")?;
+        .map_err(|()| "Service unavailable or no record found. No changes were made.")?;
     if data.len() > LIMIT {
         return Err("Response too large.".into());
     }
@@ -187,7 +187,7 @@ pub(crate) fn lookup_using(
             let votes = |key: &str| {
                 parsed
                     .get(key)
-                    .and_then(|v| v.as_u64())
+                    .and_then(serde_json::Value::as_u64)
                     .filter(|n| *n <= 1_000_000_000_000)
                     .ok_or("Estimate unavailable.")
             };
@@ -459,7 +459,7 @@ mod tests {
         }
         assert!(parse_ranges("1-3, 5-9.5").is_ok());
         for invalid in ["NaN-3", "1-inf", "2-2", "-1-2", "3-2", "0-999999"] {
-            assert!(parse_ranges(invalid).is_err())
+            assert!(parse_ranges(invalid).is_err());
         }
     }
 }

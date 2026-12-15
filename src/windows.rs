@@ -1009,8 +1009,9 @@ mod tests {
         let second = windows.apps.get_mut(&b).expect("second");
         let registry = &mut second.browser.saved.extensions;
         assert!(!registry.entries()[0].enabled);
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), "quiet-wiki", Some(true))
+            .change(&revision, "quiet-wiki", Some(true))
             .expect("review");
         windows.sync_preferences();
         let first = &windows.apps[&a].browser.saved.extensions;
@@ -1027,8 +1028,9 @@ mod tests {
             .browser
             .saved
             .extensions;
+        let revision = registry.revision().to_owned();
         registry
-            .change(&registry.revision().to_owned(), "quiet-wiki", None)
+            .change(&revision, "quiet-wiki", None)
             .expect("uninstall");
         windows.sync_preferences();
         assert!(windows.apps[&b].browser.saved.extensions.is_empty());
