@@ -439,7 +439,10 @@ impl AddressBar {
         let Ok(mut file) = text.parse::<toml_edit::DocumentMut>() else {
             return text.to_owned();
         };
-        for (((key, _), value), was) in address_keys().into_iter().zip(self.values()).zip(held.values())
+        for (((key, _), value), was) in address_keys()
+            .into_iter()
+            .zip(self.values())
+            .zip(held.values())
         {
             if value != was {
                 let value = value.map(|value| toml_edit::Value::from(value.round() as i64));

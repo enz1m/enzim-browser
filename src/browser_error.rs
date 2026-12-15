@@ -7,12 +7,12 @@ impl App {
             let palette = &self.look().palette;
             let body = column![
                 glyph("shield-alert", 38.),
-                text("WebKit could not start").size(28).font(
-                    enzui_theme::text_defaults::font(
+                text("WebKit could not start")
+                    .size(28)
+                    .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold,
-                    )
-                ),
+                    )),
                 text(reason).size(14).color(palette.text_muted),
                 text("Restart Browser to run the renderer check again.")
                     .size(14)
@@ -42,9 +42,9 @@ impl App {
             _ => None,
         };
         let history = self.webview.borrow().history_refusal();
-        let local_target = self.refused_local_address().and_then(|url| {
-            local::origin(&url).map(|origin| (url, origin))
-        });
+        let local_target = self
+            .refused_local_address()
+            .and_then(|url| local::origin(&url).map(|origin| (url, origin)));
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -95,16 +95,19 @@ impl App {
                 },
                 38.
             ),
-            text(title).size(28).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
-            text(
-                if let Some(refused) = not_allowed {
-                    refused
-                } else if let Some((_, origin)) = &local_target {
-                    format!("{origin} is on your local network. Browser opens it only when you allow it.")
-                } else {
-                    detail.to_owned()
-                }
-            )
+            text(title).size(28).font(enzui_theme::text_defaults::font(
+                enzui_theme::FontRole::Ui,
+                enzui_theme::WeightRung::Semibold
+            )),
+            text(if let Some(refused) = not_allowed {
+                refused
+            } else if let Some((_, origin)) = &local_target {
+                format!(
+                    "{origin} is on your local network. Browser opens it only when you allow it."
+                )
+            } else {
+                detail.to_owned()
+            })
             .size(14)
             .color(p.text_muted),
         ]
@@ -126,13 +129,16 @@ impl App {
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
         let retry = if history.is_some() {
-            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload).icon("arrow-right")
+            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload)
+                .icon("arrow-right")
         } else {
             enzui_widgets::button::enz_button("Try again", Message::BrowserGo).icon("rotate-cw")
         };
         body = body.push(
             row![
-                retry.kind(enzui_widgets::button::ButtonKind::Accent).into_element(),
+                retry
+                    .kind(enzui_widgets::button::ButtonKind::Accent)
+                    .into_element(),
                 action("Details", "info", Command::Panel(Panel::Security)),
             ]
             .spacing(10),
@@ -159,7 +165,10 @@ impl App {
                 );
             }
             body = body.push(open);
-        } else if status.is_none() && history.is_none() && (error.contains("Cleartext") || error.contains("cleartext")) {
+        } else if status.is_none()
+            && history.is_none()
+            && (error.contains("Cleartext") || error.contains("cleartext"))
+        {
             body = body.push(
                 text("This address uses HTTP. Try its HTTPS address if one is available.")
                     .size(13)
@@ -167,7 +176,8 @@ impl App {
             );
         }
         self.error_page(body.into())
-    }    /// The site's certificate failed validation. Continuing is offered for
+    }
+    /// The site's certificate failed validation. Continuing is offered for
     /// this host alone and said to be unsafe: it is what a person needs for
     /// a device on their own network, and what an attacker hopes for.
     fn certificate_view(&self, host: String) -> Element<'_, Message> {
@@ -215,10 +225,12 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("circle-alert", 38.),
-            text("This page stopped working").size(28).font(enzui_theme::text_defaults::font(
-                enzui_theme::FontRole::Ui,
-                enzui_theme::WeightRung::Semibold
-            )),
+            text("This page stopped working")
+                .size(28)
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold
+                )),
             text(if memory {
                 "It was using too much memory and was closed. Reload to open it again."
             } else {
@@ -267,13 +279,21 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
         Refusal::Local => format!(
             "Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network."
         ),
-        Refusal::NotFound => format!("Browser could not find {host}. Check the address for a typing mistake."),
-        Refusal::Cleartext => {
-            format!("Browser does not open {host} because it does not use a secure (HTTPS) connection.")
+        Refusal::NotFound => {
+            format!("Browser could not find {host}. Check the address for a typing mistake.")
         }
-        Refusal::Credentials => "Browser does not open addresses that contain a user name or password.".to_owned(),
+        Refusal::Cleartext => {
+            format!(
+                "Browser does not open {host} because it does not use a secure (HTTPS) connection."
+            )
+        }
+        Refusal::Credentials => {
+            "Browser does not open addresses that contain a user name or password.".to_owned()
+        }
         Refusal::Scheme => "Browser does not open this kind of address from a website.".to_owned(),
-        Refusal::Redirects => format!("{host} sent this tab to other addresses too many times in a row."),
+        Refusal::Redirects => {
+            format!("{host} sent this tab to other addresses too many times in a row.")
+        }
         Refusal::Other => format!("Browser did not open {host}."),
     }
 }

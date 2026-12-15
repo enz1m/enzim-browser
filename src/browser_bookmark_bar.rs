@@ -24,7 +24,10 @@ pub(crate) enum BarItem {
 
 /// What stands on the bar, in the order the bookmarks were added: a folder
 /// stands where its first bookmark does.
-pub(crate) fn bar_items(bookmarks: &[TabInfo], folders: &BTreeMap<String, Vec<String>>) -> Vec<BarItem> {
+pub(crate) fn bar_items(
+    bookmarks: &[TabInfo],
+    folders: &BTreeMap<String, Vec<String>>,
+) -> Vec<BarItem> {
     let mut items = Vec::new();
     for bookmark in bookmarks {
         match folders.get(&bookmark.url).and_then(|path| path.first()) {
@@ -104,7 +107,10 @@ pub(crate) fn bar_fit(widths: &[f32], room: f32) -> usize {
 
 /// A button of the bar or of one of its lists: no ground of its own, a
 /// rounded one under the pointer as a tab has, and a ring for the keyboard.
-fn bar_button(theme: &iced::Theme, status: enzui_widgets::focus_button::FocusStatus) -> iced::widget::button::Style {
+fn bar_button(
+    theme: &iced::Theme,
+    status: enzui_widgets::focus_button::FocusStatus,
+) -> iced::widget::button::Style {
     use enzui_widgets::focus_button::FocusStatus;
     let p = palette(theme);
     iced::widget::button::Style {
@@ -113,7 +119,11 @@ fn bar_button(theme: &iced::Theme, status: enzui_widgets::focus_button::FocusSta
         text_color: p.text,
         border: iced::Border {
             radius: 7.0.into(),
-            width: if status == FocusStatus::Focused { 1.5 } else { 0.0 },
+            width: if status == FocusStatus::Focused {
+                1.5
+            } else {
+                0.0
+            },
             color: p.accent,
         },
         ..Default::default()
@@ -239,7 +249,9 @@ impl App {
                     .padding([4, 8])
                     .style_focus(bar_button),
                 )
-                .on_middle_press(c(Command::Action(ActionCommand::VisitBackground(url.clone()))))
+                .on_middle_press(c(Command::Action(ActionCommand::VisitBackground(
+                    url.clone(),
+                ))))
                 .on_right_press(command(BookmarkCommand::Edit(url.clone())))
                 .into(),
                 BarItem::Folder(name) => self.bar_popover(

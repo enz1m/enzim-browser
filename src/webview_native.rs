@@ -318,7 +318,11 @@ impl Refusal {
             DenyReason::DestinationRefused(DestinationDenial::Address { .. }) => Self::Local,
             // Plain HTTP to a local address spelled another way is refused
             // for its missing encryption before its address is looked at.
-            DenyReason::SchemeRefused(UrlVerdict::CleartextRefused) if spells_local_address(url) => Self::Local,
+            DenyReason::SchemeRefused(UrlVerdict::CleartextRefused)
+                if spells_local_address(url) =>
+            {
+                Self::Local
+            }
             DenyReason::DestinationRefused(DestinationDenial::Unresolvable) => Self::NotFound,
             DenyReason::SchemeRefused(UrlVerdict::CleartextRefused) => Self::Cleartext,
             DenyReason::SchemeRefused(UrlVerdict::CredentialsInUrl) => Self::Credentials,
@@ -334,8 +338,13 @@ impl Refusal {
 /// IPv6 or unspecified address, or a name that embeds such an address or
 /// `localhost`, as wildcard DNS services offer (`127-0-0-1.nip.io`).
 pub(crate) fn spells_local_address(url: &str) -> bool {
-    let local = |ip: std::net::Ipv4Addr| ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified();
-    let Some(host) = url::Url::parse(url).ok().and_then(|url| url.host().map(|host| host.to_owned())) else {
+    let local = |ip: std::net::Ipv4Addr| {
+        ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
+    };
+    let Some(host) = url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host().map(|host| host.to_owned()))
+    else {
         return false;
     };
     match host {
@@ -346,8 +355,11 @@ pub(crate) fn spells_local_address(url: &str) -> bool {
             let parts: Vec<&str> = name.split(['.', '-']).collect();
             parts.contains(&"localhost")
                 || parts.windows(4).any(|quad| {
-                    quad.iter().all(|part| !part.is_empty() && part.len() <= 3 && part.bytes().all(|b| b.is_ascii_digit()))
-                        && quad.join(".").parse().is_ok_and(local)
+                    quad.iter().all(|part| {
+                        !part.is_empty()
+                            && part.len() <= 3
+                            && part.bytes().all(|b| b.is_ascii_digit())
+                    }) && quad.join(".").parse().is_ok_and(local)
                 })
         }
     }
@@ -402,7 +414,9 @@ impl core::fmt::Display for NativeWorkerError {
             Self::DestinationRefused { url, .. } => {
                 write!(f, "The address {url} was not opened.")
             }
-            Self::Renderer { memory: false } => f.write_str("The page's process ended unexpectedly."),
+            Self::Renderer { memory: false } => {
+                f.write_str("The page's process ended unexpectedly.")
+            }
             Self::Renderer { memory: true } => {
                 f.write_str("The page's process was ended for the memory it used.")
             }
@@ -1609,7 +1623,10 @@ mod real {
             router: &ViewRouter,
             view: ViewId,
             scratch: Arc<SecureScratch>,
-            (initial_size, initial_generation): (Option<enzui_webkit::ViewportSize>, MediaGeneration),
+            (initial_size, initial_generation): (
+                Option<enzui_webkit::ViewportSize>,
+                MediaGeneration,
+            ),
             profile: enzui_webkit::web::WebProfile,
             popup: u64,
         ) -> Result<Self, NativeOpenError> {
@@ -1895,9 +1912,10 @@ mod real {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .drain(..)
                 .collect();
-            let _ = super::QUEUED_UPDATES.fetch_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
-                Some(queued.saturating_sub(taken.len()))
-            });
+            let _ =
+                super::QUEUED_UPDATES.fetch_update(Ordering::AcqRel, Ordering::Acquire, |queued| {
+                    Some(queued.saturating_sub(taken.len()))
+                });
             taken
         }
     }
@@ -2026,7 +2044,9 @@ mod real {
     fn retire_profile_leases(ids: &[enzui_webkit::web::profile::ProfileId]) {
         KEPT_POPUPS.with(|kept| {
             kept.borrow_mut().retain(|(_, _, session)| {
-                session.profile().is_none_or(|profile| !ids.contains(&profile.id()))
+                session
+                    .profile()
+                    .is_none_or(|profile| !ids.contains(&profile.id()))
             });
         });
         PROFILE_LEASES.with(|leases| {
@@ -2265,7 +2285,9 @@ mod real {
                 .then(Vec::new);
             for script in scripts {
                 #[cfg(feature = "benchmark")]
-                let started = installation_trace.as_ref().map(|_| std::time::Instant::now());
+                let started = installation_trace
+                    .as_ref()
+                    .map(|_| std::time::Instant::now());
                 let _ = script.install(session);
                 #[cfg(feature = "benchmark")]
                 if let (Some(trace), Some(started)) = (&mut installation_trace, started) {
@@ -2308,8 +2330,7 @@ mod real {
                 // manager can answer it, and only on a runtime that reports
                 // the calling frame's origin.
                 use crate::credentials::passkey;
-                if session.register_frame_secret_message_handler(passkey::HANDLER, passkey::WORLD)
-                {
+                if session.register_frame_secret_message_handler(passkey::HANDLER, passkey::WORLD) {
                     for (source, world) in [
                         (
                             passkey::BRIDGE_SOURCE,
@@ -2837,12 +2858,13 @@ mod real {
                         if !matches!(
                             reason,
                             TerminationReason::TerminatedByHost | TerminationReason::ExceededMemory
-                        ) => {
-                            return Some((
-                                "renderer stopped before the first frame",
-                                self.first_frame.deadline().is_some(),
-                            ));
-                        }
+                        ) =>
+                    {
+                        return Some((
+                            "renderer stopped before the first frame",
+                            self.first_frame.deadline().is_some(),
+                        ));
+                    }
                     PageEvent::LoadFailed { .. } | PageEvent::WebProcessTerminated(_) => {
                         self.first_frame.clear();
                         self.gpu_retry_url = None;
@@ -2851,7 +2873,9 @@ mod real {
                     _ => {}
                 }
             }
-            let expired = self.first_frame.observe(self.session.acknowledged_frames(), now);
+            let expired = self
+                .first_frame
+                .observe(self.session.acknowledged_frames(), now);
             if !expired && !self.first_frame.waiting() {
                 self.gpu_retry_url = None;
             }
@@ -2867,7 +2891,8 @@ mod real {
             self.retire_session();
             self.restore_tab_with_url(if committed { None } else { retry_url })?;
             self.visible = visible;
-            self.session.set_view_visibility(&self.router, self.view, visible);
+            self.session
+                .set_view_visibility(&self.router, self.view, visible);
             Ok(())
         }
         fn retain_profile_session(&self) -> Result<(), enzui_webkit::ffi::runtime::SessionError> {
@@ -3012,7 +3037,9 @@ mod real {
             use enzui_webkit::input::InputEvent;
             if !matches!(
                 event,
-                InputEvent::PointerReleased { .. } | InputEvent::KeyPressed { .. } | InputEvent::TouchUp { .. }
+                InputEvent::PointerReleased { .. }
+                    | InputEvent::KeyPressed { .. }
+                    | InputEvent::TouchUp { .. }
             ) {
                 return;
             }
@@ -3029,7 +3056,10 @@ mod real {
         /// A local-network address the person's click opened and the policy
         /// refused, because no grant covers it.
         fn refused_local_navigation(&mut self) -> Option<String> {
-            if self.policy_watch.is_none_or(|until| std::time::Instant::now() >= until) {
+            if self
+                .policy_watch
+                .is_none_or(|until| std::time::Instant::now() >= until)
+            {
                 self.policy_watch = None;
                 return None;
             }
@@ -3040,22 +3070,27 @@ mod real {
                 .min(observations.len());
             self.policy_seen = total;
             let skip = observations.len() - fresh;
-            observations.iter().skip(skip).find_map(|observation| match &observation.request.kind {
-                enzui_webkit::web::policy::RequestKind::Navigation(navigation)
-                    if navigation.user_initiated
-                        && matches!(
-                            observation.outcome,
-                            enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
-                                enzui_webkit::web::policy::Decision::Deny(_)
+            observations
+                .iter()
+                .skip(skip)
+                .find_map(|observation| match &observation.request.kind {
+                    enzui_webkit::web::policy::RequestKind::Navigation(navigation)
+                        if navigation.user_initiated
+                            && matches!(
+                                observation.outcome,
+                                enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
+                                    enzui_webkit::web::policy::Decision::Deny(_)
+                                )
                             )
-                        )
-                        && crate::browser::local::names_local_network(navigation.url.as_str())
-                        && !self.local_destination_allowed(navigation.url.as_str()) =>
-                {
-                    Some(navigation.url.as_str().to_owned())
-                }
-                _ => None,
-            })
+                            && crate::browser::local::names_local_network(
+                                navigation.url.as_str(),
+                            )
+                            && !self.local_destination_allowed(navigation.url.as_str()) =>
+                    {
+                        Some(navigation.url.as_str().to_owned())
+                    }
+                    _ => None,
+                })
         }
 
         /// Why the destination policy refused a navigation to `url`, when
@@ -3063,17 +3098,23 @@ mod real {
         /// cancelled load and would otherwise leave an empty page.
         fn policy_refused(&self, url: &str) -> Option<super::Refusal> {
             let observations = self.session.native_policy_observations()?;
-            observations.iter().skip(observations.len().saturating_sub(16)).filter_map(|observation| {
-                match (&observation.request.kind, &observation.outcome) {
-                    (
-                        enzui_webkit::web::policy::RequestKind::Navigation(navigation),
-                        enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
-                            enzui_webkit::web::policy::Decision::Deny(reason),
-                        ),
-                    ) if navigation.url.as_str() == url => Some(super::Refusal::of(*reason, url)),
-                    _ => None,
-                }
-            }).last()
+            observations
+                .iter()
+                .skip(observations.len().saturating_sub(16))
+                .filter_map(
+                    |observation| match (&observation.request.kind, &observation.outcome) {
+                        (
+                            enzui_webkit::web::policy::RequestKind::Navigation(navigation),
+                            enzui_webkit::ffi::policy::NativePolicyOutcome::Applied(
+                                enzui_webkit::web::policy::Decision::Deny(reason),
+                            ),
+                        ) if navigation.url.as_str() == url => {
+                            Some(super::Refusal::of(*reason, url))
+                        }
+                        _ => None,
+                    },
+                )
+                .last()
         }
 
         /// Whether a grant on this view's network session lets `url` reach
@@ -3272,15 +3313,13 @@ mod real {
             ));
             let trusted = std::rc::Rc::clone(&trusted_hosts);
             session
-                .install_native_policy(&router, view, policy, move |request| {
-                    match &request.kind {
-                        enzui_webkit::web::policy::RequestKind::Certificate(certificate)
-                            if !trusted.borrow().contains(&certificate.host) =>
-                        {
-                            None
-                        }
-                        _ => Some(request.id),
+                .install_native_policy(&router, view, policy, move |request| match &request.kind {
+                    enzui_webkit::web::policy::RequestKind::Certificate(certificate)
+                        if !trusted.borrow().contains(&certificate.host) =>
+                    {
+                        None
                     }
+                    _ => Some(request.id),
                 })
                 .map_err(|e| format!("browser policy: {e}"))?;
             // A window a page opens is a real view, so that the two can talk
@@ -3300,7 +3339,8 @@ mod real {
                 session.set_mock_capture_devices(true);
             }
             let downloads = crate::downloads::incoming();
-            crate::downloads::prepare_incoming(&downloads).map_err(|e| format!("downloads: {e}"))?;
+            crate::downloads::prepare_incoming(&downloads)
+                .map_err(|e| format!("downloads: {e}"))?;
             session
                 .set_download_directory(Some(downloads))
                 .map_err(|e| format!("downloads: {e}"))?;
@@ -3323,12 +3363,13 @@ mod real {
             if gpu_process {
                 session.enable_gpu_presentation();
             }
-            let gpu_formats_set = gpu_process && enzui_webview::gpu::renderer_support()
-                .flatten()
-                .filter(|support| !support.formats.is_empty())
-                .is_some_and(|support| {
-                    session.set_gpu_buffer_formats(&router, view, &support.formats)
-                });
+            let gpu_formats_set = gpu_process
+                && enzui_webview::gpu::renderer_support()
+                    .flatten()
+                    .filter(|support| !support.formats.is_empty())
+                    .is_some_and(|support| {
+                        session.set_gpu_buffer_formats(&router, view, &support.formats)
+                    });
             if session.is_private_bootstrap_document() {
                 // Bootstrap identity describes the current document, not older queued events.
                 let _ = session.take_page_events();
@@ -3528,11 +3569,8 @@ mod real {
             if metadata.location != self.privacy_document {
                 self.privacy_document.clone_from(&metadata.location);
                 if let Some(address) = &metadata.location {
-                    self.privacy.apply_for_site(
-                        &self.session,
-                        address,
-                        self.developer_tools,
-                    );
+                    self.privacy
+                        .apply_for_site(&self.session, address, self.developer_tools);
                 }
             }
             let mut page_events = self.session.take_page_events();
@@ -5592,7 +5630,10 @@ mod real {
             router: &ViewRouter,
             view: ViewId,
             scratch: std::sync::Arc<SecureScratch>,
-            (initial_size, initial_generation): (Option<enzui_webkit::ViewportSize>, MediaGeneration),
+            (initial_size, initial_generation): (
+                Option<enzui_webkit::ViewportSize>,
+                MediaGeneration,
+            ),
             _profile: enzui_webkit::web::WebProfile,
             _popup: u64,
         ) -> Result<Self, NativeOpenError> {
@@ -5758,12 +5799,17 @@ static MEMORY_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::n
 
 pub(crate) fn set_memory_mode(mode: MemoryMode) {
     let index = MemoryMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
-    MEMORY_MODE.store(u8::try_from(index).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    MEMORY_MODE.store(
+        u8::try_from(index).unwrap_or(0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 fn memory_mode() -> MemoryMode {
     MemoryMode::ALL
-        .get(usize::from(MEMORY_MODE.load(std::sync::atomic::Ordering::Relaxed)))
+        .get(usize::from(
+            MEMORY_MODE.load(std::sync::atomic::Ordering::Relaxed),
+        ))
         .copied()
         .unwrap_or_default()
 }

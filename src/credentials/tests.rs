@@ -303,7 +303,12 @@ fn totp_reads_what_other_apps_write_and_counts_down_its_period() {
         "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example&image=https%3A%2F%2Fexample.test%2Ficon.png&lock=false",
     ] {
         assert_eq!(
-            Totp::parse(written).expect(written).code(59).expect("code").0.expose(),
+            Totp::parse(written)
+                .expect(written)
+                .code(59)
+                .expect("code")
+                .0
+                .expose(),
             "996554",
             "{written}"
         );

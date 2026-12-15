@@ -122,7 +122,10 @@ impl App {
                 choosing.value = if choosing.request.alpha {
                     value
                 } else {
-                    Hsva { alpha: 1.0, ..value }
+                    Hsva {
+                        alpha: 1.0,
+                        ..value
+                    }
                 };
                 choosing.hex = choosing.value.to_hex();
                 let color = to_bytes(choosing.value);
@@ -150,16 +153,17 @@ impl App {
     pub(super) fn color_view(&self) -> Option<Element<'_, Message>> {
         let choosing = self.browser.color.as_ref()?;
         let command = |command| c(Command::Color(command));
-        let mut picker = enzui_widgets::color_picker::enz_color_picker(choosing.value, move |value| {
-            command(ColorCommand::Pick(value))
-        })
-        .label("Colour")
-        .alpha(choosing.request.alpha)
-        .hex_text(choosing.hex.clone())
-        .on_hex_input(move |text| command(ColorCommand::Hex(text)))
-        // A short window keeps the buttons under the picker in reach.
-        .plane_height((self.browser.viewport.height - 300.0).clamp(80.0, 180.0))
-        .id_prefix("page-color");
+        let mut picker =
+            enzui_widgets::color_picker::enz_color_picker(choosing.value, move |value| {
+                command(ColorCommand::Pick(value))
+            })
+            .label("Colour")
+            .alpha(choosing.request.alpha)
+            .hex_text(choosing.hex.clone())
+            .on_hex_input(move |text| command(ColorCommand::Hex(text)))
+            // A short window keeps the buttons under the picker in reach.
+            .plane_height((self.browser.viewport.height - 300.0).clamp(80.0, 180.0))
+            .id_prefix("page-color");
         if typed_color(&choosing.hex, choosing.request.alpha).is_none() {
             picker = picker.hex_error(if choosing.request.alpha {
                 "Six or eight hex digits, like #1a2b3c"

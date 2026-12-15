@@ -14,9 +14,14 @@ use std::time::Duration;
 pub(crate) enum Endpoint {
     System,
     /// `{base}/chat/completions` with a bearer key (empty: none).
-    Compatible { base: String, key: String },
+    Compatible {
+        base: String,
+        key: String,
+    },
     /// The plan's Responses API with a ChatGPT access token.
-    ChatGpt { token: String },
+    ChatGpt {
+        token: String,
+    },
 }
 
 const CHATGPT_RESPONSES: &str = "https://api.openai.com/v1/responses";
@@ -114,7 +119,9 @@ impl Assembler {
         };
         Ok(match event["type"].as_str().unwrap_or_default() {
             "response.output_text.delta" => {
-                self.said.text.push_str(event["delta"].as_str().unwrap_or_default());
+                self.said
+                    .text
+                    .push_str(event["delta"].as_str().unwrap_or_default());
                 vec![Delta::Text]
             }
             "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
@@ -129,14 +136,21 @@ impl Assembler {
             }
             // A call is named when it starts, so the panel knows what follows
             // the answer before its arguments arrive.
-            "response.output_item.added" | "response.output_item.done" if event["item"]["type"] == "function_call" => {
+            "response.output_item.added" | "response.output_item.done"
+                if event["item"]["type"] == "function_call" =>
+            {
                 let item = &event["item"];
                 let call = Call {
                     id: item["call_id"].as_str().unwrap_or_default().to_owned(),
                     name: item["name"].as_str().unwrap_or_default().to_owned(),
                     arguments: item["arguments"].as_str().unwrap_or("{}").to_owned(),
                 };
-                match self.said.calls.iter_mut().find(|c| !call.id.is_empty() && c.id == call.id) {
+                match self
+                    .said
+                    .calls
+                    .iter_mut()
+                    .find(|c| !call.id.is_empty() && c.id == call.id)
+                {
                     Some(started) => *started = call,
                     None => self.said.calls.push(call),
                 }
@@ -175,7 +189,9 @@ fn error_text(error: &Value) -> String {
         .as_str()
         .or_else(|| error.as_str())
         .unwrap_or("The model service refused the request.");
-    let detail = error["metadata"]["raw"].as_str().filter(|raw| raw.len() < 300);
+    let detail = error["metadata"]["raw"]
+        .as_str()
+        .filter(|raw| raw.len() < 300);
     match detail {
         Some(raw) => format!("{message} ({raw})"),
         None => message.to_owned(),
@@ -288,9 +304,20 @@ pub(crate) fn responses_body(model: &str, messages: &[Value], tools: &[Value]) -
 /// overload and gateway errors, as services word them.
 pub(crate) fn retryable(error: &str) -> bool {
     let error = error.to_lowercase();
-    ["rate limit", "rate-limit", "temporarily", "overloaded", "try again", "too many requests", "http 502", "http 503", "http 504", "capacity"]
-        .iter()
-        .any(|phrase| error.contains(phrase))
+    [
+        "rate limit",
+        "rate-limit",
+        "temporarily",
+        "overloaded",
+        "try again",
+        "too many requests",
+        "http 502",
+        "http 503",
+        "http 504",
+        "capacity",
+    ]
+    .iter()
+    .any(|phrase| error.contains(phrase))
 }
 
 pub(crate) fn stream(
@@ -438,9 +465,10 @@ pub(crate) fn stream(
 /// Lists a service's models: `{base}/models` with the key.
 pub(crate) fn models(endpoint: &Endpoint) -> Result<Vec<String>, String> {
     let (url, token) = match endpoint {
-        Endpoint::Compatible { base, key } => {
-            (format!("{}/models", base.trim_end_matches('/')), key.as_str())
-        }
+        Endpoint::Compatible { base, key } => (
+            format!("{}/models", base.trim_end_matches('/')),
+            key.as_str(),
+        ),
         Endpoint::ChatGpt { token } => ("https://api.openai.com/v1/models".into(), token.as_str()),
         Endpoint::System => return Ok(Vec::new()),
     };
@@ -507,9 +535,22 @@ mod tests {
             a.responses_event(&event.to_string()).expect("event");
         }
         assert!(a.done);
-        assert_eq!((a.said.text.as_str(), a.said.reasoning.as_str()), ("Hi", "hm"));
-        assert_eq!(a.said.calls.len(), 1, "a call is named when it starts and completed in place");
-        assert_eq!((a.said.calls[0].id.as_str(), a.said.calls[0].arguments.as_str()), ("c9", "{}"));
+        assert_eq!(
+            (a.said.text.as_str(), a.said.reasoning.as_str()),
+            ("Hi", "hm")
+        );
+        assert_eq!(
+            a.said.calls.len(),
+            1,
+            "a call is named when it starts and completed in place"
+        );
+        assert_eq!(
+            (
+                a.said.calls[0].id.as_str(),
+                a.said.calls[0].arguments.as_str()
+            ),
+            ("c9", "{}")
+        );
         let limit = json!({"type": "response.failed", "response": {"error": {"code": "subscription_sharing_usage_limit_exceeded"}}});
         assert!(
             Assembler::default()
@@ -529,7 +570,10 @@ mod tests {
         ];
         let request = responses_body("gpt-x", &messages, &tools);
         assert_eq!(request["instructions"], "Be brief.");
-        assert_eq!((request["stream"].clone(), request["store"].clone()), (json!(true), json!(false)));
+        assert_eq!(
+            (request["stream"].clone(), request["store"].clone()),
+            (json!(true), json!(false))
+        );
         assert_eq!(
             request["input"][0]["content"][1],
             json!({"type": "input_image", "image_url": "data:image/png;base64,AA"})

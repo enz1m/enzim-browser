@@ -452,5 +452,4 @@ mod tests {
             "another tab cannot replace this host"
         );
     }
-
 }

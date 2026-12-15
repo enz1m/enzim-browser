@@ -316,7 +316,10 @@ impl WebViewService {
                 detail.contains("destination REFUSED")
             }
             Some(_) => false,
-            None => self.native_error.as_deref().is_some_and(|error| error.contains("destination REFUSED")),
+            None => self
+                .native_error
+                .as_deref()
+                .is_some_and(|error| error.contains("destination REFUSED")),
         };
         if refused {
             self.native_worker_error = None;
@@ -332,7 +335,9 @@ impl WebViewService {
             return None;
         }
         let detail = match &self.native_worker_error {
-            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => detail.as_str(),
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.as_str()
+            }
             Some(_) => return None,
             None => self.native_error.as_deref()?,
         };
@@ -343,13 +348,15 @@ impl WebViewService {
         // grant allows it, or for its address when it uses HTTPS.
         let local = detail.contains("destination-not-public");
         let this_computer = detail.contains("Loopback") || detail.contains("cleartext-refused");
-        Some(if matches!(self.sign_in_answer, Some(SignInAnswer::Previous)) && this_computer {
-            HistoryRefusal::SignInExpired
-        } else if local {
-            HistoryRefusal::Local
-        } else {
-            HistoryRefusal::Other
-        })
+        Some(
+            if matches!(self.sign_in_answer, Some(SignInAnswer::Previous)) && this_computer {
+                HistoryRefusal::SignInExpired
+            } else if local {
+                HistoryRefusal::Local
+            } else {
+                HistoryRefusal::Other
+            },
+        )
     }
 
     /// The tab's title while its page shows a refused address: the page
@@ -374,19 +381,23 @@ impl WebViewService {
         }
         match self.history_refusal() {
             Some(HistoryRefusal::SignInExpired) => return Some("Sign-in page expired".to_owned()),
-            Some(HistoryRefusal::Local | HistoryRefusal::Other) => return Some("Page not opened".to_owned()),
+            Some(HistoryRefusal::Local | HistoryRefusal::Other) => {
+                return Some("Page not opened".to_owned());
+            }
             None => {}
         }
         // The Browser's own load refused before it started names its
         // address in the address bar.
         let detail = match &self.native_worker_error {
-            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => detail.as_str(),
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.as_str()
+            }
             _ => self.native_error.as_deref()?,
         };
         (detail.contains("destination REFUSED")
             && !self.history_step
             && crate::browser::local::names_local_network(address))
-            .then(|| host(address))
+        .then(|| host(address))
     }
 
     /// Whether the page's process ended under it. The page is gone but its
@@ -1138,9 +1149,7 @@ impl WebViewService {
                     self.initial_paint.load(*stage);
                 }
                 match event {
-                    enzui_webkit::page::PageEvent::Load(
-                        enzui_webkit::page::LoadStage::Started,
-                    ) => {
+                    enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
                         self.load_progress = 0.0;
                         self.mixed_content = false;
                     }
@@ -1251,12 +1260,9 @@ impl WebViewService {
                 visual_changed |= self.initial_paint.frame_received();
                 if crate::webview_native::live_gpu_source_enabled() {
                     visual_changed |= self.gpu_source.is_none()
-                        || self
-                            .gpu_frame
-                            .as_ref()
-                            .is_none_or(|old| {
-                                old.size() != frame.size() || old.pixel_scale() != frame.pixel_scale()
-                            });
+                        || self.gpu_frame.as_ref().is_none_or(|old| {
+                            old.size() != frame.size() || old.pixel_scale() != frame.pixel_scale()
+                        });
                     let source = self
                         .gpu_source
                         .get_or_insert_with(|| enzui_webview::gpu::GpuFrameSource::new(view));
@@ -1696,7 +1702,9 @@ impl WebViewService {
 
     pub(crate) fn frame_pixel_scale(&self, frame: &Rgba8Frame) -> f32 {
         self.snapshot_scale
-            .filter(|(generation, seq, _)| *generation == frame.generation() && *seq == frame.seq().0)
+            .filter(|(generation, seq, _)| {
+                *generation == frame.generation() && *seq == frame.seq().0
+            })
             .map_or(1.0, |(_, _, scale)| scale)
     }
 

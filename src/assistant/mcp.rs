@@ -20,7 +20,12 @@ pub(crate) const AGENT_ID: &str = "dev.enzim.Browser.Assistant";
 
 /// The tools the center's adapter offers; the browser's own functions are
 /// the assistant's directly, so the browser is left out of `enzui_apps`.
-pub(crate) const TOOLS: [&str; 4] = ["enzui_apps", "enzui_functions", "enzui_function", "enzui_call"];
+pub(crate) const TOOLS: [&str; 4] = [
+    "enzui_apps",
+    "enzui_functions",
+    "enzui_function",
+    "enzui_call",
+];
 
 /// Where the assistant's agent credential is kept.
 pub(crate) fn credential_path() -> PathBuf {
@@ -38,10 +43,14 @@ pub(crate) fn credential_path() -> PathBuf {
 /// else the first on `PATH`. Looked up once; installing the center needs a
 /// browser restart to be seen.
 pub(crate) fn program(name: &str) -> Option<PathBuf> {
-    static FOUND: std::sync::LazyLock<std::sync::Mutex<std::collections::BTreeMap<String, Option<PathBuf>>>> =
-        std::sync::LazyLock::new(Default::default);
+    static FOUND: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::BTreeMap<String, Option<PathBuf>>>,
+    > = std::sync::LazyLock::new(Default::default);
     let mut found = FOUND.lock().ok()?;
-    found.entry(name.to_owned()).or_insert_with(|| find(name)).clone()
+    found
+        .entry(name.to_owned())
+        .or_insert_with(|| find(name))
+        .clone()
 }
 
 fn find(name: &str) -> Option<PathBuf> {
@@ -79,7 +88,15 @@ pub(crate) fn enroll() -> Result<(), String> {
             .map_err(|_| "The credential folder could not be made private.")?;
     }
     let output = Command::new(center)
-        .args(["enroll", "agent", "--id", AGENT_ID, "--name", "enzim Browser assistant", "--output"])
+        .args([
+            "enroll",
+            "agent",
+            "--id",
+            AGENT_ID,
+            "--name",
+            "enzim Browser assistant",
+            "--output",
+        ])
         .arg(&path)
         .stdin(Stdio::null())
         .output()
@@ -92,7 +109,10 @@ pub(crate) fn enroll() -> Result<(), String> {
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .map_or_else(|| "The agent center refused the enrollment.".into(), |l| l.trim().chars().take(200).collect()))
+            .map_or_else(
+                || "The agent center refused the enrollment.".into(),
+                |l| l.trim().chars().take(200).collect(),
+            ))
     }
 }
 
@@ -169,7 +189,10 @@ impl Client {
             if left.is_zero() {
                 return Err("The agent center did not answer in time.".into());
             }
-            match self.lines.recv_timeout(left.min(Duration::from_millis(200))) {
+            match self
+                .lines
+                .recv_timeout(left.min(Duration::from_millis(200)))
+            {
                 Ok(line) => {
                     let Ok(value) = serde_json::from_str::<Value>(&line) else {
                         continue;
@@ -195,7 +218,12 @@ impl Client {
 
     /// The adapter's tools, as function tools for the model.
     pub(crate) fn tools(&mut self) -> Result<Vec<Value>, String> {
-        let listed = self.request("tools/list", json!({}), Duration::from_secs(10), &AtomicBool::new(false))?;
+        let listed = self.request(
+            "tools/list",
+            json!({}),
+            Duration::from_secs(10),
+            &AtomicBool::new(false),
+        )?;
         Ok(listed["tools"]
             .as_array()
             .into_iter()
@@ -230,13 +258,13 @@ impl Client {
                 cancel,
             )?;
             let text = result["content"][0]["text"].as_str().unwrap_or_default();
-            let error = (result["isError"] == json!(true))
-                .then(|| serde_json::from_str::<Value>(text).unwrap_or_else(|_| json!({"message": text})));
+            let error = (result["isError"] == json!(true)).then(|| {
+                serde_json::from_str::<Value>(text).unwrap_or_else(|_| json!({"message": text}))
+            });
             let Some(error) = error else {
-                let mut value = result
-                    .get("structuredContent")
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::from_str(text).unwrap_or_else(|_| json!({"text": text})));
+                let mut value = result.get("structuredContent").cloned().unwrap_or_else(|| {
+                    serde_json::from_str(text).unwrap_or_else(|_| json!({"text": text}))
+                });
                 if name == "enzui_apps" {
                     hide_browser(&mut value);
                 }

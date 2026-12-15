@@ -9,8 +9,8 @@ use enzui_widgets::{
     composer::enz_composer,
     icon::enz_icon,
     markdown::enz_markdown_blocks,
-    progress_text::enz_progress_text,
     pressable::{PressableStyle, enz_pressable},
+    progress_text::enz_progress_text,
     spinner::enz_spinner,
     tail_follow::enz_tail_follow,
     text::{TextSize, enz_text},
@@ -106,7 +106,11 @@ impl crate::App {
 
     fn assistant_panel_width(&self) -> f32 {
         let most = (self.browser.viewport.width * 0.6).clamp(super::MIN_WIDTH, super::MAX_WIDTH);
-        self.browser.saved.assistant.width.clamp(super::MIN_WIDTH, most)
+        self.browser
+            .saved
+            .assistant
+            .width
+            .clamp(super::MIN_WIDTH, most)
     }
 
     /// The page frame with the panel beside it, on the side away from the
@@ -116,15 +120,23 @@ impl crate::App {
     /// so opening and closing the panel slide it in and out beside the page
     /// without rebuilding the page's widgets; a closed panel is an empty
     /// slot.
-    pub(crate) fn with_assistant<'a>(&'a self, frame: Element<'a, Message>) -> Element<'a, Message> {
+    pub(crate) fn with_assistant<'a>(
+        &'a self,
+        frame: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         if !self.assistant_offered() {
             return frame;
         }
         let open = self.assistant.open;
-        let chat = self.assistant.chat.as_deref().filter(|_| open || self.assistant.closing);
+        let chat = self
+            .assistant
+            .chat
+            .as_deref()
+            .filter(|_| open || self.assistant.closing);
         // A window too narrow for both shows the panel in the page's place
         // until it is closed.
-        if open && self.browser.viewport.width < NARROW
+        if open
+            && self.browser.viewport.width < NARROW
             && let Some(chat) = chat
         {
             return container(self.assistant_panel(chat))
@@ -139,7 +151,9 @@ impl crate::App {
                 let handle = mouse_area(container(space()).width(HANDLE).height(Length::Fill))
                     .on_press(m(Msg::ResizeStart))
                     .interaction(iced::mouse::Interaction::ResizingHorizontally);
-                let panel = container(self.assistant_panel(chat)).width(width).height(Length::Fill);
+                let panel = container(self.assistant_panel(chat))
+                    .width(width)
+                    .height(Length::Fill);
                 if right {
                     row![handle, panel].height(Length::Fill).into()
                 } else {
@@ -160,8 +174,14 @@ impl crate::App {
         let p = &self.look().palette;
         let listing = self.assistant.history.is_some();
         let header = row![
-            enz_icon("ai.assistant").size(15.0).tint(p.accent).into_element(),
-            enz_text(if listing { "Chats" } else { "Assistant" }).size_px(14.0).weight(Weight::Semibold).into_element(),
+            enz_icon("ai.assistant")
+                .size(15.0)
+                .tint(p.accent)
+                .into_element(),
+            enz_text(if listing { "Chats" } else { "Assistant" })
+                .size_px(14.0)
+                .weight(Weight::Semibold)
+                .into_element(),
             space().width(Length::Fill),
             enz_toolbar_icon("square-pen", m(Msg::NewChat))
                 .aria_label("New chat")
@@ -191,7 +211,12 @@ impl crate::App {
             self.assistant_transcript(chat, p)
         };
         column![
-            container(header).padding(Padding { top: 0.0, right: 2.0, bottom: 6.0, left: 6.0 }),
+            container(header).padding(Padding {
+                top: 0.0,
+                right: 2.0,
+                bottom: 6.0,
+                left: 6.0
+            }),
             container(body).height(Length::Fill),
             self.assistant_composer(chat, p),
         ]
@@ -204,11 +229,18 @@ impl crate::App {
         let muted = p.text_muted;
         let ready = self.assistant_ready();
         let mut content = column![
-            enz_icon("ai.assistant").size(28.0).tint(p.accent).into_element(),
-            enz_text(if ready { "Ask about this page or anything else." } else { "Set up the assistant" })
-                .size_px(15.0)
-                .weight(Weight::Semibold)
+            enz_icon("ai.assistant")
+                .size(28.0)
+                .tint(p.accent)
                 .into_element(),
+            enz_text(if ready {
+                "Ask about this page or anything else."
+            } else {
+                "Set up the assistant"
+            })
+            .size_px(15.0)
+            .weight(Weight::Semibold)
+            .into_element(),
         ]
         .spacing(10)
         .align_x(Alignment::Center);
@@ -272,22 +304,44 @@ impl crate::App {
     }
 
     /// The saved chats, newest first; one opens in the panel.
-    fn assistant_history<'a>(&'a self, chats: &'a [super::history::Summary], chat: &'a super::Chat, p: &Palette) -> Element<'a, Message> {
+    fn assistant_history<'a>(
+        &'a self,
+        chats: &'a [super::history::Summary],
+        chat: &'a super::Chat,
+        p: &Palette,
+    ) -> Element<'a, Message> {
         let muted = p.text_muted;
         if chats.is_empty() {
-            return container(enz_text("No saved chats yet. A chat is kept once the assistant has answered.").size_px(SMALL).color(muted).align(enzui_widgets::text::TextAlign::Center).into_element())
-                .center_x(Length::Fill)
-                .padding(24)
-                .into();
+            return container(
+                enz_text("No saved chats yet. A chat is kept once the assistant has answered.")
+                    .size_px(SMALL)
+                    .color(muted)
+                    .align(enzui_widgets::text::TextAlign::Center)
+                    .into_element(),
+            )
+            .center_x(Length::Fill)
+            .padding(24)
+            .into();
         }
         let now = chrono::Local::now();
-        let mut list = column![].spacing(2).padding(Padding { top: 2.0, right: 10.0, bottom: 8.0, left: 4.0 });
+        let mut list = column![].spacing(2).padding(Padding {
+            top: 2.0,
+            right: 10.0,
+            bottom: 8.0,
+            left: 4.0,
+        });
         for saved in chats {
             let open = chat.id.as_deref() == Some(saved.id.as_str());
             let hovered = self.assistant.hovered_chat.as_deref() == Some(saved.id.as_str());
-            let mut line = row![enz_text(saved.title.clone()).size_px(BODY).single_line_elided().full_width().into_element()]
-                .spacing(6)
-                .align_y(Alignment::Center);
+            let mut line = row![
+                enz_text(saved.title.clone())
+                    .size_px(BODY)
+                    .single_line_elided()
+                    .full_width()
+                    .into_element()
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
             // The button keeps its room while hidden, so the row does not
             // reflow under the pointer.
             line = line.push(if hovered {
@@ -299,11 +353,24 @@ impl crate::App {
             } else {
                 space().width(22).height(22).into()
             });
-            line = line.push(enz_text(super::history::when(saved.updated, now)).size_px(TINY).color(muted).into_element());
+            line = line.push(
+                enz_text(super::history::when(saved.updated, now))
+                    .size_px(TINY)
+                    .color(muted)
+                    .into_element(),
+            );
             list = list.push(
                 mouse_area(
                     enz_pressable(
-                        container(line).padding(Padding { top: 4.0, right: 8.0, bottom: 4.0, left: 10.0 }).width(Length::Fill).into(),
+                        container(line)
+                            .padding(Padding {
+                                top: 4.0,
+                                right: 8.0,
+                                bottom: 4.0,
+                                left: 10.0,
+                            })
+                            .width(Length::Fill)
+                            .into(),
                         m(Msg::OpenChat(saved.id.clone())),
                     )
                     .style(PressableStyle::Row)
@@ -321,25 +388,57 @@ impl crate::App {
             .into()
     }
 
-    fn assistant_transcript<'a>(&'a self, chat: &'a super::Chat, p: &Palette) -> Element<'a, Message> {
+    fn assistant_transcript<'a>(
+        &'a self,
+        chat: &'a super::Chat,
+        p: &Palette,
+    ) -> Element<'a, Message> {
         let running = super::Running::answering(chat.running.as_ref());
         let last = chat.rows.len().saturating_sub(1);
         let muted = p.text_muted;
-        let mut list = column![].spacing(2).padding(Padding { top: 4.0, right: 12.0, bottom: 10.0, left: 8.0 });
+        let mut list = column![].spacing(2).padding(Padding {
+            top: 4.0,
+            right: 12.0,
+            bottom: 10.0,
+            left: 8.0,
+        });
         let mut index = 0;
         while index < chat.rows.len() {
             // A run of finished steps folds into one row.
-            let run = chat.rows[index..].iter().take_while(|row| folds(row)).count();
+            let run = chat.rows[index..]
+                .iter()
+                .take_while(|row| folds(row))
+                .count();
             if run >= 2 {
                 let rows = &chat.rows[index..index + run];
                 let first = &rows[0];
-                let steps = rows.iter().filter(|r| matches!(r.body, Body::Tool { .. })).count();
-                let failed = rows.iter().any(|r| matches!(r.body, Body::Tool { status: ToolStatus::Failed, .. }));
+                let steps = rows
+                    .iter()
+                    .filter(|r| matches!(r.body, Body::Tool { .. }))
+                    .count();
+                let failed = rows.iter().any(|r| {
+                    matches!(
+                        r.body,
+                        Body::Tool {
+                            status: ToolStatus::Failed,
+                            ..
+                        }
+                    )
+                });
                 let mut seen: Vec<String> = Vec::new();
                 for row in rows {
-                    if let Body::Tool { name, arguments, status, .. } = &row.body {
+                    if let Body::Tool {
+                        name,
+                        arguments,
+                        status,
+                        ..
+                    } = &row.body
+                    {
                         let title = if *status == ToolStatus::Stopped {
-                            format!("Not done: {}", super::tool_request(name, arguments).to_lowercase())
+                            format!(
+                                "Not done: {}",
+                                super::tool_request(name, arguments).to_lowercase()
+                            )
                         } else {
                             super::tool_title(name, arguments)
                         };
@@ -357,10 +456,14 @@ impl crate::App {
                 let heading = enz_pressable(
                     container(
                         row![
-                            enz_icon(if failed { "circle-alert" } else { "list-checks" })
-                                .size(13.0)
-                                .tint(if failed { p.danger } else { muted })
-                                .into_element(),
+                            enz_icon(if failed {
+                                "circle-alert"
+                            } else {
+                                "list-checks"
+                            })
+                            .size(13.0)
+                            .tint(if failed { p.danger } else { muted })
+                            .into_element(),
                             enz_text(summary)
                                 .size_px(SMALL)
                                 .color(muted)
@@ -385,9 +488,22 @@ impl crate::App {
                     for (offset, row) in rows.iter().enumerate() {
                         // The group's own toggle is the first row's; inside,
                         // that row shows closed.
-                        inner = inner.push(self.assistant_row(chat, row, p, Place { running, last: index + offset == last, group_head: offset == 0, final_reply: false }));
+                        inner = inner.push(self.assistant_row(
+                            chat,
+                            row,
+                            p,
+                            Place {
+                                running,
+                                last: index + offset == last,
+                                group_head: offset == 0,
+                                final_reply: false,
+                            },
+                        ));
                     }
-                    list = list.push(container(inner).padding(Padding { left: 14.0, ..Padding::ZERO }));
+                    list = list.push(container(inner).padding(Padding {
+                        left: 14.0,
+                        ..Padding::ZERO
+                    }));
                 }
                 index += run;
                 continue;
@@ -398,7 +514,17 @@ impl crate::App {
                     .iter()
                     .take_while(|r| !matches!(r.body, Body::User { .. }))
                     .any(|r| matches!(r.body, Body::Reply { .. }));
-            list = list.push(self.assistant_row(chat, row, p, Place { running, last: index == last, group_head: false, final_reply }));
+            list = list.push(self.assistant_row(
+                chat,
+                row,
+                p,
+                Place {
+                    running,
+                    last: index == last,
+                    group_head: false,
+                    final_reply,
+                },
+            ));
             index += 1;
         }
         if !running && !chat.suggestions.is_empty() {
@@ -406,7 +532,10 @@ impl crate::App {
             for reply in &chat.suggestions {
                 chips = chips.push(chip(reply.clone(), m(Msg::Ask(reply.clone()))));
             }
-            list = list.push(container(chips.into_element()).padding(Padding { top: 4.0, ..Padding::ZERO }));
+            list = list.push(container(chips.into_element()).padding(Padding {
+                top: 4.0,
+                ..Padding::ZERO
+            }));
         }
         let scroll = enzui_widgets::scroll_view::enz_scrollable(list)
             .id(iced::widget::Id::new(TRANSCRIPT))
@@ -435,14 +564,23 @@ impl crate::App {
         p: &Palette,
         place: Place,
     ) -> Element<'a, Message> {
-        let Place { running, last, group_head, final_reply } = place;
+        let Place {
+            running,
+            last,
+            group_head,
+            final_reply,
+        } = place;
         let muted = p.text_muted;
         let inset = mix(p.background, p.text, 0.07);
         let border = p.border;
         let key = row.key;
         let open = row.open && !group_head;
         match &row.body {
-            Body::User { text, images, steering } => {
+            Body::User {
+                text,
+                images,
+                steering,
+            } => {
                 let mut bubble = column![].spacing(6).align_x(Alignment::End);
                 if !images.is_empty() {
                     let mut pictures = row![].spacing(6);
@@ -456,25 +594,37 @@ impl crate::App {
                     bubble = bubble.push(pictures);
                 }
                 if !text.is_empty() {
-                    bubble = bubble.push(
-                        enzui_widgets::max_width::max_width(
-                            container(enz_text(text.clone()).size_px(BODY).wrap(true).into_element())
-                                .padding([7, 11])
-                                .style(move |_| container::Style {
-                                    background: Some(inset.into()),
-                                    border: iced::Border { radius: 14.0.into(), ..Default::default() },
-                                    ..Default::default()
-                                }),
-                            300.0,
-                        ),
-                    );
+                    bubble = bubble.push(enzui_widgets::max_width::max_width(
+                        container(
+                            enz_text(text.clone())
+                                .size_px(BODY)
+                                .wrap(true)
+                                .into_element(),
+                        )
+                        .padding([7, 11])
+                        .style(move |_| container::Style {
+                            background: Some(inset.into()),
+                            border: iced::Border {
+                                radius: 14.0.into(),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        }),
+                        300.0,
+                    ));
                 }
                 let mut column = column![].spacing(3).align_x(Alignment::End);
                 if *steering {
                     column = column.push(
                         row![
-                            enz_icon("corner-down-right").size(11.0).tint(muted).into_element(),
-                            enz_text("Steering").size_px(TINY).color(muted).into_element()
+                            enz_icon("corner-down-right")
+                                .size(11.0)
+                                .tint(muted)
+                                .into_element(),
+                            enz_text("Steering")
+                                .size_px(TINY)
+                                .color(muted)
+                                .into_element()
                         ]
                         .spacing(3)
                         .align_y(Alignment::Center),
@@ -482,10 +632,20 @@ impl crate::App {
                 }
                 container(column.push(bubble))
                     .align_right(Length::Fill)
-                    .padding(Padding { top: 8.0, bottom: 8.0, ..Padding::ZERO })
+                    .padding(Padding {
+                        top: 8.0,
+                        bottom: 8.0,
+                        ..Padding::ZERO
+                    })
                     .into()
             }
-            Body::Reply { text, blocks, streaming, links, .. } => {
+            Body::Reply {
+                text,
+                blocks,
+                streaming,
+                links,
+                ..
+            } => {
                 let mut column = column![
                     enz_markdown_blocks(blocks.clone())
                         .body_size(BODY)
@@ -516,7 +676,12 @@ impl crate::App {
                     }
                 }
                 container(column)
-                    .padding(Padding { top: 2.0, bottom: 4.0, right: 2.0, ..Padding::ZERO })
+                    .padding(Padding {
+                        top: 2.0,
+                        bottom: 4.0,
+                        right: 2.0,
+                        ..Padding::ZERO
+                    })
                     .width(Length::Fill)
                     .into()
             }
@@ -526,7 +691,9 @@ impl crate::App {
                     row![
                         enz_icon("brain").size(13.0).tint(muted).into_element(),
                         if *live {
-                            enz_progress_text(label).size(TextSize::Caption).into_element()
+                            enz_progress_text(label)
+                                .size(TextSize::Caption)
+                                .into_element()
                         } else {
                             enz_text(label).size_px(SMALL).color(muted).into_element()
                         },
@@ -543,22 +710,46 @@ impl crate::App {
                 let mut column = column![heading].spacing(4);
                 if open {
                     column = column.push(
-                        container(enz_text(text.clone()).size_px(SMALL).color(muted).wrap(true).into_element())
-                            .padding([6, 10])
-                            .width(Length::Fill)
-                            .style(move |_| container::Style {
-                                background: Some(inset.into()),
-                                border: iced::Border { radius: 8.0.into(), ..Default::default() },
+                        container(
+                            enz_text(text.clone())
+                                .size_px(SMALL)
+                                .color(muted)
+                                .wrap(true)
+                                .into_element(),
+                        )
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(inset.into()),
+                            border: iced::Border {
+                                radius: 8.0.into(),
                                 ..Default::default()
-                            }),
+                            },
+                            ..Default::default()
+                        }),
                     );
                 }
-                container(column).padding(Padding { top: 1.0, bottom: 3.0, ..Padding::ZERO }).into()
+                container(column)
+                    .padding(Padding {
+                        top: 1.0,
+                        bottom: 3.0,
+                        ..Padding::ZERO
+                    })
+                    .into()
             }
-            Body::Tool { name, arguments, output, image, status, .. } => {
+            Body::Tool {
+                name,
+                arguments,
+                output,
+                image,
+                status,
+                ..
+            } => {
                 let status_icon: Element<'a, Message> = match status {
                     ToolStatus::Running if running => enz_spinner().size(12.0).into_element(),
-                    ToolStatus::Running | ToolStatus::Stopped => enz_icon("square").size(10.0).tint(muted).into_element(),
+                    ToolStatus::Running | ToolStatus::Stopped => {
+                        enz_icon("square").size(10.0).tint(muted).into_element()
+                    }
                     ToolStatus::Done => enz_icon("check").size(12.0).tint(muted).into_element(),
                     ToolStatus::Failed => enz_icon("x").size(12.0).tint(p.danger).into_element(),
                 };
@@ -567,17 +758,24 @@ impl crate::App {
                         row![
                             enz_icon(tool_icon(name))
                                 .size(13.0)
-                                .tint(if *status == ToolStatus::Failed { p.danger } else { muted })
+                                .tint(if *status == ToolStatus::Failed {
+                                    p.danger
+                                } else {
+                                    muted
+                                })
                                 .into_element(),
                             enz_text(if *status == ToolStatus::Stopped {
-                                format!("Not done: {}", super::tool_request(name, arguments).to_lowercase())
+                                format!(
+                                    "Not done: {}",
+                                    super::tool_request(name, arguments).to_lowercase()
+                                )
                             } else {
                                 super::tool_title(name, arguments)
                             })
-                                .size_px(SMALL)
-                                .color(muted)
-                                .ellipsis(iced::widget::text::Ellipsis::End)
-                                .into_element(),
+                            .size_px(SMALL)
+                            .color(muted)
+                            .ellipsis(iced::widget::text::Ellipsis::End)
+                            .into_element(),
                             space().width(Length::Fill),
                             status_icon,
                             disclosure(open, muted),
@@ -608,7 +806,13 @@ impl crate::App {
                         detail = detail.push(code(pretty(arguments), 90.0));
                     }
                     if !output.is_empty() {
-                        detail = detail.push(enz_text("Result").size_px(TINY).color(muted).weight(Weight::Semibold).into_element());
+                        detail = detail.push(
+                            enz_text("Result")
+                                .size_px(TINY)
+                                .color(muted)
+                                .weight(Weight::Semibold)
+                                .into_element(),
+                        );
                         detail = detail.push(code(output.trim_end().to_owned(), 180.0));
                     }
                     column = column.push(
@@ -617,17 +821,34 @@ impl crate::App {
                             .width(Length::Fill)
                             .style(move |_| container::Style {
                                 background: Some(inset.into()),
-                                border: iced::Border { radius: 8.0.into(), ..Default::default() },
+                                border: iced::Border {
+                                    radius: 8.0.into(),
+                                    ..Default::default()
+                                },
                                 ..Default::default()
                             }),
                     );
                 }
-                container(column).padding(Padding { bottom: 2.0, ..Padding::ZERO }).into()
+                container(column)
+                    .padding(Padding {
+                        bottom: 2.0,
+                        ..Padding::ZERO
+                    })
+                    .into()
             }
-            Body::Approval { id, name, arguments, gates, decision } => {
+            Body::Approval {
+                id,
+                name,
+                arguments,
+                gates,
+                decision,
+            } => {
                 let mut card = column![
                     row![
-                        enz_icon("shield-alert").size(15.0).tint(p.warning).into_element(),
+                        enz_icon("shield-alert")
+                            .size(15.0)
+                            .tint(p.warning)
+                            .into_element(),
                         enz_text(format!("{}?", super::tool_request(name, arguments)))
                             .size_px(BODY)
                             .weight(Weight::Semibold)
@@ -639,12 +860,22 @@ impl crate::App {
                 ]
                 .spacing(8);
                 let reason = match gates.first() {
-                    Some(super::Gate::OtherTab) => Some("This uses a tab other than the one you are on."),
-                    Some(super::Gate::Egress) => Some("This chat holds page content, and the assistant chose this address; the site could receive some of it."),
+                    Some(super::Gate::OtherTab) => {
+                        Some("This uses a tab other than the one you are on.")
+                    }
+                    Some(super::Gate::Egress) => Some(
+                        "This chat holds page content, and the assistant chose this address; the site could receive some of it.",
+                    ),
                     _ => None,
                 };
                 if let Some(reason) = reason {
-                    card = card.push(enz_text(reason).size_px(SMALL).color(muted).wrap(true).into_element());
+                    card = card.push(
+                        enz_text(reason)
+                            .size_px(SMALL)
+                            .color(muted)
+                            .wrap(true)
+                            .into_element(),
+                    );
                 }
                 if arguments.trim() != "{}" {
                     card = card.push(code(arguments.clone(), 90.0));
@@ -656,10 +887,13 @@ impl crate::App {
                             .kind(ButtonKind::Quiet)
                             .size(ButtonSize::Sm)
                             .into_element(),
-                        enz_button("Allow for this chat", m(Msg::Decide(id.clone(), Choice::Chat)))
-                            .kind(ButtonKind::Secondary)
-                            .size(ButtonSize::Sm)
-                            .into_element(),
+                        enz_button(
+                            "Allow for this chat",
+                            m(Msg::Decide(id.clone(), Choice::Chat))
+                        )
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
                         enz_button("Allow", m(Msg::Decide(id.clone(), Choice::Once)))
                             .kind(ButtonKind::Accent)
                             .size(ButtonSize::Sm)
@@ -674,21 +908,44 @@ impl crate::App {
                 };
                 card = card.push(footer);
                 container(
-                    container(card).padding(12).width(Length::Fill).style(move |_| container::Style {
-                        background: Some(inset.into()),
-                        border: iced::Border { radius: 12.0.into(), width: 1.0, color: border },
-                        ..Default::default()
-                    }),
+                    container(card)
+                        .padding(12)
+                        .width(Length::Fill)
+                        .style(move |_| container::Style {
+                            background: Some(inset.into()),
+                            border: iced::Border {
+                                radius: 12.0.into(),
+                                width: 1.0,
+                                color: border,
+                            },
+                            ..Default::default()
+                        }),
                 )
-                .padding(Padding { top: 4.0, bottom: 8.0, ..Padding::ZERO })
+                .padding(Padding {
+                    top: 4.0,
+                    bottom: 8.0,
+                    ..Padding::ZERO
+                })
                 .into()
             }
             Body::Links(links) => {
                 let mut cards = column![].spacing(6);
                 for link in links {
-                    cards = cards.push(link_card(&link.url, Some(link), chat, self.browser.saved.assistant.link_previews, p));
+                    cards = cards.push(link_card(
+                        &link.url,
+                        Some(link),
+                        chat,
+                        self.browser.saved.assistant.link_previews,
+                        p,
+                    ));
                 }
-                container(cards).padding(Padding { top: 2.0, bottom: 6.0, ..Padding::ZERO }).into()
+                container(cards)
+                    .padding(Padding {
+                        top: 2.0,
+                        bottom: 6.0,
+                        ..Padding::ZERO
+                    })
+                    .into()
             }
             Body::Note { text, error } => {
                 let mut column = column![
@@ -723,12 +980,22 @@ impl crate::App {
                         .spacing(6),
                     );
                 }
-                container(column).padding(Padding { top: 4.0, bottom: 8.0, ..Padding::ZERO }).into()
+                container(column)
+                    .padding(Padding {
+                        top: 4.0,
+                        bottom: 8.0,
+                        ..Padding::ZERO
+                    })
+                    .into()
             }
         }
     }
 
-    fn assistant_composer<'a>(&'a self, chat: &'a super::Chat, p: &Palette) -> Element<'a, Message> {
+    fn assistant_composer<'a>(
+        &'a self,
+        chat: &'a super::Chat,
+        p: &Palette,
+    ) -> Element<'a, Message> {
         let muted = p.text_muted;
         let running = chat.running.as_ref().filter(|running| !running.settled);
         let empty = chat.composer.text().trim().is_empty();
@@ -742,12 +1009,26 @@ impl crate::App {
             self.access_picker("assistant-access", true),
         ];
         if let Some(notice) = &chat.notice {
-            leading.push(enz_text(notice.clone()).size_px(TINY).color(p.danger).into_element());
+            leading.push(
+                enz_text(notice.clone())
+                    .size_px(TINY)
+                    .color(p.danger)
+                    .into_element(),
+            );
         } else if !chat.attachments.is_empty() {
-            leading.push(enz_text(format!("{} attached", chat.attachments.len())).size_px(TINY).color(muted).into_element());
+            leading.push(
+                enz_text(format!("{} attached", chat.attachments.len()))
+                    .size_px(TINY)
+                    .color(muted)
+                    .into_element(),
+            );
         }
         let mut composer = enz_composer(&chat.composer, |action| m(Msg::Edit(action)))
-            .placeholder(if running.is_some() { "Steer the reply…" } else { "Ask anything" })
+            .placeholder(if running.is_some() {
+                "Steer the reply…"
+            } else {
+                "Ask anything"
+            })
             .max_rows(8)
             .busy(running.is_some() && empty && chat.attachments.is_empty())
             .on_send(m(Msg::Send))
@@ -760,7 +1041,10 @@ impl crate::App {
             .aria_label("Message the assistant");
         if running.is_some() && !empty {
             composer = composer.rail_trailing(vec![
-                enz_toolbar_icon("square", m(Msg::Stop)).aria_label("Stop").tooltip("Stop").into_element(),
+                enz_toolbar_icon("square", m(Msg::Stop))
+                    .aria_label("Stop")
+                    .tooltip("Stop")
+                    .into_element(),
             ]);
         }
         let mut column = column![].spacing(6);
@@ -769,7 +1053,9 @@ impl crate::App {
             column = column.push(
                 container(
                     row![
-                        enz_progress_text(format!("{activity}…")).size(TextSize::Caption).into_element(),
+                        enz_progress_text(format!("{activity}…"))
+                            .size(TextSize::Caption)
+                            .into_element(),
                         space().width(Length::Fill),
                         enz_text(seconds(chat.now.saturating_duration_since(running.since)))
                             .size_px(TINY)
@@ -779,7 +1065,12 @@ impl crate::App {
                     .spacing(6)
                     .align_y(Alignment::Center),
                 )
-                .padding(Padding { top: 0.0, right: 6.0, bottom: 0.0, left: 6.0 }),
+                .padding(Padding {
+                    top: 0.0,
+                    right: 6.0,
+                    bottom: 0.0,
+                    left: 6.0,
+                }),
             );
         }
         let badge = p.surface_elevated;
@@ -799,7 +1090,11 @@ impl crate::App {
                                 .center(18)
                                 .style(move |_| container::Style {
                                     background: Some(badge.into()),
-                                    border: iced::Border { radius: 9.0.into(), width: 1.0, color: badge_border },
+                                    border: iced::Border {
+                                        radius: 9.0.into(),
+                                        width: 1.0,
+                                        color: badge_border
+                                    },
                                     ..Default::default()
                                 })
                                 .into(),
@@ -827,7 +1122,9 @@ impl crate::App {
 
     /// The Assistant section of Settings.
     pub(crate) fn assistant_settings_section(&self) -> Element<'_, Message> {
-        use enzui_widgets::inline_view_switcher::{InlineSwitcherPage as Page, enz_inline_view_switcher};
+        use enzui_widgets::inline_view_switcher::{
+            InlineSwitcherPage as Page, enz_inline_view_switcher,
+        };
         use enzui_widgets::preferences_row::enz_preferences_row;
         let s = &self.browser.saved.assistant;
         let a = &self.assistant;
@@ -877,14 +1174,23 @@ impl crate::App {
         );
         if s.memory {
             let muted = p.text_muted;
-            let mut notes = column![].spacing(2).padding(Padding { top: 0.0, right: 12.0, bottom: 8.0, left: 46.0 });
+            let mut notes = column![].spacing(2).padding(Padding {
+                top: 0.0,
+                right: 12.0,
+                bottom: 8.0,
+                left: 46.0,
+            });
             if s.memories.is_empty() {
                 notes = notes.push(enz_text("No notes yet. Ask it to remember something, or it will note lasting facts you share.").size_px(SMALL).color(muted).wrap(true).into_element());
             }
             for (index, note) in s.memories.iter().enumerate() {
                 notes = notes.push(
                     row![
-                        enz_text(note.clone()).size_px(SMALL).wrap(true).width(Length::Fill).into_element(),
+                        enz_text(note.clone())
+                            .size_px(SMALL)
+                            .wrap(true)
+                            .width(Length::Fill)
+                            .into_element(),
                         enz_toolbar_icon("x", m(Msg::Set(Change::Forget(index))))
                             .size(24.0, 12.0)
                             .aria_label("Forget this note")
@@ -896,12 +1202,13 @@ impl crate::App {
                 );
             }
             if !s.memories.is_empty() {
-                notes = notes.push(
-                    row![
-                        space().width(Length::Fill),
-                        enz_button("Forget all", m(Msg::Set(Change::ForgetAll))).kind(ButtonKind::Quiet).size(ButtonSize::Sm).into_element(),
-                    ],
-                );
+                notes = notes.push(row![
+                    space().width(Length::Fill),
+                    enz_button("Forget all", m(Msg::Set(Change::ForgetAll)))
+                        .kind(ButtonKind::Quiet)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                ]);
             }
             body = body.push(notes);
         }
@@ -936,14 +1243,27 @@ impl crate::App {
         let apps = if center && enrolled {
             apps.switch(s.use_apps, |on| m(Msg::Set(Change::UseApps(on))))
         } else if center {
-            apps.action(if a.enrolling { "Connecting…" } else { "Connect" }, m(Msg::Enroll))
+            apps.action(
+                if a.enrolling {
+                    "Connecting…"
+                } else {
+                    "Connect"
+                },
+                m(Msg::Enroll),
+            )
         } else {
             apps
         };
         body = body.push(apps.into_element());
-        if !matches!(self.browser.saved.layout, crate::browser::Layout::Sidebar | crate::browser::Layout::Icons) {
+        if !matches!(
+            self.browser.saved.layout,
+            crate::browser::Layout::Sidebar | crate::browser::Layout::Icons
+        ) {
             let side = enz_inline_view_switcher(
-                vec![Page::new("left", "Left").with_icon("panel-left"), Page::new("right", "Right").with_icon("panel-right")],
+                vec![
+                    Page::new("left", "Left").with_icon("panel-left"),
+                    Page::new("right", "Right").with_icon("panel-right"),
+                ],
                 usize::from(s.right),
                 |i| m(Msg::Set(Change::Right(i == 1))),
             )
@@ -982,29 +1302,56 @@ impl crate::App {
             short
         };
         let open = self.assistant.picker.is_some();
-        let ink = if short.is_empty() { p.text_muted } else { p.text };
+        let ink = if short.is_empty() {
+            p.text_muted
+        } else {
+            p.text
+        };
         let trigger = enz_pressable(
             container(
                 row![
-                    enz_text(label.to_owned()).size_px(SMALL).color(ink).single_line_elided().text_max_width(150.0).into_element(),
-                    enz_icon(if open { "chevron-up" } else { "chevron-down" }).size(12.0).tint(p.text_muted).into_element(),
+                    enz_text(label.to_owned())
+                        .size_px(SMALL)
+                        .color(ink)
+                        .single_line_elided()
+                        .text_max_width(150.0)
+                        .into_element(),
+                    enz_icon(if open { "chevron-up" } else { "chevron-down" })
+                        .size(12.0)
+                        .tint(p.text_muted)
+                        .into_element(),
                 ]
                 .spacing(4)
                 .align_y(Alignment::Center),
             )
-            .padding(Padding { top: 4.0, right: 6.0, bottom: 4.0, left: 6.0 })
+            .padding(Padding {
+                top: 4.0,
+                right: 6.0,
+                bottom: 4.0,
+                left: 6.0,
+            })
             .into(),
             m(Msg::Picker(!open)),
         )
         .style(PressableStyle::Plain)
         .width(Length::Shrink)
         .aria_label(if s.prefer_system_ai {
-            format!("Automatic model choice, fallback: {}", if current.is_empty() { "none" } else { current })
+            format!(
+                "Automatic model choice, fallback: {}",
+                if current.is_empty() { "none" } else { current }
+            )
         } else {
-            format!("Model: {}", if current.is_empty() { "none" } else { current })
+            format!(
+                "Model: {}",
+                if current.is_empty() { "none" } else { current }
+            )
         })
         .into_element();
-        let popup = self.assistant.picker.as_deref().map(|shown| self.model_menu(shown));
+        let popup = self
+            .assistant
+            .picker
+            .as_deref()
+            .map(|shown| self.model_menu(shown));
         enzui_widgets::anchored_overlay::dismissible_anchored_menu(
             trigger,
             popup,
@@ -1021,12 +1368,17 @@ impl crate::App {
         use enzui_widgets::menu_row::enz_menu_row;
         let s = &self.browser.saved.assistant;
         let p = &self.look().palette;
-        let mut services: Vec<(String, String, &'static str)> =
-            s.services.iter().map(|service| (service.id.clone(), service.name.clone(), "key-round")).collect();
+        let mut services: Vec<(String, String, &'static str)> = s
+            .services
+            .iter()
+            .map(|service| (service.id.clone(), service.name.clone(), "key-round"))
+            .collect();
         if !s.chatgpt_email.is_empty() {
             services.push((CHATGPT.to_owned(), "ChatGPT".to_owned(), "message-circle"));
         }
-        let mut list = enz_menu().width(SERVICES_WIDTH).id_prefix("assistant-services");
+        let mut list = enz_menu()
+            .width(SERVICES_WIDTH)
+            .id_prefix("assistant-services");
         for (id, name, icon) in &services {
             let row = enz_menu_row(name.clone(), m(Msg::PickerService(id.clone())))
                 .icon(*icon)
@@ -1039,26 +1391,61 @@ impl crate::App {
         if !services.is_empty() {
             list = list.push(enzui_widgets::menu_row::enz_menu_separator());
         }
-        list = list.push(enz_menu_row(if services.is_empty() { "Add a model service…" } else { "Add a service…" }, m(Msg::EditService(None))).icon("plus").into_element());
-        list = list.push(enz_menu_row("Manage services", m(Msg::OpenSettings)).icon("settings").into_element());
+        list = list.push(
+            enz_menu_row(
+                if services.is_empty() {
+                    "Add a model service…"
+                } else {
+                    "Add a service…"
+                },
+                m(Msg::EditService(None)),
+            )
+            .icon("plus")
+            .into_element(),
+        );
+        list = list.push(
+            enz_menu_row("Manage services", m(Msg::OpenSettings))
+                .icon("settings")
+                .into_element(),
+        );
         if !services.iter().any(|(id, ..)| id == shown) {
             return list.into_element();
         }
-        let chosen = if shown == s.service { s.current_model() } else { "" };
+        let chosen = if shown == s.service {
+            s.current_model()
+        } else {
+            ""
+        };
         let models = self.assistant.models.get(shown);
         let query = self.assistant.model_query.trim().to_lowercase();
         let mut rows = column![].spacing(0);
         let note = |text: String, color: Color| -> Element<'_, Message> {
-            container(enz_text(text).size_px(SMALL).color(color).wrap(true).into_element())
-                .padding(Padding { top: 8.0, right: 10.0, bottom: 8.0, left: 10.0 })
-                .into()
+            container(
+                enz_text(text)
+                    .size_px(SMALL)
+                    .color(color)
+                    .wrap(true)
+                    .into_element(),
+            )
+            .padding(Padding {
+                top: 8.0,
+                right: 10.0,
+                bottom: 8.0,
+                left: 10.0,
+            })
+            .into()
         };
         match models {
             Some(Ok(models)) => {
                 let mut shown_any = false;
                 // The model in use leads the list, so it shows without scrolling.
-                let ordered = models.iter().filter(|model| *model == chosen).chain(models.iter().filter(|model| *model != chosen));
-                for model in ordered.filter(|model| query.is_empty() || model.to_lowercase().contains(&query)) {
+                let ordered = models
+                    .iter()
+                    .filter(|model| *model == chosen)
+                    .chain(models.iter().filter(|model| *model != chosen));
+                for model in ordered
+                    .filter(|model| query.is_empty() || model.to_lowercase().contains(&query))
+                {
                     shown_any = true;
                     rows = rows.push(
                         enz_menu_row(model.clone(), m(Msg::Pick(shown.to_owned(), model.clone())))
@@ -1072,33 +1459,65 @@ impl crate::App {
                         note("This service lists no models.".into(), p.text_muted)
                     } else {
                         // A model the list does not name can still be used.
-                        enz_menu_row(format!("Use “{}”", self.assistant.model_query.trim()), m(Msg::Pick(shown.to_owned(), self.assistant.model_query.trim().to_owned())))
-                            .icon("corner-down-left")
-                            .into_element()
+                        enz_menu_row(
+                            format!("Use “{}”", self.assistant.model_query.trim()),
+                            m(Msg::Pick(
+                                shown.to_owned(),
+                                self.assistant.model_query.trim().to_owned(),
+                            )),
+                        )
+                        .icon("corner-down-left")
+                        .into_element()
                     });
                 }
             }
             Some(Err(error)) => {
                 rows = rows.push(note(error.clone(), p.danger));
-                rows = rows.push(enz_menu_row("Try again", m(Msg::LoadModels(shown.to_owned()))).icon("refresh-cw").into_element());
+                rows = rows.push(
+                    enz_menu_row("Try again", m(Msg::LoadModels(shown.to_owned())))
+                        .icon("refresh-cw")
+                        .into_element(),
+                );
             }
             None => rows = rows.push(note("Reading the models…".into(), p.text_muted)),
         }
         let filter = container(
-            enzui_widgets::text_field::enz_text_field("", "Filter models", &self.assistant.model_query, |query| m(Msg::ModelQuery(query)))
-                .id(iced::advanced::widget::Id::new(MODEL_FILTER))
-                .size(enzui_widgets::text_field::TextFieldSize::Sm)
-                .leading(enz_icon("search").size(13.0).tint(p.text_muted).into_element())
-                .into_element(),
+            enzui_widgets::text_field::enz_text_field(
+                "",
+                "Filter models",
+                &self.assistant.model_query,
+                |query| m(Msg::ModelQuery(query)),
+            )
+            .id(iced::advanced::widget::Id::new(MODEL_FILTER))
+            .size(enzui_widgets::text_field::TextFieldSize::Sm)
+            .leading(
+                enz_icon("search")
+                    .size(13.0)
+                    .tint(p.text_muted)
+                    .into_element(),
+            )
+            .into_element(),
         )
-        .padding(Padding { top: 2.0, right: 2.0, bottom: 4.0, left: 2.0 });
-        let scroller = enzui_widgets::scroll_view::enz_scrollable(rows).id(iced::widget::Id::new("assistant-model-list"));
+        .padding(Padding {
+            top: 2.0,
+            right: 2.0,
+            bottom: 4.0,
+            left: 2.0,
+        });
+        let scroller = enzui_widgets::scroll_view::enz_scrollable(rows)
+            .id(iced::widget::Id::new("assistant-model-list"));
         let models = enz_menu()
             .width(MODELS_WIDTH)
             .id_prefix("assistant-models")
             .push(filter)
-            .push(enzui_widgets::max_height::MaxHeight::new(scroller, MODELS_HEIGHT));
-        row![list.into_element(), models.into_element()].spacing(4).align_y(Alignment::End).into()
+            .push(enzui_widgets::max_height::MaxHeight::new(
+                scroller,
+                MODELS_HEIGHT,
+            ));
+        row![list.into_element(), models.into_element()]
+            .spacing(4)
+            .align_y(Alignment::End)
+            .into()
     }
 
     /// The services in Settings: a compact list, each with change and remove,
@@ -1113,43 +1532,89 @@ impl crate::App {
                 .center(30)
                 .style(move |_| container::Style {
                     background: Some(accent_soft.into()),
-                    border: iced::Border { radius: 8.0.into(), ..Default::default() },
+                    border: iced::Border {
+                        radius: 8.0.into(),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 })
                 .into()
         };
         let in_use = move || -> Element<'a, Message> {
-            let label = if s.prefer_system_ai { "Fallback" } else { "In use" };
+            let label = if s.prefer_system_ai {
+                "Fallback"
+            } else {
+                "In use"
+            };
             container(enz_text(label).size_px(TINY).color(accent).into_element())
-                .padding(Padding { top: 2.0, right: 7.0, bottom: 2.0, left: 7.0 })
+                .padding(Padding {
+                    top: 2.0,
+                    right: 7.0,
+                    bottom: 2.0,
+                    left: 7.0,
+                })
                 .style(move |_| container::Style {
                     background: Some(accent_soft.into()),
-                    border: iced::Border { radius: 9.0.into(), ..Default::default() },
+                    border: iced::Border {
+                        radius: 9.0.into(),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 })
                 .into()
         };
-        let line = |icon: &'static str, title: String, detail: String, current: bool, actions: Vec<Element<'a, Message>>| -> Element<'a, Message> {
-            let mut text = row![enz_text(title).size_px(BODY).weight(Weight::Semibold).single_line_elided().into_element()]
-                .spacing(8)
-                .align_y(Alignment::Center);
+        let line = |icon: &'static str,
+                    title: String,
+                    detail: String,
+                    current: bool,
+                    actions: Vec<Element<'a, Message>>|
+         -> Element<'a, Message> {
+            let mut text = row![
+                enz_text(title)
+                    .size_px(BODY)
+                    .weight(Weight::Semibold)
+                    .single_line_elided()
+                    .into_element()
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
             if current {
                 text = text.push(in_use());
             }
             let mut line = row![
                 badge(icon),
-                column![text, enz_text(detail).size_px(SMALL).color(muted).single_line_elided().into_element()].spacing(2).width(Length::Fill),
+                column![
+                    text,
+                    enz_text(detail)
+                        .size_px(SMALL)
+                        .color(muted)
+                        .single_line_elided()
+                        .into_element()
+                ]
+                .spacing(2)
+                .width(Length::Fill),
             ]
             .spacing(10)
             .align_y(Alignment::Center);
             for action in actions {
                 line = line.push(action);
             }
-            container(line).padding(Padding { top: 8.0, right: 8.0, bottom: 8.0, left: 10.0 }).width(Length::Fill).into()
+            container(line)
+                .padding(Padding {
+                    top: 8.0,
+                    right: 8.0,
+                    bottom: 8.0,
+                    left: 10.0,
+                })
+                .width(Length::Fill)
+                .into()
         };
         let mut lines: Vec<Element<'a, Message>> = Vec::new();
         for service in &s.services {
-            let host = url::Url::parse(&service.base_url).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_else(|| service.base_url.clone());
+            let host = url::Url::parse(&service.base_url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| service.base_url.clone());
             let model = service.model.rsplit('/').next().unwrap_or_default();
             let detail = match a.models.get(&service.id) {
                 Some(Err(_)) => format!("{host} · its models could not be read"),
@@ -1176,20 +1641,45 @@ impl crate::App {
             ));
         }
         let chatgpt = if !s.chatgpt_email.is_empty() {
-            line("message-circle", "ChatGPT".into(), s.chatgpt_email.clone(), s.service == CHATGPT, vec![
-                enz_button("Sign out", m(Msg::SignOut)).kind(ButtonKind::Quiet).size(ButtonSize::Sm).into_element(),
-            ])
+            line(
+                "message-circle",
+                "ChatGPT".into(),
+                s.chatgpt_email.clone(),
+                s.service == CHATGPT,
+                vec![
+                    enz_button("Sign out", m(Msg::SignOut))
+                        .kind(ButtonKind::Quiet)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                ],
+            )
         } else if a.signing_in.is_some() {
-            line("message-circle", "ChatGPT".into(), "Finish signing in on the page that opened.".into(), false, vec![
-                enz_button("Cancel", m(Msg::CancelSignIn)).kind(ButtonKind::Quiet).size(ButtonSize::Sm).into_element(),
-            ])
+            line(
+                "message-circle",
+                "ChatGPT".into(),
+                "Finish signing in on the page that opened.".into(),
+                false,
+                vec![
+                    enz_button("Cancel", m(Msg::CancelSignIn))
+                        .kind(ButtonKind::Quiet)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                ],
+            )
         } else {
             line(
                 "message-circle",
                 "ChatGPT".into(),
-                a.sign_in_error.clone().unwrap_or_else(|| "Use your ChatGPT plan.".into()),
+                a.sign_in_error
+                    .clone()
+                    .unwrap_or_else(|| "Use your ChatGPT plan.".into()),
                 false,
-                vec![enz_button("Sign in…", m(Msg::SignIn)).kind(ButtonKind::Secondary).size(ButtonSize::Sm).into_element()],
+                vec![
+                    enz_button("Sign in…", m(Msg::SignIn))
+                        .kind(ButtonKind::Secondary)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                ],
             )
         };
         lines.push(chatgpt);
@@ -1198,17 +1688,25 @@ impl crate::App {
         for (index, item) in lines.into_iter().enumerate() {
             list = list.push(item);
             if index + 1 < count {
-                list = list.push(container(space().height(1)).width(Length::Fill).style(move |_| container::Style {
-                    background: Some(border.into()),
-                    ..Default::default()
-                }));
+                list = list.push(container(space().height(1)).width(Length::Fill).style(
+                    move |_| container::Style {
+                        background: Some(border.into()),
+                        ..Default::default()
+                    },
+                ));
             }
         }
-        let framed = container(list).width(Length::Fill).style(move |_| container::Style {
-            background: Some(field.into()),
-            border: iced::Border { radius: 10.0.into(), width: 1.0, color: border },
-            ..Default::default()
-        });
+        let framed = container(list)
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(field.into()),
+                border: iced::Border {
+                    radius: 10.0.into(),
+                    width: 1.0,
+                    color: border,
+                },
+                ..Default::default()
+            });
         column![
             row![
                 column![
@@ -1256,11 +1754,12 @@ impl crate::App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        let editor = enzui_widgets::text_area::enz_text_area(prompt, |action| m(Msg::PromptEdit(action)))
-            .id(iced::advanced::widget::Id::new(PROMPT_EDITOR))
-            .area_height((self.browser.viewport.height - 260.0).clamp(140.0, 340.0))
-            .placeholder("Empty, the browser's own prompt is used.")
-            .into_element();
+        let editor =
+            enzui_widgets::text_area::enz_text_area(prompt, |action| m(Msg::PromptEdit(action)))
+                .id(iced::advanced::widget::Id::new(PROMPT_EDITOR))
+                .area_height((self.browser.viewport.height - 260.0).clamp(140.0, 340.0))
+                .placeholder("Empty, the browser's own prompt is used.")
+                .into_element();
         let state = enz_text(if is_default {
             "This is the browser's own prompt."
         } else if text.trim().is_empty() {
@@ -1278,16 +1777,24 @@ impl crate::App {
                 .enabled(!is_default)
                 .into_element(),
             space().width(Length::Fill),
-            enz_button("Cancel", m(Msg::ClosePrompt)).kind(ButtonKind::Secondary).into_element(),
-            enz_button("Save", m(Msg::SavePrompt)).kind(ButtonKind::Primary).into_element(),
+            enz_button("Cancel", m(Msg::ClosePrompt))
+                .kind(ButtonKind::Secondary)
+                .into_element(),
+            enz_button("Save", m(Msg::SavePrompt))
+                .kind(ButtonKind::Primary)
+                .into_element(),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         Some(
-            enzui_widgets::modal_surface::enz_modal_surface(column![header, column![editor, state].spacing(6), buttons].spacing(16).into())
-                .padding(22.0)
-                .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(560.0)))
-                .into_element(),
+            enzui_widgets::modal_surface::enz_modal_surface(
+                column![header, column![editor, state].spacing(6), buttons]
+                    .spacing(16)
+                    .into(),
+            )
+            .padding(22.0)
+            .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(560.0)))
+            .into_element(),
         )
     }
 
@@ -1296,32 +1803,70 @@ impl crate::App {
         let draft = self.assistant.draft.as_ref()?;
         let p = &self.look().palette;
         let muted = p.text_muted;
-        let editing = draft.id.as_deref().and_then(|id| self.browser.saved.assistant.services.iter().find(|service| service.id == id));
-        let label = |text: &'static str| enz_text(text).size_px(SMALL).weight(Weight::Semibold).into_element();
+        let editing = draft.id.as_deref().and_then(|id| {
+            self.browser
+                .saved
+                .assistant
+                .services
+                .iter()
+                .find(|service| service.id == id)
+        });
+        let label = |text: &'static str| {
+            enz_text(text)
+                .size_px(SMALL)
+                .weight(Weight::Semibold)
+                .into_element()
+        };
         let mut presets = enzui_widgets::flow::enz_flow().gap(enzui_theme::SpaceToken::Sm);
         for (index, (name, url, _)) in super::PRESETS.iter().enumerate() {
             let on = draft.base_url == *url;
             presets = presets.push(
                 enz_button(*name, m(Msg::Draft(DraftField::Preset(index))))
-                    .kind(if on { ButtonKind::Primary } else { ButtonKind::Secondary })
+                    .kind(if on {
+                        ButtonKind::Primary
+                    } else {
+                        ButtonKind::Secondary
+                    })
                     .size(ButtonSize::Sm)
                     .into_element(),
             );
         }
-        let needs_key = !super::PRESETS.iter().any(|(_, url, key)| !key && draft.base_url == *url);
+        let needs_key = !super::PRESETS
+            .iter()
+            .any(|(_, url, key)| !key && draft.base_url == *url);
         let mut form = column![
             row![
-                container(enz_icon("key-round").size(18.0).tint(p.accent).into_element()).center(36).style({
+                container(
+                    enz_icon("key-round")
+                        .size(18.0)
+                        .tint(p.accent)
+                        .into_element()
+                )
+                .center(36)
+                .style({
                     let soft = p.accent_soft;
                     move |_| container::Style {
                         background: Some(soft.into()),
-                        border: iced::Border { radius: 10.0.into(), ..Default::default() },
+                        border: iced::Border {
+                            radius: 10.0.into(),
+                            ..Default::default()
+                        },
                         ..Default::default()
                     }
                 }),
                 column![
-                    enz_text(if editing.is_some() { "Change model service" } else { "Add a model service" }).size_px(16.0).weight(Weight::Semibold).into_element(),
-                    enz_text("Any service that speaks the OpenAI API.").size_px(SMALL).color(muted).into_element(),
+                    enz_text(if editing.is_some() {
+                        "Change model service"
+                    } else {
+                        "Add a model service"
+                    })
+                    .size_px(16.0)
+                    .weight(Weight::Semibold)
+                    .into_element(),
+                    enz_text("Any service that speaks the OpenAI API.")
+                        .size_px(SMALL)
+                        .color(muted)
+                        .into_element(),
                 ]
                 .spacing(2),
             ]
@@ -1330,25 +1875,41 @@ impl crate::App {
             column![label("Start from"), presets.into_element()].spacing(6),
             column![
                 label("Name"),
-                enzui_widgets::text_field::enz_text_field("", "Work, Personal, Local…", &draft.name, |v| m(Msg::Draft(DraftField::Name(v))))
-                    .id(iced::advanced::widget::Id::new(SERVICE_NAME))
-                    .on_submit(m(Msg::SaveService))
-                    .into_element(),
+                enzui_widgets::text_field::enz_text_field(
+                    "",
+                    "Work, Personal, Local…",
+                    &draft.name,
+                    |v| m(Msg::Draft(DraftField::Name(v)))
+                )
+                .id(iced::advanced::widget::Id::new(SERVICE_NAME))
+                .on_submit(m(Msg::SaveService))
+                .into_element(),
             ]
             .spacing(6),
             column![
                 label("Address"),
-                enzui_widgets::text_field::enz_text_field("", "https://api.openai.com/v1", &draft.base_url, |v| m(Msg::Draft(DraftField::Address(v))))
-                    .id(iced::advanced::widget::Id::new("assistant-service-address"))
-                    .on_submit(m(Msg::SaveService))
-                    .into_element(),
+                enzui_widgets::text_field::enz_text_field(
+                    "",
+                    "https://api.openai.com/v1",
+                    &draft.base_url,
+                    |v| m(Msg::Draft(DraftField::Address(v)))
+                )
+                .id(iced::advanced::widget::Id::new("assistant-service-address"))
+                .on_submit(m(Msg::SaveService))
+                .into_element(),
             ]
             .spacing(6),
             column![
                 label("API key"),
                 enzui_widgets::text_field::enz_text_field(
                     "",
-                    if editing.is_some() { "Saved in the keyring; type to replace it" } else if needs_key { "sk-…" } else { "Not needed for a local server" },
+                    if editing.is_some() {
+                        "Saved in the keyring; type to replace it"
+                    } else if needs_key {
+                        "sk-…"
+                    } else {
+                        "Not needed for a local server"
+                    },
                     &draft.key,
                     |v| m(Msg::Draft(DraftField::Key(v))),
                 )
@@ -1356,24 +1917,45 @@ impl crate::App {
                 .secure(true)
                 .on_submit(m(Msg::SaveService))
                 .into_element(),
-                enz_text("Kept in your desktop keyring, never in the browser's files.").size_px(TINY).color(muted).into_element(),
+                enz_text("Kept in your desktop keyring, never in the browser's files.")
+                    .size_px(TINY)
+                    .color(muted)
+                    .into_element(),
             ]
             .spacing(6),
         ]
         .spacing(16);
         if let Some(error) = &draft.error {
-            form = form.push(enz_text(error.clone()).size_px(SMALL).color(p.danger).wrap(true).into_element());
+            form = form.push(
+                enz_text(error.clone())
+                    .size_px(SMALL)
+                    .color(p.danger)
+                    .wrap(true)
+                    .into_element(),
+            );
         }
         form = form.push(
             row![
                 space().width(Length::Fill),
-                enz_button("Cancel", m(Msg::CloseService)).kind(ButtonKind::Secondary).into_element(),
+                enz_button("Cancel", m(Msg::CloseService))
+                    .kind(ButtonKind::Secondary)
+                    .into_element(),
                 enz_button(
-                    if draft.saving { "Saving…" } else if editing.is_some() { "Save" } else { "Add service" },
+                    if draft.saving {
+                        "Saving…"
+                    } else if editing.is_some() {
+                        "Save"
+                    } else {
+                        "Add service"
+                    },
                     m(Msg::SaveService),
                 )
                 .kind(ButtonKind::Primary)
-                .enabled(!draft.saving && !draft.name.trim().is_empty() && !draft.base_url.trim().is_empty())
+                .enabled(
+                    !draft.saving
+                        && !draft.name.trim().is_empty()
+                        && !draft.base_url.trim().is_empty()
+                )
                 .into_element(),
             ]
             .spacing(8),
@@ -1390,14 +1972,29 @@ impl crate::App {
     /// (`bare`) it is the level's name and a chevron.
     fn access_picker(&self, id: &'static str, bare: bool) -> Element<'_, Message> {
         let access = self.browser.saved.assistant.access;
-        let labels: Vec<String> = super::Access::ALL.iter().map(|a| a.label().to_owned()).collect();
-        let selected = super::Access::ALL.iter().position(|a| *a == access).unwrap_or(2);
-        let picker = enzui_widgets::combo_box::enz_combo_box("", labels.clone(), Some(labels[selected].clone()), |_| m(Msg::Tick))
-            .aria_label("What the assistant may do without asking")
-            .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .id_prefix(id)
-            .selected_index(Some(selected))
-            .on_select_index(|index| m(Msg::Set(Change::Access(super::Access::ALL.get(index).copied().unwrap_or_default()))));
+        let labels: Vec<String> = super::Access::ALL
+            .iter()
+            .map(|a| a.label().to_owned())
+            .collect();
+        let selected = super::Access::ALL
+            .iter()
+            .position(|a| *a == access)
+            .unwrap_or(2);
+        let picker = enzui_widgets::combo_box::enz_combo_box(
+            "",
+            labels.clone(),
+            Some(labels[selected].clone()),
+            |_| m(Msg::Tick),
+        )
+        .aria_label("What the assistant may do without asking")
+        .size(enzui_widgets::text_field::TextFieldSize::Sm)
+        .id_prefix(id)
+        .selected_index(Some(selected))
+        .on_select_index(|index| {
+            m(Msg::Set(Change::Access(
+                super::Access::ALL.get(index).copied().unwrap_or_default(),
+            )))
+        });
         if bare {
             return picker
                 .variant(enzui_widgets::tokens::FieldVariant::Inline)
@@ -1416,18 +2013,29 @@ impl crate::App {
             .width(Length::Fill)
             .into_element()
     }
-
 }
 
 fn activity(chat: &super::Chat) -> String {
     for row in chat.rows.iter().rev() {
         match &row.body {
-            Body::Tool { name, arguments, status: ToolStatus::Running, .. } => {
-                return super::tool_title(name, arguments).replace("Read the page", "Reading the page").replace("Looked at", "Looking at");
+            Body::Tool {
+                name,
+                arguments,
+                status: ToolStatus::Running,
+                ..
+            } => {
+                return super::tool_title(name, arguments)
+                    .replace("Read the page", "Reading the page")
+                    .replace("Looked at", "Looking at");
             }
-            Body::Approval { decision: Decision::Pending, .. } => return "Waiting for your OK".into(),
+            Body::Approval {
+                decision: Decision::Pending,
+                ..
+            } => return "Waiting for your OK".into(),
             Body::Thought { live: true, .. } => return "Thinking".into(),
-            Body::Reply { streaming: true, .. } => return "Writing".into(),
+            Body::Reply {
+                streaming: true, ..
+            } => return "Writing".into(),
             Body::User { .. } => break,
             _ => {}
         }
@@ -1445,10 +2053,22 @@ fn folds(row: &Row) -> bool {
 }
 
 fn disclosure(open: bool, muted: Color) -> Element<'static, Message> {
-    enz_icon(if open { "chevron-down" } else { "chevron-right" }).size(12.0).tint(muted).into_element()
+    enz_icon(if open {
+        "chevron-down"
+    } else {
+        "chevron-right"
+    })
+    .size(12.0)
+    .tint(muted)
+    .into_element()
 }
 
-fn note_line<'a>(icon: &'static str, label: &'static str, tint: Color, muted: Color) -> Element<'a, Message> {
+fn note_line<'a>(
+    icon: &'static str,
+    label: &'static str,
+    tint: Color,
+    muted: Color,
+) -> Element<'a, Message> {
     row![
         enz_icon(icon).size(13.0).tint(tint).into_element(),
         enz_text(label).size_px(SMALL).color(muted).into_element()
@@ -1495,20 +2115,42 @@ fn tool_icon(name: &str) -> &'static str {
     }
 }
 
-fn preview_card<'a>(preview: &super::preview::Preview, link: Option<&super::worker::Link>, p: &Palette) -> Element<'a, Message> {
+fn preview_card<'a>(
+    preview: &super::preview::Preview,
+    link: Option<&super::worker::Link>,
+    p: &Palette,
+) -> Element<'a, Message> {
     let muted = p.text_muted;
     let border = p.border;
     let fill = mix(p.background, p.text, 0.04);
-    let title = link.filter(|l| !l.title.is_empty()).map_or_else(|| preview.title.clone(), |l| l.title.clone());
-    let detail = link.filter(|l| !l.note.is_empty()).map_or_else(|| preview.description.clone(), |l| l.note.clone());
+    let title = link
+        .filter(|l| !l.title.is_empty())
+        .map_or_else(|| preview.title.clone(), |l| l.title.clone());
+    let detail = link
+        .filter(|l| !l.note.is_empty())
+        .map_or_else(|| preview.description.clone(), |l| l.note.clone());
     let mut text = column![
-        enz_text(preview.site.clone()).size_px(TINY).color(muted).ellipsis(iced::widget::text::Ellipsis::End).into_element(),
-        enz_text(title).size_px(SMALL).weight(Weight::Semibold).wrap(true).into_element(),
+        enz_text(preview.site.clone())
+            .size_px(TINY)
+            .color(muted)
+            .ellipsis(iced::widget::text::Ellipsis::End)
+            .into_element(),
+        enz_text(title)
+            .size_px(SMALL)
+            .weight(Weight::Semibold)
+            .wrap(true)
+            .into_element(),
     ]
     .spacing(2)
     .width(Length::Fill);
     if !detail.is_empty() {
-        text = text.push(enz_text(detail).size_px(TINY).color(muted).wrap(true).into_element());
+        text = text.push(
+            enz_text(detail)
+                .size_px(TINY)
+                .color(muted)
+                .wrap(true)
+                .into_element(),
+        );
     }
     let mut content = row![].spacing(10).align_y(Alignment::Center);
     if let Some(image) = &preview.image {
@@ -1527,7 +2169,11 @@ fn preview_card<'a>(preview: &super::preview::Preview, link: Option<&super::work
             .width(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(fill.into()),
-                border: iced::Border { radius: 10.0.into(), width: 1.0, color: border },
+                border: iced::Border {
+                    radius: 10.0.into(),
+                    width: 1.0,
+                    color: border,
+                },
                 ..Default::default()
             })
             .into(),
@@ -1540,12 +2186,22 @@ fn preview_card<'a>(preview: &super::preview::Preview, link: Option<&super::work
 
 /// A link's preview once fetched, else its address with a button that fetches
 /// the preview: a site learns of a link only when the person asks.
-fn link_card<'a>(url: &str, link: Option<&super::worker::Link>, chat: &super::Chat, previews: bool, p: &Palette) -> Element<'a, Message> {
+fn link_card<'a>(
+    url: &str,
+    link: Option<&super::worker::Link>,
+    chat: &super::Chat,
+    previews: bool,
+    p: &Palette,
+) -> Element<'a, Message> {
     let requested = match chat.previews.get(url) {
         Some(Some(preview)) => return preview_card(preview, link, p),
         found => found.is_some(),
     };
-    let bare = super::worker::Link { url: url.to_owned(), title: String::new(), note: String::new() };
+    let bare = super::worker::Link {
+        url: url.to_owned(),
+        title: String::new(),
+        note: String::new(),
+    };
     let card = plain_link_card(link.unwrap_or(&bare), p);
     if !previews || requested {
         return card;
@@ -1565,11 +2221,18 @@ fn link_card<'a>(url: &str, link: Option<&super::worker::Link>, chat: &super::Ch
 fn plain_link_card<'a>(link: &super::worker::Link, p: &Palette) -> Element<'a, Message> {
     let host = url::Url::parse(&link.url)
         .ok()
-        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()))
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_owned())
+        })
         .unwrap_or_default();
     let preview = super::preview::Preview {
         url: link.url.clone(),
-        title: if link.title.is_empty() { host.clone() } else { link.title.clone() },
+        title: if link.title.is_empty() {
+            host.clone()
+        } else {
+            link.title.clone()
+        },
         description: link.note.clone(),
         site: host,
         image: None,
@@ -1579,8 +2242,14 @@ fn plain_link_card<'a>(link: &super::worker::Link, p: &Palette) -> Element<'a, M
 
 fn access_help(access: super::Access) -> &'static str {
     match access {
-        super::Access::Full => "The assistant acts on pages and tabs without asking. Reading another tab, or reaching a new address once it has read pages, still waits for your OK.",
-        super::Access::Moderate => "It acts on the tab you are on without asking; opening, closing or switching tabs and acting on other tabs wait for your OK.",
-        super::Access::Restricted => "Clicking, typing, navigating, opening or closing tabs and running scripts wait for your OK.",
+        super::Access::Full => {
+            "The assistant acts on pages and tabs without asking. Reading another tab, or reaching a new address once it has read pages, still waits for your OK."
+        }
+        super::Access::Moderate => {
+            "It acts on the tab you are on without asking; opening, closing or switching tabs and acting on other tabs wait for your OK."
+        }
+        super::Access::Restricted => {
+            "Clicking, typing, navigating, opening or closing tabs and running scripts wait for your OK."
+        }
     }
 }

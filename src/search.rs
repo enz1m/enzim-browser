@@ -195,7 +195,11 @@ mod tests {
                 .resolve(missing.to_str().expect("path"))
                 .starts_with("https://duckduckgo.com/")
         );
-        assert!(search.resolve("/r/rust").starts_with("https://duckduckgo.com/"));
+        assert!(
+            search
+                .resolve("/r/rust")
+                .starts_with("https://duckduckgo.com/")
+        );
         std::fs::remove_dir_all(&folder).expect("remove the folder");
     }
     #[test]

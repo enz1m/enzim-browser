@@ -95,10 +95,12 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
 fn title_form(title: &str, heading: &str) -> bool {
     !heading.is_empty()
         && (title == heading
-            || [" - ", " – ", " — ", " | ", " · ", ": "].iter().any(|separator| {
-                title.starts_with(&format!("{heading}{separator}"))
-                    || title.ends_with(&format!("{separator}{heading}"))
-            }))
+            || [" - ", " – ", " — ", " | ", " · ", ": "]
+                .iter()
+                .any(|separator| {
+                    title.starts_with(&format!("{heading}{separator}"))
+                        || title.ends_with(&format!("{separator}{heading}"))
+                }))
 }
 
 /// `<h1>heading</h1>rest` at the start of extracted HTML: the heading's text (already escaped,
@@ -340,7 +342,12 @@ impl App {
         // choice for the tab is told to it again.
         if sounding
             && self.browser.muted.contains(&key)
-            && let Some(index) = self.browser.saved.tabs.iter().position(|tab| tab.key == key)
+            && let Some(index) = self
+                .browser
+                .saved
+                .tabs
+                .iter()
+                .position(|tab| tab.key == key)
         {
             self.tab_action(index, BrowserAction::Mute(true));
         }
@@ -484,9 +491,7 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 self.submit_browser_action(BrowserAction::Evaluate {
                     source: "String(getSelection()).slice(0, 2000)".into(),
-                    world: enzui_webkit::page::ScriptWorld::Isolated(
-                        "enzim-browser-chrome".into(),
-                    ),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
                     job,
                 });
                 return Task::perform(crate::native_jobs::receive(receiver), |result| {
@@ -514,7 +519,9 @@ impl App {
                         .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
                         .as_deref(),
                 );
-                let page = self.browser.saved.tabs[self.browser.saved.active].url.clone();
+                let page = self.browser.saved.tabs[self.browser.saved.active]
+                    .url
+                    .clone();
                 match translation_address(&page, &language) {
                     Some(address) => self.new_tab(address),
                     None => self
@@ -542,8 +549,8 @@ impl App {
                                 Ok(String::from_utf8_lossy(&bytes).into_owned())
                             }
                             _ => Err("The page gave no source.".into()),
-                        },
-                    ))))
+                        }),
+                    )))
                 });
             }
             Source(request, Ok(source)) if self.accepts_copy(&request) => {
@@ -562,9 +569,7 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 self.submit_browser_action(BrowserAction::Evaluate {
                     source: include_str!("reader.js").into(),
-                    world: enzui_webkit::page::ScriptWorld::Isolated(
-                        "enzim-browser-chrome".into(),
-                    ),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
                     job,
                 });
                 return Task::perform(crate::native_jobs::receive(receiver), move |result| {
@@ -575,8 +580,8 @@ impl App {
                                 Ok(text)
                             }
                             _ => Err("This page has nothing a reader view could show.".into()),
-                        },
-                    ))))
+                        }),
+                    )))
                 });
             }
             Readable(request, Ok(extracted)) if self.accepts_copy(&request) => {
@@ -699,5 +704,4 @@ mod tests {
             "source-of-xn--bcher-kva.example-9.txt"
         );
     }
-
 }

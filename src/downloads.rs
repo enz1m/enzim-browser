@@ -7,7 +7,9 @@ use std::path::PathBuf;
 static FOLDER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 pub(crate) fn set_folder(folder: Option<PathBuf>) {
-    *FOLDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = folder;
+    *FOLDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = folder;
 }
 
 /// Where downloads are saved: the folder the person chose, or their
@@ -69,7 +71,9 @@ pub(crate) fn download_dir(home: &std::path::Path, user_dirs: &str) -> PathBuf {
 /// a place the person chooses through the desktop's file chooser lasts.
 pub(crate) fn destination() -> Option<PathBuf> {
     let confined = confined();
-    first_lasting(folder(), default_folder(), |folder| lasting(folder, confined))
+    first_lasting(folder(), default_folder(), |folder| {
+        lasting(folder, confined)
+    })
 }
 
 /// Whether the browser runs in a Flatpak sandbox.
@@ -102,7 +106,9 @@ pub(crate) fn lasting(folder: &std::path::Path, confined: bool) -> bool {
 /// The private folder the engine writes downloads into. A download leaves it
 /// for the downloads folder once whole; a PDF shown in a tab never does.
 pub(crate) fn incoming() -> PathBuf {
-    crate::browser_profile::paths().cache.join("incoming-downloads")
+    crate::browser_profile::paths()
+        .cache
+        .join("incoming-downloads")
 }
 
 /// Creates the incoming folder for the owner alone. What an earlier run left
@@ -116,17 +122,32 @@ pub(crate) fn prepare_incoming(folder: &std::path::Path) -> std::io::Result<()> 
             let _ = std::fs::remove_file(file.path());
         }
     });
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
     std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
 }
 
 /// A path in `folder` for `name` that names no file yet.
 pub(crate) fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
     let name = std::path::Path::new(name);
-    let stem = name.file_stem().map_or_else(|| "Download".into(), |stem| stem.to_string_lossy().into_owned());
-    let extension = name.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
+    let stem = name.file_stem().map_or_else(
+        || "Download".into(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
+    let extension = name
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
     (0..)
-        .map(|n| folder.join(if n == 0 { format!("{stem}{extension}") } else { format!("{stem} ({n}){extension}") }))
+        .map(|n| {
+            folder.join(if n == 0 {
+                format!("{stem}{extension}")
+            } else {
+                format!("{stem} ({n}){extension}")
+            })
+        })
         .find(|path| std::fs::symlink_metadata(path).is_err())
         .unwrap_or_else(|| folder.join(name))
 }
@@ -415,7 +436,9 @@ impl Store {
     pub(crate) fn unviewed(&mut self, showing: impl Fn(&std::path::Path) -> bool) -> Vec<PathBuf> {
         let mut gone = Vec::new();
         self.entries.retain(|entry| {
-            let unused = entry.viewed && entry.shown && entry.path.as_deref().is_some_and(|path| !showing(path));
+            let unused = entry.viewed
+                && entry.shown
+                && entry.path.as_deref().is_some_and(|path| !showing(path));
             if unused {
                 gone.extend(entry.path.clone());
             }
@@ -460,7 +483,12 @@ impl Store {
                     Place::Chosen(to) => (entry.model.id.0, from, to.clone(), true),
                     Place::ToFolder => {
                         let folder = destination().unwrap_or_else(folder);
-                        (entry.model.id.0, from, free_path(&folder, &entry.name), false)
+                        (
+                            entry.model.id.0,
+                            from,
+                            free_path(&folder, &entry.name),
+                            false,
+                        )
                     }
                     _ => return None,
                 };
@@ -1211,14 +1239,28 @@ mod folder_tests {
     fn a_sandbox_tmpfs_folder_does_not_last_and_the_default_takes_its_place() {
         let kept = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(lasting(kept, true));
-        assert!(lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), false), "outside a sandbox any folder is trusted");
+        assert!(
+            lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), false),
+            "outside a sandbox any folder is trusted"
+        );
         if rustix::fs::statfs("/dev/shm").is_ok_and(|stat| stat.f_type == 0x0102_1994) {
-            assert!(!lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), true));
+            assert!(!lasting(
+                Path::new("/dev/shm/enzim-browser-missing/Downloads"),
+                true
+            ));
         }
         let gone = |folder: &Path| !folder.starts_with("/tmpfs");
-        assert_eq!(first_lasting("/tmpfs/Downloads".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Downloads".into()));
-        assert_eq!(first_lasting("/home/me/Chosen".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Chosen".into()));
-        assert_eq!(first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone), None);
+        assert_eq!(
+            first_lasting("/tmpfs/Downloads".into(), "/home/me/Downloads".into(), gone),
+            Some("/home/me/Downloads".into())
+        );
+        assert_eq!(
+            first_lasting("/home/me/Chosen".into(), "/home/me/Downloads".into(), gone),
+            Some("/home/me/Chosen".into())
+        );
+        assert_eq!(
+            first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone),
+            None
+        );
     }
-
 }

@@ -77,5 +77,4 @@ mod tests {
         let invalid = Arc::new("\0".to_owned().into());
         assert!(cache.identifier(&invalid).is_err());
     }
-
 }

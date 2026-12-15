@@ -386,10 +386,8 @@ impl App {
                     {
                         items.push((
                             format!("tab:{key}"),
-                            reorder::reorder_handle(
-                                self.entering_tab(i, layout, &channel, plan),
-                            )
-                            .into(),
+                            reorder::reorder_handle(self.entering_tab(i, layout, &channel, plan))
+                                .into(),
                         ));
                     }
                 }
@@ -546,8 +544,8 @@ impl App {
                     .height(self.chrome_metrics().tab - 2.)
                     .width(Length::Fill),
             )
-                .on_middle_press(c(Command::New))
-                .into()
+            .on_middle_press(c(Command::New))
+            .into()
         } else {
             let libraries = self.tab_library_actions(icons);
             let header: Element<'_, Message> = if icons {
@@ -669,9 +667,11 @@ impl App {
         let tab = &self.browser.saved.tabs[i];
         let content = self.tab_row(i, layout, plan);
         let content = if layout == Layout::Icons && tab.group.is_none() {
-            container(container(content).width(self.chrome_metrics().rail - 8. + 2.0 * RAIL_REACH_X))
-                .center_x(Length::Fill)
-                .into()
+            container(
+                container(content).width(self.chrome_metrics().rail - 8. + 2.0 * RAIL_REACH_X),
+            )
+            .center_x(Length::Fill)
+            .into()
         } else {
             content
         };
@@ -994,27 +994,28 @@ impl App {
                 if rail {
                     // The tile is painted here, inside the row; the row's own
                     // ground stays clear, and its buttons sit at its corners.
-                    let tile = container(select)
-                        .width(Length::Fill)
-                        .height(height)
-                        .style(move |theme| {
-                            let p = palette(theme);
-                            container::Style {
-                                background: (selected || hovered).then(|| {
-                                    if selected {
-                                        p.surface_selected
-                                    } else {
-                                        p.surface_hover.mix(p.text, 0.07)
-                                    }
-                                    .into()
-                                }),
-                                border: iced::Border {
-                                    radius: 7.0.into(),
+                    let tile =
+                        container(select)
+                            .width(Length::Fill)
+                            .height(height)
+                            .style(move |theme| {
+                                let p = palette(theme);
+                                container::Style {
+                                    background: (selected || hovered).then(|| {
+                                        if selected {
+                                            p.surface_selected
+                                        } else {
+                                            p.surface_hover.mix(p.text, 0.07)
+                                        }
+                                        .into()
+                                    }),
+                                    border: iced::Border {
+                                        radius: 7.0.into(),
+                                        ..Default::default()
+                                    },
                                     ..Default::default()
-                                },
-                                ..Default::default()
-                            }
-                        });
+                                }
+                            });
                     let mut layers: Vec<Element<'_, Message>> = vec![
                         container(tile)
                             .padding(iced::Padding {

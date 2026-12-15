@@ -39,10 +39,19 @@ pub(crate) fn move_download(from: &Path, to: &Path, replace: bool) -> Result<Pat
 /// taken, without replacing any file.
 fn rename_free(from: &Path, to: &Path) -> std::io::Result<PathBuf> {
     let folder = to.parent().unwrap_or_else(|| Path::new("."));
-    let name = to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = to
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut target = to.to_path_buf();
     for _ in 0..100 {
-        match rustix::fs::renameat_with(rustix::fs::CWD, from, rustix::fs::CWD, &target, rustix::fs::RenameFlags::NOREPLACE) {
+        match rustix::fs::renameat_with(
+            rustix::fs::CWD,
+            from,
+            rustix::fs::CWD,
+            &target,
+            rustix::fs::RenameFlags::NOREPLACE,
+        ) {
             Ok(()) => return Ok(target),
             Err(rustix::io::Errno::EXIST) => target = crate::downloads::free_path(folder, &name),
             Err(error) => return Err(error.into()),
@@ -59,7 +68,9 @@ pub(crate) fn publish_copy(from: &Path, to: &Path, replace: bool) -> std::io::Re
 
     let mut source = File::open(from)?;
     let folder = to.parent().unwrap_or_else(|| Path::new("."));
-    let name = to.file_name().map_or_else(|| "download".into(), |name| name.to_string_lossy());
+    let name = to
+        .file_name()
+        .map_or_else(|| "download".into(), |name| name.to_string_lossy());
     let part = crate::downloads::free_path(folder, &format!("{name}.part"));
     let mut staged = match OpenOptions::new().write(true).create_new(true).open(&part) {
         Ok(file) => file,
@@ -127,7 +138,9 @@ impl App {
         let mut changed = false;
         let ask = self.browser.saved.ask_download_place
             || (self.browser.downloads.has_unplaced() && crate::downloads::destination().is_none());
-        self.browser.downloads.note_places(ask, !self.browser.saved.external_pdfs);
+        self.browser
+            .downloads
+            .note_places(ask, !self.browser.saved.external_pdfs);
         if self.browser.download_ask.is_none()
             && !self.browser.chooser.is_pending()
             && let Some((id, name)) = self.browser.downloads.next_ask()
@@ -164,12 +177,37 @@ impl App {
 
     /// Removes the private files of shown PDFs that no tab shows any more.
     pub(crate) fn discard_unviewed_pdfs(&mut self) -> bool {
-        let mut showing: Vec<&Path> = self.browser.pdf.iter().map(|page| page.path.as_path()).collect();
-        showing.extend(self.browser.pdf_requests.values().map(|request| request.path.as_path()));
-        showing.extend(self.browser.pdf_prefetch.iter().map(|(_, request)| request.path.as_path()));
-        showing.extend(self.browser.sleeping.iter().flatten().filter_map(|tab| tab.pdf.as_ref()).map(|page| page.path.as_path()));
+        let mut showing: Vec<&Path> = self
+            .browser
+            .pdf
+            .iter()
+            .map(|page| page.path.as_path())
+            .collect();
+        showing.extend(
+            self.browser
+                .pdf_requests
+                .values()
+                .map(|request| request.path.as_path()),
+        );
+        showing.extend(
+            self.browser
+                .pdf_prefetch
+                .iter()
+                .map(|(_, request)| request.path.as_path()),
+        );
+        showing.extend(
+            self.browser
+                .sleeping
+                .iter()
+                .flatten()
+                .filter_map(|tab| tab.pdf.as_ref())
+                .map(|page| page.path.as_path()),
+        );
         let showing: Vec<PathBuf> = showing.into_iter().map(Path::to_path_buf).collect();
-        let gone = self.browser.downloads.unviewed(|path| showing.iter().any(|shown| shown == path));
+        let gone = self
+            .browser
+            .downloads
+            .unviewed(|path| showing.iter().any(|shown| shown == path));
         let changed = !gone.is_empty();
         if !cfg!(test) {
             for path in gone {
@@ -318,19 +356,33 @@ mod tests {
         let other = started(&mut store, 4, "other.pdf");
         store.note_places(true, false);
         assert_eq!(
-            store.entries.iter().find(|e| e.model.id.0 == other).expect("pdf").place,
+            store
+                .entries
+                .iter()
+                .find(|e| e.model.id.0 == other)
+                .expect("pdf")
+                .place,
             Place::Asking
         );
 
         // Chosen while it loads: nothing moves until it is whole.
-        let entry = store.entries.iter_mut().find(|e| e.model.id.0 == second).expect("entry");
+        let entry = store
+            .entries
+            .iter_mut()
+            .find(|e| e.model.id.0 == second)
+            .expect("entry");
         entry.place = Place::Chosen("/home/me/b.zip".into());
         assert!(store.ready_to_move().is_empty());
         finish(&mut store, 2, "b.zip");
         assert!(store.ready_to_open().is_empty());
         assert_eq!(
             store.ready_to_move(),
-            [(second, PathBuf::from("/downloads/b.zip"), PathBuf::from("/home/me/b.zip"), true)]
+            [(
+                second,
+                PathBuf::from("/downloads/b.zip"),
+                PathBuf::from("/home/me/b.zip"),
+                true
+            )]
         );
         // Handed out once.
         assert!(store.ready_to_move().is_empty());
@@ -348,18 +400,54 @@ mod tests {
         for (id, name) in [(1, "paper.pdf"), (2, "kept.pdf"), (3, "archive.zip")] {
             finish(&mut store, id, name);
         }
-        let place = |store: &crate::downloads::Store, id| store.entries.iter().find(|e| e.model.id.0 == id).expect("entry").place.clone();
+        let place = |store: &crate::downloads::Store, id| {
+            store
+                .entries
+                .iter()
+                .find(|e| e.model.id.0 == id)
+                .expect("entry")
+                .place
+                .clone()
+        };
         assert_eq!(place(&store, shown), Place::Folder);
-        assert_eq!(place(&store, kept), Place::ToFolder, "a PDF the person saved is kept");
+        assert_eq!(
+            place(&store, kept),
+            Place::ToFolder,
+            "a PDF the person saved is kept"
+        );
         assert_eq!(place(&store, archive), Place::ToFolder);
-        let moved: Vec<_> = store.ready_to_move().into_iter().map(|(id, _, to, replace)| (id, to.starts_with(crate::downloads::folder()), replace)).collect();
+        let moved: Vec<_> = store
+            .ready_to_move()
+            .into_iter()
+            .map(|(id, _, to, replace)| (id, to.starts_with(crate::downloads::folder()), replace))
+            .collect();
         assert_eq!(moved, [(kept, true, false), (archive, true, false)]);
-        assert!(store.archive().iter().all(|saved| saved.path != Path::new("/downloads/paper.pdf")));
+        assert!(
+            store
+                .archive()
+                .iter()
+                .all(|saved| saved.path != Path::new("/downloads/paper.pdf"))
+        );
 
-        assert!(store.unviewed(|_| false).is_empty(), "not removed before a tab showed it");
-        store.entries.iter_mut().find(|e| e.model.id.0 == shown).expect("entry").shown = true;
-        assert!(store.unviewed(|path| path == Path::new("/downloads/paper.pdf")).is_empty());
-        assert_eq!(store.unviewed(|_| false), [PathBuf::from("/downloads/paper.pdf")]);
+        assert!(
+            store.unviewed(|_| false).is_empty(),
+            "not removed before a tab showed it"
+        );
+        store
+            .entries
+            .iter_mut()
+            .find(|e| e.model.id.0 == shown)
+            .expect("entry")
+            .shown = true;
+        assert!(
+            store
+                .unviewed(|path| path == Path::new("/downloads/paper.pdf"))
+                .is_empty()
+        );
+        assert_eq!(
+            store.unviewed(|_| false),
+            [PathBuf::from("/downloads/paper.pdf")]
+        );
         assert!(store.entries.iter().all(|e| e.model.id.0 != shown));
     }
 
@@ -376,7 +464,13 @@ mod tests {
 
         let _ = app.download_place_chosen(dropped, Vec::new());
         assert_eq!(app.browser.download_ask, None);
-        assert!(app.browser.downloads.entries.iter().all(|e| e.model.id.0 != dropped));
+        assert!(
+            app.browser
+                .downloads
+                .entries
+                .iter()
+                .all(|e| e.model.id.0 != dropped)
+        );
 
         let _ = app.download_place_chosen(kept, vec!["/home/me/Kept.zip".into()]);
         finish(&mut app.browser.downloads, 1, "kept.zip");
@@ -392,7 +486,10 @@ mod tests {
         let stuck = started(&mut app.browser.downloads, 3, "stuck.zip");
         app.download_placed(stuck, Err("Could not save to /mnt/x: full".into()));
         let entry = app.browser.downloads.entries.last().expect("entry");
-        assert_eq!(entry.path.as_deref(), Some(Path::new("/downloads/stuck.zip")));
+        assert_eq!(
+            entry.path.as_deref(),
+            Some(Path::new("/downloads/stuck.zip"))
+        );
         assert!(entry.error.contains("Could not save"));
     }
 
@@ -439,10 +536,21 @@ mod tests {
         let landed = publish_copy(&from, &dir.join("a.zip"), false).expect("copy");
         assert_eq!(landed, dir.join("a (1).zip"));
         assert_eq!(std::fs::read(&landed).expect("landed"), b"whole");
-        assert_eq!(std::fs::read(dir.join("a.zip.part")).expect("stale"), b"stale");
-        let mut names: Vec<_> = std::fs::read_dir(&dir).expect("list").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            std::fs::read(dir.join("a.zip.part")).expect("stale"),
+            b"stale"
+        );
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .expect("list")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
         names.sort();
-        assert_eq!(names, ["a (1).zip", "a.zip", "a.zip.part", "incoming.bin"], "no part file is left behind");
+        assert_eq!(
+            names,
+            ["a (1).zip", "a.zip", "a.zip.part", "incoming.bin"],
+            "no part file is left behind"
+        );
 
         let failed = publish_copy(&dir.join("missing.bin"), &dir.join("b.zip"), false);
         assert!(failed.is_err());
@@ -476,21 +584,35 @@ mod tests {
         let _ = app.browser.downloads.ready_to_move();
         app.download_placed(id, Ok("/home/me/Downloads/kept.zip".into()));
         let entry = &app.browser.downloads.entries[0];
-        let actions: Vec<_> = crate::browser::download_panel::download_actions(entry).into_iter().map(|(label, ..)| label).collect();
+        let actions: Vec<_> = crate::browser::download_panel::download_actions(entry)
+            .into_iter()
+            .map(|(label, ..)| label)
+            .collect();
         assert!(actions.contains(&"Save as…"), "{actions:?}");
 
         assert!(app.browser.downloads.ask_again(id));
-        assert_eq!(app.browser.downloads.next_ask(), Some((id, "kept.zip".to_owned())));
+        assert_eq!(
+            app.browser.downloads.next_ask(),
+            Some((id, "kept.zip".to_owned()))
+        );
         let _ = app.download_place_chosen(id, Vec::new());
         let entry = &app.browser.downloads.entries[0];
         assert_eq!(entry.place, Place::Folder);
-        assert_eq!(entry.path.as_deref(), Some(Path::new("/home/me/Downloads/kept.zip")));
+        assert_eq!(
+            entry.path.as_deref(),
+            Some(Path::new("/home/me/Downloads/kept.zip"))
+        );
 
         assert!(app.browser.downloads.ask_again(id));
         let _ = app.download_place_chosen(id, vec!["/home/me/Documents/kept.zip".into()]);
         assert_eq!(
             app.browser.downloads.ready_to_move(),
-            [(id, PathBuf::from("/home/me/Downloads/kept.zip"), PathBuf::from("/home/me/Documents/kept.zip"), true)]
+            [(
+                id,
+                PathBuf::from("/home/me/Downloads/kept.zip"),
+                PathBuf::from("/home/me/Documents/kept.zip"),
+                true
+            )]
         );
     }
 }

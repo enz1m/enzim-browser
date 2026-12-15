@@ -312,9 +312,7 @@ impl BlurBehind {
     fn from_payload(payload: Option<Box<dyn Any + Send>>) -> Option<Self> {
         // The payload the runtime documents: the window's own connection, its
         // surface, and a count of the surface's incarnations.
-        let (connection, surface, _) = *payload?
-            .downcast::<(Connection, WlSurface, u64)>()
-            .ok()?;
+        let (connection, surface, _) = *payload?.downcast::<(Connection, WlSurface, u64)>().ok()?;
         Self::bind(&connection, &surface)
     }
 
@@ -349,12 +347,13 @@ impl BlurBehind {
                 .find(|(_, name, _)| name == interface)
                 .map(|(name, _, version)| (*name, *version))
         };
-        let compositor = answered
-            .then(|| global("wl_compositor"))
-            .flatten()
-            .map(|(name, version)| {
-                registry.bind::<WlCompositor, _, _>(name, version.min(4), &handle, ())
-            });
+        let compositor =
+            answered
+                .then(|| global("wl_compositor"))
+                .flatten()
+                .map(|(name, version)| {
+                    registry.bind::<WlCompositor, _, _>(name, version.min(4), &handle, ())
+                });
         let standard = global("ext_background_effect_manager_v1");
         let kwin = global("org_kde_kwin_blur_manager");
         let mut effect = None;

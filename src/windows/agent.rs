@@ -140,9 +140,11 @@ impl Agent {
         }
     }
     pub(crate) fn subscription(&self) -> iced::Subscription<Event> {
-        self.host.as_ref().map_or_else(iced::Subscription::none, |host| {
-            host.subscription(|event| Event::Agent(AgentEvent::Connector(event)))
-        })
+        self.host
+            .as_ref()
+            .map_or_else(iced::Subscription::none, |host| {
+                host.subscription(|event| Event::Agent(AgentEvent::Connector(event)))
+            })
     }
     pub(crate) fn shutdown(self) {
         if let Some(host) = self.host {
@@ -234,11 +236,9 @@ impl Windows {
                 }
                 Task::none()
             }
-            Caller::Assistant(window, id) => assistant_answer(
-                window,
-                id,
-                outcome.map_err(|failure| failure.message),
-            ),
+            Caller::Assistant(window, id) => {
+                assistant_answer(window, id, outcome.map_err(|failure| failure.message))
+            }
         }
     }
 
@@ -250,7 +250,10 @@ impl Windows {
             && !needs_front(&request)
             && !matches!(
                 request,
-                Request::ClosePage(_) | Request::HandleDialog(_) | Request::SelectPage(_) | Request::NavigatePage(_)
+                Request::ClosePage(_)
+                    | Request::HandleDialog(_)
+                    | Request::SelectPage(_)
+                    | Request::NavigatePage(_)
             )
             && page_of_request(&request).is_some_and(|page| !self.agent_page_loaded(page));
         let immediate = match &request {
@@ -259,13 +262,12 @@ impl Windows {
                 "The tab is in a container the person closed to agents.",
             ))),
             // Reading it gives its address; the assistant reads that instead.
-            Request::TakeSnapshot(args) if unloaded => Some(
-                self.agent_page_state(args.page_id)
-                    .map(|mut state| {
-                        state["loaded"] = json!(false);
-                        (state, Task::none())
-                    }),
-            ),
+            Request::TakeSnapshot(args) if unloaded => {
+                Some(self.agent_page_state(args.page_id).map(|mut state| {
+                    state["loaded"] = json!(false);
+                    (state, Task::none())
+                }))
+            }
             _ if unloaded => Some(Err(failure(
                 "unavailable",
                 "This tab is not loaded, and loading it would switch the person's tab. Read its address with read_web_page instead, or ask them to open it.",
@@ -1136,9 +1138,10 @@ impl Windows {
     fn agent_container_entry(&self, container: Option<u64>) -> Value {
         container
             .and_then(|id| self.agent_containers().iter().find(|c| c.id == id))
-            .map_or(Value::Null, |c| {
-                json!({"container_id": c.id.to_string(), "name": c.name})
-            })
+            .map_or(
+                Value::Null,
+                |c| json!({"container_id": c.id.to_string(), "name": c.name}),
+            )
     }
 
     /// Whether a container uses a proxy is told; never its address or
@@ -1533,10 +1536,17 @@ fn assistant_answer(window: window::Id, id: String, result: Result<Value, String
 
 /// The assistant's call of `function` as the request the center would send.
 fn decode(function: &str, arguments: Value) -> Result<Request, String> {
-    static REGISTRY: std::sync::LazyLock<Option<enzui_agent::center::AppFunctionRegistry<Request>>> =
-        std::sync::LazyLock::new(|| registry().ok());
-    let registry = REGISTRY.as_ref().ok_or("The browser's functions are unavailable.")?;
-    let arguments = if arguments.is_null() { json!({}) } else { arguments };
+    static REGISTRY: std::sync::LazyLock<
+        Option<enzui_agent::center::AppFunctionRegistry<Request>>,
+    > = std::sync::LazyLock::new(|| registry().ok());
+    let registry = REGISTRY
+        .as_ref()
+        .ok_or("The browser's functions are unavailable.")?;
+    let arguments = if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    };
     // The registry decodes an invocation; the assistant has no center call,
     // so its caller fields are placeholders.
     let invocation = serde_json::from_value(json!({

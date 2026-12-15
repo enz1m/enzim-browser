@@ -187,7 +187,9 @@ impl App {
                         self.browser
                             .downloads
                             .completed(path.clone(), size, "Saved page".into());
-                        self.browser.toasts.done(format!("Saved {}", path.display()));
+                        self.browser
+                            .toasts
+                            .done(format!("Saved {}", path.display()));
                     }
                     Err(error) => {
                         // Back to the export options, to try again.

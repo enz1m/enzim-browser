@@ -92,7 +92,11 @@ impl<'a> Shelf<'a> {
             );
         }
         for (name, shelf) in &self.folders {
-            let _ = writeln!(out, "{indent}<DT><H3>{}</H3>\n{indent}<DL><p>", escaped(name));
+            let _ = writeln!(
+                out,
+                "{indent}<DT><H3>{}</H3>\n{indent}<DL><p>",
+                escaped(name)
+            );
             shelf.write(depth + 1, out);
             let _ = writeln!(out, "{indent}</DL><p>");
         }
@@ -101,7 +105,10 @@ impl<'a> Shelf<'a> {
 
 /// The bookmarks as the bookmark file every browser imports (the Netscape
 /// format), folders within folders.
-pub(crate) fn bookmarks_html(bookmarks: &[TabInfo], folders: &BTreeMap<String, Vec<String>>) -> String {
+pub(crate) fn bookmarks_html(
+    bookmarks: &[TabInfo],
+    folders: &BTreeMap<String, Vec<String>>,
+) -> String {
     let mut shelf = Shelf::default();
     for bookmark in bookmarks {
         let path = folders.get(&bookmark.url).map_or(&[][..], Vec::as_slice);
@@ -210,7 +217,10 @@ impl App {
         Task::none()
     }
 
-    pub(super) fn bookmarks_export_chosen(&mut self, paths: Vec<std::path::PathBuf>) -> Task<Message> {
+    pub(super) fn bookmarks_export_chosen(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+    ) -> Task<Message> {
         let Some(path) = paths.into_iter().next() else {
             return Task::none();
         };
@@ -249,7 +259,11 @@ impl App {
                     "bookmark-folder",
                 ),
                 row![
-                    action("Remove", "trash-2", Command::Bookmarks(BookmarkCommand::Remove)),
+                    action(
+                        "Remove",
+                        "trash-2",
+                        Command::Bookmarks(BookmarkCommand::Remove)
+                    ),
                     Space::new().width(Length::Fill),
                     action("Cancel", "x", Command::Dismiss),
                     primary("Save", "check", Command::Bookmarks(BookmarkCommand::Save)),
@@ -293,7 +307,10 @@ mod tests {
                 "https://deep.example/".to_owned(),
                 vec!["Work".to_owned(), "Later".to_owned()],
             ),
-            ("https://docs.example/api".to_owned(), vec!["Work".to_owned()]),
+            (
+                "https://docs.example/api".to_owned(),
+                vec!["Work".to_owned()],
+            ),
         ]);
         let html = bookmarks_html(&bookmarks, &folders);
         assert!(html.starts_with("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"));
@@ -303,5 +320,4 @@ mod tests {
             "    <DT><A HREF=\"https://example.org/?a=1&amp;b=2\">Tom &amp; &quot;Jerry&quot; &lt;b&gt;</A>\n    <DT><H3>Work</H3>\n    <DL><p>\n        <DT><A HREF=\"https://docs.example/\">Docs</A>\n        <DT><A HREF=\"https://docs.example/api\">API</A>\n        <DT><H3>Later</H3>\n        <DL><p>\n            <DT><A HREF=\"https://deep.example/\">Deep</A>\n        </DL><p>\n    </DL><p>\n</DL><p>\n"
         );
     }
-
 }

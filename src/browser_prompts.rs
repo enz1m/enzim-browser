@@ -52,7 +52,9 @@ fn list_step(
     match (from, step > 0) {
         (None, true) => (0..options.items.len()).find(choosable),
         (None, false) => (0..options.items.len()).rev().find(choosable),
-        (Some(from), true) => (from + 1..options.items.len()).find(choosable).or(Some(from)),
+        (Some(from), true) => (from + 1..options.items.len())
+            .find(choosable)
+            .or(Some(from)),
         (Some(from), false) => (0..from).rev().find(choosable).or(Some(from)),
     }
 }
@@ -289,32 +291,29 @@ impl App {
         let Some(index) = self.browser.option_highlight else {
             return Task::none();
         };
-        iced::advanced::widget::operate(
-            iced::advanced::widget::operation::scrollable::scroll_to(
-                iced::advanced::widget::Id::new("option-list"),
-                iced::widget::scrollable::AbsoluteOffset {
-                    x: Some(0.0),
-                    y: Some((index as f32 * CHOICE - LIST / 2.0).max(0.0)),
-                },
-                iced::advanced::widget::operation::Animation::Instant,
-            ),
-        )
+        iced::advanced::widget::operate(iced::advanced::widget::operation::scrollable::scroll_to(
+            iced::advanced::widget::Id::new("option-list"),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: Some(0.0),
+                y: Some((index as f32 * CHOICE - LIST / 2.0).max(0.0)),
+            },
+            iced::advanced::widget::operation::Animation::Instant,
+        ))
     }
 
     /// A page's list of choices, at the control it belongs to and over the
     /// page: a press beside it closes it.
-    pub(super) fn option_list_over<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
+    pub(super) fn option_list_over<'a>(
+        &'a self,
+        page: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let (Some(options), Panel::Options) = (&self.browser.options, self.browser.panel) else {
             return page;
         };
-        let surface = self
-            .browser
-            .input
-            .bounds
-            .map_or_else(
-                || iced::Rectangle::with_size(self.browser.viewport),
-                |(_, bounds)| bounds,
-            );
+        let surface = self.browser.input.bounds.map_or_else(
+            || iced::Rectangle::with_size(self.browser.viewport),
+            |(_, bounds)| bounds,
+        );
         let control = iced::Rectangle {
             x: surface.x + options.area.x as f32,
             y: surface.y + options.area.y as f32,
@@ -428,8 +427,7 @@ impl App {
                     ));
                 }
                 // An alert only tells; there is nothing to decline.
-                let decline =
-                    (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
+                let decline = (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
                 (decline, ("OK", "check"))
             }
         };
@@ -477,11 +475,7 @@ impl App {
             .push(
                 row![
                     Space::new().width(Length::Fill),
-                    action(
-                        "Cancel",
-                        "x",
-                        Command::Prompt(PromptCommand::SignIn(false))
-                    ),
+                    action("Cancel", "x", Command::Prompt(PromptCommand::SignIn(false))),
                     primary(
                         "Sign in",
                         "check",
@@ -650,5 +644,4 @@ mod tests {
             },
         }
     }
-
 }

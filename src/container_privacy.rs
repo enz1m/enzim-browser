@@ -34,7 +34,10 @@ impl Overrides {
 }
 
 /// A container's proxy: how it is spoken to and where it is.
-pub(crate) type Proxy = (enzui_webkit::destination_guard::ProxyKind, std::net::SocketAddr);
+pub(crate) type Proxy = (
+    enzui_webkit::destination_guard::ProxyKind,
+    std::net::SocketAddr,
+);
 
 /// Separates a route's proxy from its username; a username holds no control
 /// characters.
@@ -52,7 +55,10 @@ pub(crate) fn parse_proxy(value: &str) -> Result<Option<Proxy>, String> {
     let (kind, rest) = if let Some(rest) = value.strip_prefix("socks5://") {
         (ProxyKind::Socks5, rest)
     } else {
-        (ProxyKind::HttpConnect, value.strip_prefix("http://").unwrap_or(value))
+        (
+            ProxyKind::HttpConnect,
+            value.strip_prefix("http://").unwrap_or(value),
+        )
     };
     let rest = rest.strip_suffix('/').unwrap_or(rest);
     let address: std::net::SocketAddr = rest.parse().map_err(|_| "Use a numeric proxy address such as 127.0.0.1:8080 for an HTTP proxy, or socks5://127.0.0.1:1080 for a SOCKS5 proxy. Put the username and password in their own fields.".to_owned())?;
@@ -177,7 +183,10 @@ mod tests {
         use enzui_webkit::destination_guard::ProxyKind;
         let socks = parse_proxy("socks5://127.0.0.1:1080").expect("SOCKS5 proxy");
         assert_eq!(socks.map(|proxy| proxy.0), Some(ProxyKind::Socks5));
-        assert_eq!(socks.map(proxy_text), Some("socks5://127.0.0.1:1080".into()));
+        assert_eq!(
+            socks.map(proxy_text),
+            Some("socks5://127.0.0.1:1080".into())
+        );
         assert!(check_username(ProxyKind::HttpConnect, "a:b").is_err());
         assert!(check_username(ProxyKind::Socks5, "a:b").is_ok());
 
@@ -187,7 +196,10 @@ mod tests {
             ..Default::default()
         };
         let route = route(&privacy);
-        assert_ne!(route, privacy.upstream_proxy, "a username changes the route");
+        assert_ne!(
+            route, privacy.upstream_proxy,
+            "a username changes the route"
+        );
         let ((kind, _), username) = parse_route(&route).expect("route").expect("proxied");
         assert_eq!((kind, username), (ProxyKind::Socks5, Some("bob")));
 
@@ -207,7 +219,10 @@ mod tests {
         assert!(proxy.authenticated(), "the cached password signs in");
         assert!(!format!("{proxy:?}").contains("hunter2"));
         let saved = serde_json::to_string(&privacy).expect("settings");
-        assert!(!saved.contains("hunter2"), "the settings never hold the password");
+        assert!(
+            !saved.contains("hunter2"),
+            "the settings never hold the password"
+        );
     }
     #[test]
     fn container_overrides_inherit_defaults_and_keep_site_choices_separate() {

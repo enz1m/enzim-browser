@@ -389,7 +389,8 @@ impl App {
                 .get(index)
                 .copied()
                 .unwrap_or_default();
-            return self.immersive_command(crate::browser::immersive::ImmersiveCommand::Style(style));
+            return self
+                .immersive_command(crate::browser::immersive::ImmersiveCommand::Style(style));
         }
         self.appearance_load();
         let file = self.appearance_file();
@@ -796,7 +797,10 @@ impl App {
                             Page::new("regular", "Regular"),
                             Page::new("frosted", "Frosted"),
                         ],
-                        Glass::ALL.iter().position(|level| *level == glass).unwrap_or(1),
+                        Glass::ALL
+                            .iter()
+                            .position(|level| *level == glass)
+                            .unwrap_or(1),
                         "Glass",
                         AppearanceCommand::Glass,
                     ))
@@ -937,7 +941,10 @@ impl App {
         let immersive = column![
             caption("Immersive sidebar"),
             pill(
-                styles.iter().map(|style| Page::new(style.label(), style.label())).collect(),
+                styles
+                    .iter()
+                    .map(|style| Page::new(style.label(), style.label()))
+                    .collect(),
                 styles
                     .iter()
                     .position(|style| *style == self.browser.saved.immersive_style)

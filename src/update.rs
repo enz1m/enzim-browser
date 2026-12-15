@@ -77,11 +77,7 @@ impl App {
             Message::Theme(event) => {
                 task = self.theme.update(event).map(Message::Theme);
                 self.appearance_theme_changed();
-                task = Task::batch([
-                    task,
-                    self.appearance_backdrop(),
-                    self.appearance_corners(),
-                ]);
+                task = Task::batch([task, self.appearance_backdrop(), self.appearance_corners()]);
                 self.browser.container_menu_model =
                     crate::browser::containers::container_menu_model(
                         &self.browser.saved.containers,

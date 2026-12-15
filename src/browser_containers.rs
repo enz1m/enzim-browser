@@ -174,7 +174,12 @@ impl App {
                         return Task::none();
                     }
                 };
-                let username = self.browser.container_policy.proxy_username.trim().to_owned();
+                let username = self
+                    .browser
+                    .container_policy
+                    .proxy_username
+                    .trim()
+                    .to_owned();
                 if let Some((kind, _)) = parsed
                     && let Err(error) = crate::container_privacy::check_username(kind, &username)
                 {
@@ -187,8 +192,11 @@ impl App {
                     .upstream_proxy
                     .clone_from(&proxy);
                 // Without a proxy there is nothing to sign in to.
-                self.browser.container_policy.proxy_username =
-                    if proxy.is_empty() { String::new() } else { username };
+                self.browser.container_policy.proxy_username = if proxy.is_empty() {
+                    String::new()
+                } else {
+                    username
+                };
                 let route = crate::container_privacy::route(&self.browser.container_policy);
                 let mut proxy_changed = self
                     .browser
@@ -539,7 +547,10 @@ impl App {
     /// it, or the tinted mask alone in a narrow window.
     fn private_badge(&self) -> Element<'static, Message> {
         let ink = private_ink(self.look().palette.is_dark());
-        let mask = enzui_widgets::icon::enz_icon("venetian-mask").size(15.).tint(ink).into_element();
+        let mask = enzui_widgets::icon::enz_icon("venetian-mask")
+            .size(15.)
+            .tint(ink)
+            .into_element();
         let content: Element<'static, Message> = if self.browser.viewport.width < 720.0 {
             mask
         } else {
@@ -553,7 +564,10 @@ impl App {
             .center_y(24)
             .style(move |_| container::Style {
                 background: Some(iced::Color { a: 0.16, ..ink }.into()),
-                border: iced::Border { radius: 12.0.into(), ..Default::default() },
+                border: iced::Border {
+                    radius: 12.0.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             })
             .into()
@@ -1012,7 +1026,10 @@ impl App {
             return Ok(false);
         }
         if !record.store(password) {
-            return Err("The desktop keyring did not keep the proxy password. Unlock it and save again.".into());
+            return Err(
+                "The desktop keyring did not keep the proxy password. Unlock it and save again."
+                    .into(),
+            );
         }
         let mut cache = self.browser.proxy_passwords.borrow_mut();
         match cache.get(&id) {

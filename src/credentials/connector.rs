@@ -385,7 +385,8 @@ impl Connector {
                 // The interactive prompt reads the code from stdin, so the
                 // password comes through a second pipe, never argv or the environment.
                 let passwordfile = password_pipe(&password)?;
-                let passwordfile_path = format!("/dev/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&passwordfile));
+                let passwordfile_path =
+                    format!("/dev/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&passwordfile));
                 self.run_with_env(
                     &[
                         "login",
@@ -652,14 +653,18 @@ impl Connector {
         // the synchronization below replaces it.
         let shown = if updating {
             self.cache.borrow().as_ref().and_then(|(_, items)| {
-                let item = items.as_array()?.iter().find(|item| item["id"] == *entry.id)?;
+                let item = items
+                    .as_array()?
+                    .iter()
+                    .find(|item| item["id"] == *entry.id)?;
                 self.bw_login(item, None, true).ok()
             })
         } else {
             None
         };
         let mut item = if updating {
-            self.synchronize().map_err(|_| UNREACHABLE_FOR_EDIT.to_owned())?;
+            self.synchronize()
+                .map_err(|_| UNREACHABLE_FOR_EDIT.to_owned())?;
             Json::parse(&self.run(&["get", "item", &entry.id], None)?)?
         } else {
             Json(
@@ -821,7 +826,10 @@ fn merge_login(item: &mut Value, shown: Option<&Credential>, entry: &Credential)
         .any(|other| other["credentialId"] != ours["credentialId"])
     {
         item["login"]["fido2Credentials"] = Value::Array(held);
-        return Err("This Bitwarden login already has a passkey. Save the new one as a separate login.".into());
+        return Err(
+            "This Bitwarden login already has a passkey. Save the new one as a separate login."
+                .into(),
+        );
     }
     item["login"]["fido2Credentials"] = Value::Array(vec![ours]);
     Ok(true)
@@ -1442,7 +1450,10 @@ mod tests {
         let mut item = newer();
         assert!(!merge_login(&mut item, Some(&shown), &entry).expect("merge"));
         assert_eq!(item["login"]["password"], "second password");
-        assert_eq!(item["notes"], "note from the phone", "the other device's note stays");
+        assert_eq!(
+            item["notes"], "note from the phone",
+            "the other device's note stays"
+        );
         assert_eq!(
             item["login"]["totp"],
             "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example",
@@ -1479,7 +1490,10 @@ mod tests {
             Site::parse("https://example.test/login?state=abc&token=1#step", None).expect("site"),
         )
         .expect("login");
-        assert_eq!(stored_website(&entry).expose(), "https://example.test/login");
+        assert_eq!(
+            stored_website(&entry).expose(),
+            "https://example.test/login"
+        );
         assert!(valid_id("-option").is_err());
         assert!(valid_id("0a7a603b-ee96-4582-8d63-39641875c89a").is_ok());
     }
@@ -1672,7 +1686,9 @@ mod tests {
         login.name = Secret::new("enzim passkey fixture".into());
         login.username = Secret::new(format!("passkey-{}", login.id));
         login.passkey = Some(Box::new(passkey.clone()));
-        connector.save(login.clone()).expect("official CLI create with a passkey");
+        connector
+            .save(login.clone())
+            .expect("official CLI create with a passkey");
 
         let summary = connector
             .list(Some(&site))
@@ -1686,7 +1702,11 @@ mod tests {
             "the list names the passkey's relying party and credential"
         );
         let read = connector.read_selected(&summary.id).expect("read back");
-        assert_eq!(read.passkey.as_deref(), Some(&passkey), "the passkey comes back whole");
+        assert_eq!(
+            read.passkey.as_deref(),
+            Some(&passkey),
+            "the passkey comes back whole"
+        );
         // The item as Bitwarden's own clients read it.
         let raw = Json::parse(
             &connector
@@ -1701,11 +1721,12 @@ mod tests {
         assert_eq!(native["discoverable"], "true");
 
         // A sign-in with the passkey as read from Bitwarden verifies.
-        let sign_in = request(
-            r#"{"kind":"get","id":2,"options":{"challenge":"c2lnbi1pbi1jaGFsbGVuZ2U"}}"#,
-        );
+        let sign_in =
+            request(r#"{"kind":"get","id":2,"options":{"challenge":"c2lnbi1pbi1jaGFsbGVuZ2U"}}"#);
         let stored = read.passkey.as_ref().expect("passkey");
-        let asserted = sign_in.assert(stored, Keeper::Bitwarden).expect("assertion");
+        let asserted = sign_in
+            .assert(stored, Keeper::Bitwarden)
+            .expect("assertion");
         let field = |key: &str| {
             base64::engine::general_purpose::URL_SAFE_NO_PAD
                 .decode(asserted[key].as_str().expect(key))
@@ -1723,7 +1744,9 @@ mod tests {
         assert_eq!(after.password, updated.password);
         assert_eq!(after.passkey.as_deref(), Some(&passkey));
         // Another passkey is never written over the one the login holds.
-        let (other, _) = registration.create(Keeper::Bitwarden).expect("second passkey");
+        let (other, _) = registration
+            .create(Keeper::Bitwarden)
+            .expect("second passkey");
         let mut second = after;
         second.passkey = Some(Box::new(other));
         assert!(connector.save(second).is_err());

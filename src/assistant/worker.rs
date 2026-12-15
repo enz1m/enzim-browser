@@ -29,9 +29,17 @@ const KEEP_RECENT_RESULTS: usize = 6;
 #[derive(Clone, Debug)]
 pub(crate) enum Source {
     /// `key` names the keyring record of the service's key.
-    Compatible { base: String, model: String, key: String },
-    ChatGpt { model: String },
-    PreferSystem { fallback: Option<Box<Source>> },
+    Compatible {
+        base: String,
+        model: String,
+        key: String,
+    },
+    ChatGpt {
+        model: String,
+    },
+    PreferSystem {
+        fallback: Option<Box<Source>>,
+    },
 }
 
 /// What a turn needs.
@@ -60,15 +68,35 @@ pub(crate) struct Link {
 pub(crate) enum Event {
     Started(Handle),
     /// The reasoning of step `step` so far.
-    Thought { step: usize, text: String, done: bool },
+    Thought {
+        step: usize,
+        text: String,
+        done: bool,
+    },
     /// The reply of step `step` so far.
-    Text { step: usize, text: String, done: bool },
+    Text {
+        step: usize,
+        text: String,
+        done: bool,
+    },
     /// A tool call began; `arguments` as the model wrote them.
-    Tool { id: String, name: String, arguments: String },
+    Tool {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     /// A browser function for the UI thread to run.
-    Run { id: String, name: String, arguments: Value },
+    Run {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
     /// One of [`FETCHES`], which runs once the panel answers it with `Ok`.
-    Ask { id: String, name: String, arguments: Value },
+    Ask {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
     ToolDone {
         id: String,
         ok: bool,
@@ -151,31 +179,34 @@ pub(crate) fn panel_tools() -> Vec<Value> {
 
 /// Starts a turn; its events arrive on the returned stream.
 pub(crate) fn start(turn: Turn) -> impl iced::futures::Stream<Item = Event> {
-    iced::stream::channel(64, move |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
-        let (events, mut received) = iced::futures::channel::mpsc::unbounded();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (input, inputs) = mpsc::channel();
-        let handle = Handle {
-            cancel: Arc::clone(&cancel),
-            input,
-        };
-        let _ = events.unbounded_send(Event::Started(handle));
-        std::thread::Builder::new()
-            .name("assistant turn".into())
-            .spawn(move || {
-                let send = |event: Event| {
-                    let _ = events.unbounded_send(event);
-                };
-                run(turn, &cancel, &inputs, &send);
-            })
-            .ok();
-        use iced::futures::{SinkExt as _, StreamExt as _};
-        while let Some(event) = received.next().await {
-            if output.send(event).await.is_err() {
-                break;
+    iced::stream::channel(
+        64,
+        move |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
+            let (events, mut received) = iced::futures::channel::mpsc::unbounded();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (input, inputs) = mpsc::channel();
+            let handle = Handle {
+                cancel: Arc::clone(&cancel),
+                input,
+            };
+            let _ = events.unbounded_send(Event::Started(handle));
+            std::thread::Builder::new()
+                .name("assistant turn".into())
+                .spawn(move || {
+                    let send = |event: Event| {
+                        let _ = events.unbounded_send(event);
+                    };
+                    run(turn, &cancel, &inputs, &send);
+                })
+                .ok();
+            use iced::futures::{SinkExt as _, StreamExt as _};
+            while let Some(event) = received.next().await {
+                if output.send(event).await.is_err() {
+                    break;
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 /// Function calls in one turn between reminders to finish.
@@ -186,7 +217,11 @@ const INTERIM_LIMIT: usize = 400;
 
 /// Waits before asking a busy service again.
 #[cfg(not(test))]
-const RETRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(8), Duration::from_secs(20)];
+const RETRIES: [Duration; 3] = [
+    Duration::from_secs(3),
+    Duration::from_secs(8),
+    Duration::from_secs(20),
+];
 #[cfg(test)]
 const RETRIES: [Duration; 3] = [Duration::from_millis(10); 3];
 
@@ -223,13 +258,17 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
     if turn.apps {
         let center = super::mcp::program("enzui-mcp")
             .ok_or_else(|| "The agent center is not installed.".to_owned())
-            .and_then(|program| super::mcp::Client::start(&program, &super::mcp::credential_path()));
+            .and_then(|program| {
+                super::mcp::Client::start(&program, &super::mcp::credential_path())
+            });
         match center.and_then(|mut client| client.tools().map(|tools| (client, tools))) {
             Ok((client, tools)) => {
                 turn.tools.extend(tools);
                 apps = Some(client);
             }
-            Err(error) => send(Event::Status(format!("Other apps are unavailable: {error}"))),
+            Err(error) => send(Event::Status(format!(
+                "Other apps are unavailable: {error}"
+            ))),
         }
     }
     let mut steers = Vec::new();
@@ -279,29 +318,47 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                     if let Some(end) = paragraph_end(text, shown_text) {
                         shown_text = end;
                         text_at = Some(Instant::now());
-                        send(Event::Text { step, text: shown(text.get(..end).unwrap_or(text)).to_owned(), done: false });
+                        send(Event::Text {
+                            step,
+                            text: shown(text.get(..end).unwrap_or(text)).to_owned(),
+                            done: false,
+                        });
                     } else if since.elapsed() > TEXT_GATE && text.len() > shown_text {
                         shown_text = text.len();
                         text_at = Some(Instant::now());
-                        send(Event::Text { step, text: shown(text).to_owned(), done: false });
+                        send(Event::Text {
+                            step,
+                            text: shown(text).to_owned(),
+                            done: false,
+                        });
                     }
                 }
                 if changes.contains(&Delta::Call) {
                     let said = &assembler.said;
                     let extras = !said.text.trim().is_empty()
-                        && said.calls.iter().all(|call| call.name.is_empty() || EXTRAS.contains(&call.name.as_str()));
+                        && said.calls.iter().all(|call| {
+                            call.name.is_empty() || EXTRAS.contains(&call.name.as_str())
+                        });
                     if extras != settled {
                         settled = extras;
                         if settled {
                             shown_text = said.text.len();
-                            send(Event::Text { step, text: shown(&said.text).trim().to_owned(), done: true });
+                            send(Event::Text {
+                                step,
+                                text: shown(&said.text).trim().to_owned(),
+                                done: true,
+                            });
                         }
                         send(Event::Settled(settled));
                     }
                 }
                 if changes.contains(&Delta::Reasoning) && thought_at.elapsed() > THOUGHT_GATE {
                     thought_at = Instant::now();
-                    send(Event::Thought { step, text: assembler.said.reasoning.clone(), done: false });
+                    send(Event::Thought {
+                        step,
+                        text: assembler.said.reasoning.clone(),
+                        done: false,
+                    });
                 }
                 Ok(!assembler.done)
             });
@@ -313,7 +370,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 && provider::retryable(error)
                 && !cancel.load(Ordering::Acquire)
             {
-                send(Event::Status("The model service is busy; trying again".into()));
+                send(Event::Status(
+                    "The model service is busy; trying again".into(),
+                ));
                 let until = Instant::now() + RETRIES[attempt];
                 while Instant::now() < until && !cancel.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(200));
@@ -328,7 +387,11 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
         };
         let mut said = said;
         if !said.reasoning.trim().is_empty() {
-            send(Event::Thought { step, text: said.reasoning.trim().to_owned(), done: true });
+            send(Event::Thought {
+                step,
+                text: said.reasoning.trim().to_owned(),
+                done: true,
+            });
         }
         // Some models write these functions into the answer instead of
         // calling them; what they wrote is used as if called.
@@ -341,17 +404,23 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             }
         }
         if !said.text.trim().is_empty() {
-            send(Event::Text { step, text: said.text.trim().to_owned(), done: true });
+            send(Event::Text {
+                step,
+                text: said.text.trim().to_owned(),
+                done: true,
+            });
         }
         if let Err(error) = streamed {
             if !said.text.is_empty() {
-                turn.messages.push(json!({"role": "assistant", "content": said.text}));
+                turn.messages
+                    .push(json!({"role": "assistant", "content": said.text}));
             }
             return finish(turn.messages, Some(error));
         }
         if cancel.load(Ordering::Acquire) {
             if !said.text.is_empty() {
-                turn.messages.push(json!({"role": "assistant", "content": said.text}));
+                turn.messages
+                    .push(json!({"role": "assistant", "content": said.text}));
             }
             return finish(turn.messages, None);
         }
@@ -392,10 +461,16 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             }
             continue;
         }
-        let only_extras = !said.text.trim().is_empty() && calls.iter().all(|call| EXTRAS.contains(&call.name.as_str()));
+        let only_extras = !said.text.trim().is_empty()
+            && calls
+                .iter()
+                .all(|call| EXTRAS.contains(&call.name.as_str()));
         // Short text beside real work ("Let me open the page") is a note on
         // the way; a longer one may be the answer and stays.
-        if !only_extras && !said.text.trim().is_empty() && said.text.chars().count() <= INTERIM_LIMIT {
+        if !only_extras
+            && !said.text.trim().is_empty()
+            && said.text.chars().count() <= INTERIM_LIMIT
+        {
             send(Event::Interim(step));
         }
         let mut images = Vec::new();
@@ -410,11 +485,18 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 name: call.name.clone(),
                 arguments: call.arguments.clone(),
             });
-            let arguments: Value = serde_json::from_str(if call.arguments.trim().is_empty() { "{}" } else { &call.arguments })
-                .unwrap_or_else(|_| json!({}));
+            let arguments: Value = serde_json::from_str(if call.arguments.trim().is_empty() {
+                "{}"
+            } else {
+                &call.arguments
+            })
+            .unwrap_or_else(|_| json!({}));
             // The same call a third time running gets the same answer: a
             // small model may otherwise repeat it until stopped.
-            let repeated = made.len() >= 2 && made[made.len() - 2..].iter().all(|(name, args)| *name == call.name && *args == arguments);
+            let repeated = made.len() >= 2
+                && made[made.len() - 2..]
+                    .iter()
+                    .all(|(name, args)| *name == call.name && *args == arguments);
             made.push((call.name.clone(), arguments.clone()));
             let result = match call.name.as_str() {
                 _ if repeated => Err(format!(
@@ -441,7 +523,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 },
                 "search_chats" if turn.memories.is_some() => {
                     let query = arguments["query"].as_str().unwrap_or_default();
-                    Ok(json!({"chats": super::history::search(&super::history::folder(), query, 4)}))
+                    Ok(
+                        json!({"chats": super::history::search(&super::history::folder(), query, 4)}),
+                    )
                 }
                 name if FETCHES.contains(&name) => {
                     send(Event::Ask {
@@ -449,11 +533,14 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                         name: call.name.clone(),
                         arguments: arguments.clone(),
                     });
-                    wait(&call.id, inputs, &mut steers, cancel).and_then(|_| fetch(name, &arguments))
+                    wait(&call.id, inputs, &mut steers, cancel)
+                        .and_then(|_| fetch(name, &arguments))
                 }
                 name if super::mcp::TOOLS.contains(&name) => match apps.as_mut() {
                     Some(client) => client.call(name, &arguments, cancel, || {
-                        send(Event::Status("Waiting for your answer in the agent center".into()));
+                        send(Event::Status(
+                            "Waiting for your answer in the agent center".into(),
+                        ));
                     }),
                     None => Err("Other apps are not available.".into()),
                 },
@@ -473,7 +560,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                     });
                     let result = wait(&call.id, inputs, &mut steers, cancel);
                     match result {
-                        Ok(value) if call.name == "take_snapshot" && value["loaded"] == false => unloaded_tab(&value),
+                        Ok(value) if call.name == "take_snapshot" && value["loaded"] == false => {
+                            unloaded_tab(&value)
+                        }
                         other => other,
                     }
                 }
@@ -511,7 +600,8 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 let data = base64::engine::general_purpose::STANDARD.encode(image.as_slice());
                 parts.push(json!({"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{data}")}}));
             }
-            turn.messages.push(json!({"role": "user", "content": parts}));
+            turn.messages
+                .push(json!({"role": "user", "content": parts}));
         }
         if only_extras {
             drain(inputs, &mut steers, &mut Vec::new());
@@ -546,8 +636,25 @@ fn announces_step(text: &str) -> bool {
         .unwrap_or_default()
         .to_lowercase()
         .replace('’', "'");
-    let starts = ["let me ", "i'll ", "i will ", "i need to ", "i am going to ", "i'm going to ", "now i'll ", "next, i", "first, i'll", "first i'll"];
-    let polite = ["let me know", "i'll be ", "i will be ", "i'll leave", "i'll wait"];
+    let starts = [
+        "let me ",
+        "i'll ",
+        "i will ",
+        "i need to ",
+        "i am going to ",
+        "i'm going to ",
+        "now i'll ",
+        "next, i",
+        "first, i'll",
+        "first i'll",
+    ];
+    let polite = [
+        "let me know",
+        "i'll be ",
+        "i will be ",
+        "i'll leave",
+        "i'll wait",
+    ];
     starts.iter().any(|s| last.starts_with(s)) && !polite.iter().any(|p| last.starts_with(p))
 }
 
@@ -586,11 +693,23 @@ fn links_of(arguments: &Value) -> Vec<Link> {
         .flatten()
         .filter_map(|link| {
             let url = link["url"].as_str()?.trim();
-            url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+            url::Url::parse(url)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https"))?;
             Some(Link {
                 url: url.to_owned(),
-                title: link["title"].as_str().unwrap_or_default().chars().take(120).collect(),
-                note: link["note"].as_str().unwrap_or_default().chars().take(200).collect(),
+                title: link["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect(),
+                note: link["note"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect(),
             })
         })
         .take(6)
@@ -609,7 +728,9 @@ fn shown(text: &str) -> &str {
     let text = text.get(..end).unwrap_or(text);
     if let Some(at) = text.rfind('<')
         && let (Some(head), Some(tail)) = (text.get(..at), text.get(at..))
-        && EXTRAS.iter().any(|name| format!("<{name}").starts_with(tail))
+        && EXTRAS
+            .iter()
+            .any(|name| format!("<{name}").starts_with(tail))
     {
         return head;
     }
@@ -627,12 +748,20 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
         let open = format!("<{name}");
         let close = format!("</{name}>");
         while let Some(start) = rest.find(&open) {
-            let inner_start = rest.get(start..).and_then(|tail| tail.find('>')).map_or(rest.len(), |at| start + at + 1);
-            let (inner_end, end) = match rest.get(inner_start..).and_then(|tail| tail.find(&close)) {
+            let inner_start = rest
+                .get(start..)
+                .and_then(|tail| tail.find('>'))
+                .map_or(rest.len(), |at| start + at + 1);
+            let (inner_end, end) = match rest.get(inner_start..).and_then(|tail| tail.find(&close))
+            {
                 Some(at) => (inner_start + at, inner_start + at + close.len()),
                 None => (rest.len(), rest.len()),
             };
-            let inner = rest.get(inner_start..inner_end).unwrap_or_default().trim().to_owned();
+            let inner = rest
+                .get(inner_start..inner_end)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             rest.replace_range(start..end, "");
             let entries: Vec<String> = match serde_json::from_str::<Value>(&inner) {
                 Ok(Value::Object(object)) => {
@@ -643,18 +772,42 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
                     found.push((name, json!({"links": items.into_iter().map(|item| if item.is_string() { json!({"url": item}) } else { item }).collect::<Vec<_>>()})));
                     continue;
                 }
-                Ok(Value::Array(items)) => items.into_iter().filter_map(|item| item.as_str().map(str::to_owned)).collect(),
+                Ok(Value::Array(items)) => items
+                    .into_iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect(),
                 _ if inner.contains("<item>") => inner
                     .split("<item>")
                     .skip(1)
-                    .map(|item| item.split("</item>").next().unwrap_or_default().trim().to_owned())
+                    .map(|item| {
+                        item.split("</item>")
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .to_owned()
+                    })
                     .collect(),
                 _ => inner
                     .lines()
-                    .map(|line| line.trim().trim_start_matches(|c: char| c == '-' || c == '*' || c == '•' || c.is_ascii_digit() || c == '.' || c == ')').trim().to_owned())
+                    .map(|line| {
+                        line.trim()
+                            .trim_start_matches(|c: char| {
+                                c == '-'
+                                    || c == '*'
+                                    || c == '•'
+                                    || c.is_ascii_digit()
+                                    || c == '.'
+                                    || c == ')'
+                            })
+                            .trim()
+                            .to_owned()
+                    })
                     .collect(),
             };
-            let entries: Vec<String> = entries.into_iter().filter(|entry| !entry.is_empty()).collect();
+            let entries: Vec<String> = entries
+                .into_iter()
+                .filter(|entry| !entry.is_empty())
+                .collect();
             found.push(if name == "show_links" {
                 (name, json!({"links": entries.iter().map(|url| json!({"url": url})).collect::<Vec<_>>()}))
             } else {
@@ -668,15 +821,26 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
 fn endpoint(source: &Source) -> Result<Endpoint, String> {
     match source {
         Source::Compatible { base, key, .. } => {
-            let key = super::api_key(key).map(|k| k.expose().to_owned()).unwrap_or_default();
-            Ok(Endpoint::Compatible { base: base.clone(), key })
+            let key = super::api_key(key)
+                .map(|k| k.expose().to_owned())
+                .unwrap_or_default();
+            Ok(Endpoint::Compatible {
+                base: base.clone(),
+                key,
+            })
         }
-        Source::ChatGpt { .. } => super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token }),
+        Source::ChatGpt { .. } => {
+            super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token })
+        }
         Source::PreferSystem { .. } => Ok(Endpoint::System),
     }
 }
 
-fn drain(inputs: &mpsc::Receiver<Input>, steers: &mut Vec<Value>, results: &mut Vec<(String, Result<Value, String>)>) {
+fn drain(
+    inputs: &mpsc::Receiver<Input>,
+    steers: &mut Vec<Value>,
+    results: &mut Vec<(String, Result<Value, String>)>,
+) {
     while let Ok(input) = inputs.try_recv() {
         match input {
             Input::Steer(message) => steers.push(message),
@@ -726,12 +890,18 @@ fn paragraph_end(text: &str, shown: usize) -> Option<usize> {
 /// image and the transcript shows it.
 fn take_image(value: &mut Value) -> Option<Arc<Vec<u8>>> {
     let data = value.get("data")?.as_str()?;
-    if value["mime_type"].as_str().is_some_and(|m| !m.starts_with("image/"))
-        && value["mime"].as_str().is_some_and(|m| !m.starts_with("image/"))
+    if value["mime_type"]
+        .as_str()
+        .is_some_and(|m| !m.starts_with("image/"))
+        && value["mime"]
+            .as_str()
+            .is_some_and(|m| !m.starts_with("image/"))
     {
         return None;
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
     value["data"] = json!("(the image follows)");
     Some(Arc::new(bytes))
 }
@@ -744,7 +914,11 @@ fn clip(text: &str, max: usize) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}… ({} more bytes)", text.get(..end).unwrap_or_default(), text.len() - end)
+    format!(
+        "{}… ({} more bytes)",
+        text.get(..end).unwrap_or_default(),
+        text.len() - end
+    )
 }
 
 fn shorten_old_results(messages: &mut [Value]) {
@@ -757,14 +931,22 @@ fn shorten_old_results(messages: &mut [Value]) {
     for &index in tools.iter().rev().skip(KEEP_RECENT_RESULTS) {
         let content = messages[index]["content"].as_str().unwrap_or_default();
         if content.len() > 2048 {
-            messages[index]["content"] = json!(format!("{} … (shortened; call the tool again for the rest)", clip(content, 1024)));
+            messages[index]["content"] = json!(format!(
+                "{} … (shortened; call the tool again for the rest)",
+                clip(content, 1024)
+            ));
         }
     }
     // Pictures older than the last two are dropped; their text stays.
     let pictures: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter(|(_, m)| m["role"] == "user" && m["content"].as_array().is_some_and(|p| p.iter().any(|p| p["type"] == "image_url")))
+        .filter(|(_, m)| {
+            m["role"] == "user"
+                && m["content"]
+                    .as_array()
+                    .is_some_and(|p| p.iter().any(|p| p["type"] == "image_url"))
+        })
         .map(|(i, _)| i)
         .collect();
     for &index in pictures.iter().rev().skip(2) {
@@ -810,28 +992,44 @@ mod tests {
                     Some(body) => ("429 Too Many Requests", "application/json", body),
                     None => ("200 OK", "text/event-stream", answer.as_str()),
                 };
-                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
             }
         });
         (address, count)
     }
 
     fn events(chunks: &[Value]) -> String {
-        chunks.iter().map(|chunk| format!("data: {chunk}\n\n")).collect::<String>() + "data: [DONE]\n\n"
+        chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect::<String>()
+            + "data: [DONE]\n\n"
     }
 
     #[test]
     fn repeated_calls_are_refused_and_long_turns_reminded() {
         let call = |id: usize, query: &str| {
-            events(&[json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("c{id}"), "function": {"name": "web_search", "arguments": json!({"query": query}).to_string()}}]}}]})])
+            events(&[
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("c{id}"), "function": {"name": "web_search", "arguments": json!({"query": query}).to_string()}}]}}]}),
+            ])
         };
         // Three identical calls, then ten different ones, then an answer.
         let mut answers: Vec<String> = (0..3).map(|i| call(i, " ")).collect();
         answers.extend((3..13).map(|i| call(i, &" ".repeat(i))));
-        answers.push(events(&[json!({"choices": [{"delta": {"content": "Done."}}]})]));
+        answers.push(events(&[
+            json!({"choices": [{"delta": {"content": "Done."}}]}),
+        ]));
         let (base, _) = service(answers);
         let turn = Turn {
-            source: Source::Compatible { base, model: "m".into(), key: String::new() },
+            source: Source::Compatible {
+                base,
+                model: "m".into(),
+                key: String::new(),
+            },
             messages: vec![json!({"role": "user", "content": "Look it up"})],
             tools: panel_tools(),
             apps: false,
@@ -839,19 +1037,48 @@ mod tests {
         };
         let (input, inputs) = mpsc::channel();
         let finished = std::cell::RefCell::new(None);
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Ask { id, .. } => input.send(Input::Result(id, Ok(Value::Null))).expect("answer"),
-            Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
-            _ => {}
-        });
+        run(
+            turn,
+            &AtomicBool::new(false),
+            &inputs,
+            &|event| match event {
+                Event::Ask { id, .. } => input
+                    .send(Input::Result(id, Ok(Value::Null)))
+                    .expect("answer"),
+                Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
+                _ => {}
+            },
+        );
         let messages = finished.into_inner().expect("finished");
-        let results: Vec<&str> = messages.iter().filter(|m| m["role"] == "tool").filter_map(|m| m["content"].as_str()).collect();
-        assert!(!results[1].contains("already called"), "a second identical call still runs");
-        assert!(results[2].contains("already called web_search twice"), "the third is refused: {}", results[2]);
-        let reminders: Vec<&Value> = messages.iter().filter(|m| m["role"] == "user" && m["content"].as_str().is_some_and(|c| c.starts_with("(From the browser"))).collect();
+        let results: Vec<&str> = messages
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .filter_map(|m| m["content"].as_str())
+            .collect();
+        assert!(
+            !results[1].contains("already called"),
+            "a second identical call still runs"
+        );
+        assert!(
+            results[2].contains("already called web_search twice"),
+            "the third is refused: {}",
+            results[2]
+        );
+        let reminders: Vec<&Value> = messages
+            .iter()
+            .filter(|m| {
+                m["role"] == "user"
+                    && m["content"]
+                        .as_str()
+                        .is_some_and(|c| c.starts_with("(From the browser"))
+            })
+            .collect();
         assert_eq!(reminders.len(), 1, "one reminder after twelve calls");
-        assert!(reminders[0]["content"].as_str().is_some_and(|c| c.contains("12 function calls")));
+        assert!(
+            reminders[0]["content"]
+                .as_str()
+                .is_some_and(|c| c.contains("12 function calls"))
+        );
         assert_eq!(messages.last().expect("answer")["content"], "Done.");
     }
-
 }

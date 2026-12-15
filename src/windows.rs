@@ -165,7 +165,9 @@ impl Windows {
                 _,
                 Message::Assistant(
                     crate::assistant::Msg::Set(_)
-                    | crate::assistant::Msg::SignInProgress(crate::assistant::chatgpt::Progress::Done(Ok(_)))
+                    | crate::assistant::Msg::SignInProgress(
+                        crate::assistant::chatgpt::Progress::Done(Ok(_)),
+                    )
                     | crate::assistant::Msg::SignOut
                     | crate::assistant::Msg::Models(_, Ok(_))
                     | crate::assistant::Msg::ServiceSaved(Ok(_))
@@ -346,7 +348,9 @@ impl Windows {
                 window::scale_factor(id).map(move |scale| Event::InitialScale(id, scale))
             }
             Event::InitialScale(id, scale) => {
-                if let Some(app) = self.apps.get_mut(&id) && app.window_scale.is_none() {
+                if let Some(app) = self.apps.get_mut(&id)
+                    && app.window_scale.is_none()
+                {
                     app.set_window_scale(scale);
                 }
                 Task::none()
@@ -377,7 +381,13 @@ impl Windows {
                 let regular = self.apps.get(&id).is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
                 if let Some(mut app) = self.apps.remove(&id) {
-                    for entry in app.browser.downloads.entries.iter().filter(|entry| entry.viewed) {
+                    for entry in app
+                        .browser
+                        .downloads
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.viewed)
+                    {
                         if let Some(path) = &entry.path {
                             let _ = std::fs::remove_file(path);
                         }
@@ -388,12 +398,15 @@ impl Windows {
                         retire = shutdown.map(|()| Event::NotificationsRetired);
                     }
                     if app.browser.private && !app.popup_window {
-                        let popups: Vec<_> = self.apps.iter()
+                        let popups: Vec<_> = self
+                            .apps
+                            .iter()
                             .filter(|(_, candidate)| {
-                                candidate.popup_window && std::rc::Rc::ptr_eq(
-                                    &candidate.browser.private_scope,
-                                    &app.browser.private_scope,
-                                )
+                                candidate.popup_window
+                                    && std::rc::Rc::ptr_eq(
+                                        &candidate.browser.private_scope,
+                                        &app.browser.private_scope,
+                                    )
                             })
                             .map(|(id, _)| *id)
                             .collect();
@@ -476,10 +489,18 @@ impl Windows {
                     self.run_assistant_calls(id, calls)
                 };
                 if let Some((private, url)) = new_window {
-                    return Task::batch([task, calls, self.open_window(id, private, url, None, None)]);
+                    return Task::batch([
+                        task,
+                        calls,
+                        self.open_window(id, private, url, None, None),
+                    ]);
                 }
                 if let Some(moved) = moved {
-                    return Task::batch([task, calls, self.open_window(id, private, None, Some(moved), None)]);
+                    return Task::batch([
+                        task,
+                        calls,
+                        self.open_window(id, private, None, Some(moved), None),
+                    ]);
                 }
                 Task::batch([task, calls])
             }
@@ -504,7 +525,13 @@ impl Windows {
                         continue;
                     };
                     if request.new_window || request.private || target.is_none() {
-                        tasks.push(self.open_window(parent, request.private, request.url, None, None));
+                        tasks.push(self.open_window(
+                            parent,
+                            request.private,
+                            request.url,
+                            None,
+                            None,
+                        ));
                     } else if let Some(url) = request.url {
                         visits.entry(parent).or_default().push(url);
                     }
@@ -641,9 +668,7 @@ impl Windows {
             next.browser.private_scope = private_scope;
             // A popup shares its opener's storage, a private one included,
             // or a sign-in would not reach the page that asked for it.
-            next.browser
-                .private_profiles
-                .clone_from(&source_profiles);
+            next.browser.private_profiles.clone_from(&source_profiles);
             next.take_popup_window(popup);
             navigation = Task::none();
         }
@@ -837,7 +862,10 @@ impl Windows {
             .map_or_else(Subscription::none, agent::Agent::subscription)
     }
     #[cfg(not(feature = "center"))]
-    #[allow(clippy::unused_self, reason = "the same call with the agent center left out")]
+    #[allow(
+        clippy::unused_self,
+        reason = "the same call with the agent center left out"
+    )]
     fn agent_subscription(&self) -> Subscription<Event> {
         Subscription::none()
     }
@@ -851,7 +879,10 @@ impl Windows {
     }
     /// Without the browser's functions every call fails.
     #[cfg(not(feature = "center"))]
-    #[allow(clippy::unused_self, reason = "the same call with the agent center left out")]
+    #[allow(
+        clippy::unused_self,
+        reason = "the same call with the agent center left out"
+    )]
     fn run_assistant_calls(
         &mut self,
         id: window::Id,

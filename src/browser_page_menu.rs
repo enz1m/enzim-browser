@@ -23,9 +23,10 @@ fn groups(target: &ContextTarget, private: bool) -> Vec<Vec<I<Command>>> {
             spelling::menu_entries(guesses, !private)
                 .into_iter()
                 .map(|(label, fix)| match fix {
-                    Some(fix) => {
-                        I::command(Command::Spelling(spelling::SpellingCommand::Fix(fix)), label)
-                    }
+                    Some(fix) => I::command(
+                        Command::Spelling(spelling::SpellingCommand::Fix(fix)),
+                        label,
+                    ),
                     None => I::command(Command::Dismiss, label).enabled(false),
                 })
                 .collect(),
@@ -43,7 +44,10 @@ fn groups(target: &ContextTarget, private: bool) -> Vec<Vec<I<Command>>> {
                 action(ActionCommand::OpenWindow(url.clone(), true)),
                 "Open link in private window",
             ),
-            I::command(action(ActionCommand::Save(url.clone())), "Save link as file"),
+            I::command(
+                action(ActionCommand::Save(url.clone())),
+                "Save link as file",
+            ),
             I::command(Command::CopyText(url), "Copy link address"),
         ]);
     }
@@ -51,8 +55,14 @@ fn groups(target: &ContextTarget, private: bool) -> Vec<Vec<I<Command>>> {
         let Some(source) = source else { continue };
         let url = source.as_str().to_owned();
         groups.push(vec![
-            I::command(Command::Visit(url.clone()), format!("Open {name} in new tab")),
-            I::command(action(ActionCommand::Save(url.clone())), format!("Save {name}")),
+            I::command(
+                Command::Visit(url.clone()),
+                format!("Open {name} in new tab"),
+            ),
+            I::command(
+                action(ActionCommand::Save(url.clone())),
+                format!("Save {name}"),
+            ),
             I::command(Command::CopyText(url), format!("Copy {name} address")),
         ]);
     }
@@ -72,7 +82,10 @@ fn groups(target: &ContextTarget, private: bool) -> Vec<Vec<I<Command>>> {
     } else if target.selection {
         groups.push(vec![
             I::command(Command::CopySelection, "Copy"),
-            I::command(action(ActionCommand::SearchSelection), "Search for selection"),
+            I::command(
+                action(ActionCommand::SearchSelection),
+                "Search for selection",
+            ),
         ]);
     }
     if groups.is_empty() {
@@ -90,7 +103,10 @@ fn groups(target: &ContextTarget, private: bool) -> Vec<Vec<I<Command>>> {
         ]);
         groups.push(vec![
             I::command(action(ActionCommand::ViewSource), "View page source"),
-            I::command(Command::Inspect(InspectCommand::Pick), "Inspect an element…"),
+            I::command(
+                Command::Inspect(InspectCommand::Pick),
+                "Inspect an element…",
+            ),
         ]);
     }
     groups

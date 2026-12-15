@@ -55,7 +55,11 @@ pub(crate) fn package() -> AppPackage {
 /// the running browser.
 const ACTIONS: [(&str, &str, &str); 2] = [
     ("new-window", "New Window", "--new-window"),
-    ("new-private-window", "New Private Window", "--private-window"),
+    (
+        "new-private-window",
+        "New Private Window",
+        "--private-window",
+    ),
 ];
 
 pub(crate) fn desktop_entry() -> String {

@@ -122,7 +122,11 @@ fn set_script(value: &str) -> String {
 
 /// Where a picker of `size` goes for a field at `field` (in the window):
 /// under it, or over it where there is more room, and inside the window.
-pub(crate) fn picker_place(field: iced::Rectangle, size: iced::Size, window: iced::Size) -> iced::Point {
+pub(crate) fn picker_place(
+    field: iced::Rectangle,
+    size: iced::Size,
+    window: iced::Size,
+) -> iced::Point {
     let margin = 8.0;
     let below = window.height - field.y - field.height - margin;
     let above = field.y - margin;
@@ -240,7 +244,10 @@ impl App {
     }
 
     /// The picker of the field on show, over the page beside the field.
-    pub(super) fn date_picker_over<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
+    pub(super) fn date_picker_over<'a>(
+        &'a self,
+        page: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let Some(choosing) = &self.browser.date else {
             return page;
         };
@@ -258,13 +265,11 @@ impl App {
             height: choosing.area[3] * zoom,
         };
         let p = self.look().palette.clone();
-        let (picker, size): (Element<'a, Message>, iced::Size) = if choosing.kind == FieldKind::Time {
-            let now = choosing
-                .value
-                .split_once(':')
-                .and_then(|(hour, minute)| {
-                    Some(hour.parse::<u32>().ok()? * 60 + minute.get(..2)?.parse::<u32>().ok()?)
-                });
+        let (picker, size): (Element<'a, Message>, iced::Size) = if choosing.kind == FieldKind::Time
+        {
+            let now = choosing.value.split_once(':').and_then(|(hour, minute)| {
+                Some(hour.parse::<u32>().ok()? * 60 + minute.get(..2)?.parse::<u32>().ok()?)
+            });
             let mut times = column![].padding(4);
             for minutes in (0..24 * 60).step_by(30) {
                 let (hover, ink) = (p.surface_hover, p.text);
@@ -368,5 +373,4 @@ mod tests {
         // Whatever a value held, it stays inside its quotes.
         assert!(set_script("\");alert(1);(\"").ends_with("(\"\\\");alert(1);(\\\"\")"));
     }
-
 }

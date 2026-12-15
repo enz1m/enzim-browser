@@ -69,30 +69,30 @@ pub(crate) mod bookmarks;
 use bookmarks::BookmarkCommand;
 #[path = "browser_bookmark_bar.rs"]
 pub(crate) mod bookmark_bar;
-#[path = "browser_popups.rs"]
-pub(crate) mod popups;
 #[path = "browser_color.rs"]
 pub(crate) mod color;
+#[path = "browser_popups.rs"]
+pub(crate) mod popups;
 use color::ColorCommand;
-#[path = "browser_spelling.rs"]
-pub(crate) mod spelling;
-#[path = "browser_tab_move.rs"]
-pub(crate) mod tab_move;
+#[path = "browser_dates.rs"]
+pub(crate) mod dates;
 #[path = "browser_page_menu.rs"]
 mod page_menu;
 #[path = "browser_sound.rs"]
 pub(crate) mod sound;
-#[path = "browser_dates.rs"]
-pub(crate) mod dates;
+#[path = "browser_spelling.rs"]
+pub(crate) mod spelling;
+#[path = "browser_tab_move.rs"]
+pub(crate) mod tab_move;
 use dates::DateCommand;
-#[path = "browser_save_place.rs"]
-pub(crate) mod save_place;
 #[path = "browser_fullscreen.rs"]
 pub(crate) mod fullscreen;
 #[path = "browser_immersive.rs"]
 pub(crate) mod immersive;
 #[path = "browser_preferences.rs"]
 pub(crate) mod preferences;
+#[path = "browser_save_place.rs"]
+pub(crate) mod save_place;
 use preferences::PreferenceCommand;
 #[path = "browser_print.rs"]
 pub(crate) mod print;
@@ -1317,8 +1317,7 @@ impl App {
                 return focus;
             }
             TabContext(index, point) => {
-                let items =
-                    tab_context_items(&self.browser, index, self.look().palette.is_dark());
+                let items = tab_context_items(&self.browser, index, self.look().palette.is_dark());
                 self.open_context(index, point, items);
             }
             AssignGroup(index, group) => {
@@ -2545,10 +2544,7 @@ impl App {
             use enzui_webkit::page::PageEvent;
             // A page that starts loading something else has left the
             // document whose passkey request is waiting.
-            passkey_left |= matches!(
-                ev,
-                PageEvent::Load(enzui_webkit::page::LoadStage::Started)
-            );
+            passkey_left |= matches!(ev, PageEvent::Load(enzui_webkit::page::LoadStage::Started));
             if (self.browser.library.is_some()
                 && matches!(
                     ev,
@@ -2915,8 +2911,13 @@ impl App {
             self.passkey_cancel();
         }
         for (frame, origin, top_origin, main_frame, json) in passkey_messages {
-            let task =
-                self.passkey_message(frame, origin.as_str(), top_origin.as_str(), main_frame, &json);
+            let task = self.passkey_message(
+                frame,
+                origin.as_str(),
+                top_origin.as_str(),
+                main_frame,
+                &json,
+            );
             self.pending_tasks.push(task);
         }
         if history_titles_changed {
@@ -3301,7 +3302,10 @@ fn tab_context_items(
             if tab.pinned { "Unpin tab" } else { "Pin tab" },
         ),
         I::command(Command::Duplicate(index), "Duplicate tab"),
-        I::command(Command::Action(ActionCommand::ReloadTab(index)), "Reload tab"),
+        I::command(
+            Command::Action(ActionCommand::ReloadTab(index)),
+            "Reload tab",
+        ),
         I::command(
             Command::Action(ActionCommand::Mute(index)),
             if browser.muted.contains(&tab.key) {
@@ -3454,7 +3458,9 @@ fn command_icon(command: &Command) -> &'static str {
         Reopen => "rotate-ccw",
         Action(ActionCommand::ReloadTab(_)) => "rotate-cw",
         Action(ActionCommand::Mute(_)) => "volume-x",
-        Action(ActionCommand::MoveToWindow(_) | ActionCommand::OpenWindow(_, false)) => "app-window",
+        Action(ActionCommand::MoveToWindow(_) | ActionCommand::OpenWindow(_, false)) => {
+            "app-window"
+        }
         Action(ActionCommand::OpenWindow(_, true)) => "venetian-mask",
         Action(ActionCommand::CloseOthers(_) | ActionCommand::CloseAfter(_)) => "x",
         Action(ActionCommand::Save(_)) | Export(_) => "download",
@@ -3654,10 +3660,8 @@ impl App {
                     .and_then(|id| id.parse::<u64>().ok())
                     .and_then(|id| self.browser.saved.containers.iter().find(|c| c.id == id))
                 {
-                    item = item.icon_tint(group_ink(
-                        container.color,
-                        self.look().palette.is_dark(),
-                    ));
+                    item =
+                        item.icon_tint(group_ink(container.color, self.look().palette.is_dark()));
                 }
                 menu = menu.push_item(item);
             }
@@ -3834,11 +3838,13 @@ impl App {
                             .accessory_width(190.0)
                             .into_element(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Colours, frame and sizes")
-                            .icon("palette")
-                            .subtitle("Follow your enzUI theme until you change them here.")
-                            .action("Customise…", c(Command::Panel(Panel::Theme)))
-                            .into_element()
+                        enzui_widgets::preferences_row::enz_preferences_row(
+                            "Colours, frame and sizes"
+                        )
+                        .icon("palette")
+                        .subtitle("Follow your enzUI theme until you change them here.")
+                        .action("Customise…", c(Command::Panel(Panel::Theme)))
+                        .into_element()
                     ]
                     .spacing(4),
                 ));
@@ -4190,7 +4196,8 @@ impl App {
             let ui = enzui_theme::text_scale::ui_px;
             // How tall the framework makes a smaller field around a large
             // field's text: its own padding above and below the taller line.
-            let holding = |height: f32, text: f32| (ui(height) + 1.3 * (ui(15.0) - ui(text))).ceil();
+            let holding =
+                |height: f32, text: f32| (ui(height) + 1.3 * (ui(15.0) - ui(text))).ceil();
             if !own_body || bar_height >= ui(40.0) {
                 (Lg, 0.0)
             } else if bar_height >= holding(32.0, 13.0) {
@@ -4208,7 +4215,7 @@ impl App {
                         self.browser.library.is_some()
                             || !self.browser.saved.tabs[self.browser.saved.active]
                                 .url
-                                .is_empty()
+                                .is_empty(),
                     )
                     .into_element(),
                 if self.browser.credentials.settings.enabled {
@@ -4262,7 +4269,9 @@ impl App {
             if immersive {
                 trailing
             } else {
-                site_tools().into_iter().fold(trailing, iced::widget::Row::push)
+                site_tools()
+                    .into_iter()
+                    .fold(trailing, iced::widget::Row::push)
             }
         })
         .on_submit(c(Command::AddressSubmit));
@@ -4284,7 +4293,10 @@ impl App {
         };
         let address: Element<'_, Message> = if own_body {
             let look = &self.look().palette;
-            let (fill, edge) = (look.field.scale_alpha(field_alpha), look.field_border_strong);
+            let (fill, edge) = (
+                look.field.scale_alpha(field_alpha),
+                look.field_border_strong,
+            );
             let hovered = self.address_hovered();
             let field = address
                 // A large field's text, whichever field holds it.
@@ -4311,8 +4323,12 @@ impl App {
                         ..Default::default()
                     }),
             )
-            .on_enter(c(Command::Appearance(AppearanceCommand::AddressHover(true))))
-            .on_exit(c(Command::Appearance(AppearanceCommand::AddressHover(false))))
+            .on_enter(c(Command::Appearance(AppearanceCommand::AddressHover(
+                true,
+            ))))
+            .on_exit(c(Command::Appearance(AppearanceCommand::AddressHover(
+                false,
+            ))))
             // The body above and below the field belongs to the bar.
             .on_press(Message::BrowserFocusAddress)
             .interaction(iced::mouse::Interaction::Text)
@@ -4460,7 +4476,9 @@ impl App {
                     switcher,
                     navigation,
                     iced::widget::Space::new().width(Length::Fill),
-                    row![downloads, menu, controls].spacing(3).align_y(iced::Alignment::Center)
+                    row![downloads, menu, controls]
+                        .spacing(3)
+                        .align_y(iced::Alignment::Center)
                 ]
                 .align_y(iced::Alignment::Center)
                 .spacing(4),
@@ -4606,7 +4624,7 @@ impl App {
                                 // Never lower than the address bar in it.
                                 .height(self.top_bar_height())
                                 .align_y(iced::Alignment::Center)
-                        }
+                        },
                     )
                     .on_gesture(|command| c(Command::Window(command)))
                     .into();
@@ -4677,22 +4695,20 @@ impl App {
                 | Panel::BookmarkEdit
                 | Panel::Color
                 | Panel::Export
-                | Panel::History => {
-                    Some(
-                        container(self.panel_body(self.browser.panel))
-                            .padding(0)
-                            .width((self.browser.viewport.width - 24.).clamp(180., 520.))
-                            .style(move |_| container::Style {
-                                background: Some(p.surface_elevated.into()),
-                                border: iced::Border {
-                                    radius: radius.into(),
-                                    ..Default::default()
-                                },
+                | Panel::History => Some(
+                    container(self.panel_body(self.browser.panel))
+                        .padding(0)
+                        .width((self.browser.viewport.width - 24.).clamp(180., 520.))
+                        .style(move |_| container::Style {
+                            background: Some(p.surface_elevated.into()),
+                            border: iced::Border {
+                                radius: radius.into(),
                                 ..Default::default()
-                            })
-                            .into(),
-                    )
-                }
+                            },
+                            ..Default::default()
+                        })
+                        .into(),
+                ),
                 _ => None,
             }
         };
@@ -4732,7 +4748,7 @@ impl App {
                 Some((_, paint)) => {
                     let light = iced::widget::canvas::Canvas::new(self.frame_light(paint))
                         .width(Length::Fill)
-                    .height(Length::Fill);
+                        .height(Length::Fill);
                     enzui_widgets::surface::enz_surface(iced::widget::stack![light, page])
                         .fill_size()
                         .radius(cut)
@@ -4855,7 +4871,10 @@ pub(crate) mod browser_tests {
         assert!(download_only_tab(&tab(file, file), &fetched));
         // a page with that address (a PDF shown, then saved) keeps it
         assert!(!download_only_tab(&tab(file, "Annual report"), &fetched));
-        assert!(!download_only_tab(&tab("https://files.example/", "files.example"), &fetched));
+        assert!(!download_only_tab(
+            &tab("https://files.example/", "files.example"),
+            &fetched
+        ));
     }
     pub(crate) fn app() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
@@ -5026,7 +5045,9 @@ pub(crate) mod browser_tests {
             let _ = a.update(c(Command::OpenLocal));
             assert!(a.browser.local_grants.is_empty());
             a.webview.borrow_mut().native_worker_error =
-                Some(crate::webview_native::NativeWorkerError::LocalRefused { url: a.address.clone() });
+                Some(crate::webview_native::NativeWorkerError::LocalRefused {
+                    url: a.address.clone(),
+                });
             let _ = a.update(c(Command::OpenLocal));
             assert!(original.shares_storage(&a.webview.borrow().profile));
             assert_eq!(a.browser.saved.tabs.len(), count);
@@ -5220,12 +5241,21 @@ impl crate::App {
     /// How readily hidden tabs give back memory, and what each choice means.
     fn memory_settings(&self) -> Element<'_, Message> {
         use crate::webview_native::MemoryMode;
-        use enzui_widgets::inline_view_switcher::{InlineSwitcherPage as Page, enz_inline_view_switcher};
+        use enzui_widgets::inline_view_switcher::{
+            InlineSwitcherPage as Page, enz_inline_view_switcher,
+        };
         let mode = self.browser.saved.memory_mode;
         let choice = enz_inline_view_switcher(
-            MemoryMode::ALL.iter().map(|m| Page::new(m.label().to_lowercase(), m.label())).collect(),
+            MemoryMode::ALL
+                .iter()
+                .map(|m| Page::new(m.label().to_lowercase(), m.label()))
+                .collect(),
             MemoryMode::ALL.iter().position(|m| *m == mode).unwrap_or(0),
-            |i| c(Command::MemoryMode(MemoryMode::ALL.get(i).copied().unwrap_or_default())),
+            |i| {
+                c(Command::MemoryMode(
+                    MemoryMode::ALL.get(i).copied().unwrap_or_default(),
+                ))
+            },
         )
         .tab_id_prefix("settings-memory")
         .into_element();

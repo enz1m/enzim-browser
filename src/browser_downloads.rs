@@ -898,7 +898,8 @@ pub(crate) fn open_download(path: std::path::PathBuf, folder: bool) -> Result<()
         OpenFileRequest::new(RetainedFile::new(file).map_err(|e| e.to_string())?, parent)
             .start(backend.as_mut(), |_| false)
     };
-    let mut pending = started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
+    let mut pending =
+        started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
     let started_at = std::time::Instant::now();
     while open_request_pending(folder, started_at.elapsed()) {
         if let Some(result) = pending.poll(backend.as_mut()) {
@@ -926,7 +927,8 @@ pub(crate) fn open_failure(
         PortalOutcome::Denied => "The desktop did not allow opening this download.".into(),
         PortalOutcome::Failed if folder => "The desktop could not show this folder.".into(),
         PortalOutcome::Failed => {
-            "No app could open this file. Install an app for this file type, or use Show in folder.".into()
+            "No app could open this file. Install an app for this file type, or use Show in folder."
+                .into()
         }
         PortalOutcome::NotDeclared
         | PortalOutcome::Unsupported

@@ -36,6 +36,7 @@ mod native_filter_identity;
 mod native_graphics;
 mod native_interest;
 mod native_jobs;
+mod page_ids;
 mod page_loading;
 mod pdf;
 mod prepared_tab;
@@ -53,15 +54,14 @@ mod webview;
 mod webview_native;
 mod webview_scratch;
 mod welcome;
-mod page_ids;
 mod windows;
 
 mod allocator;
+mod app;
 mod appearance;
+mod assistant;
 mod corners;
 mod glass;
-mod app;
-mod assistant;
 pub(crate) use app::App;
 
 pub(crate) use message::{Message, drain_a11y_actions};

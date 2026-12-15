@@ -51,7 +51,10 @@ impl Denial {
 }
 impl App {
     fn denial(&self, request: &enzui_webkit::site_permissions::SitePermissionRequest) -> Denial {
-        Denial::new(self.browser.saved.tabs[self.browser.saved.active].container, request)
+        Denial::new(
+            self.browser.saved.tabs[self.browser.saved.active].container,
+            request,
+        )
     }
     /// Refuses `request` for the rest of the session.
     pub(super) fn deny_permission(
@@ -138,16 +141,15 @@ impl App {
                                     && choice.top == top
                                     && choice.kind == *kind)
                             });
-                            self.browser
-                                .saved
-                                .site_permissions
-                                .push(crate::site_permissions::Choice {
+                            self.browser.saved.site_permissions.push(
+                                crate::site_permissions::Choice {
                                     container,
                                     requesting: requesting.clone(),
                                     top: top.clone(),
                                     kind: (*kind).into(),
                                     allowed: allow,
-                                });
+                                },
+                            );
                         }
                         self.apply_container_permissions(container);
                         self.browser.save();
@@ -188,7 +190,8 @@ impl App {
                             .revoke_origin(&profile, &origin);
                         self.relay_notifications(relays);
                     }
-                    let top = origin_for_denials(&self.browser.saved.tabs[self.browser.saved.active].url);
+                    let top =
+                        origin_for_denials(&self.browser.saved.tabs[self.browser.saved.active].url);
                     if let Some(top) = top {
                         self.forget_denials(container, &top);
                     }
@@ -442,25 +445,51 @@ mod tests {
         app.browser.permission = Some(camera.clone());
         let _ = app.permission_command(PermissionCommand::Answer(camera.id, false));
         assert!(
-            app.browser.saved.site_permissions.iter().any(|choice| choice.kind == "camera" && !choice.allowed),
+            app.browser
+                .saved
+                .site_permissions
+                .iter()
+                .any(|choice| choice.kind == "camera" && !choice.allowed),
             "a camera block is remembered"
         );
-        assert!(app.browser.permission_denied.contains(&app.denial(&request(2, PermissionKind::Camera))));
+        assert!(
+            app.browser
+                .permission_denied
+                .contains(&app.denial(&request(2, PermissionKind::Camera)))
+        );
         let screen = request(3, PermissionKind::ScreenCapture);
         app.browser.permission = Some(screen);
         app.browser.panel = Panel::Permissions;
         let _ = app.update(c(Command::Dismiss));
         assert!(
-            app.browser.permission_denied.contains(&app.denial(&request(4, PermissionKind::ScreenCapture))),
+            app.browser
+                .permission_denied
+                .contains(&app.denial(&request(4, PermissionKind::ScreenCapture))),
             "a dismissed prompt is refused for the session"
         );
         let allowed = request(5, PermissionKind::Geolocation);
         app.browser.permission = Some(allowed.clone());
         let _ = app.permission_command(PermissionCommand::Answer(allowed.id, true));
-        assert!(!app.browser.saved.site_permissions.iter().any(|choice| choice.kind == "location"), "allow once stays once");
+        assert!(
+            !app.browser
+                .saved
+                .site_permissions
+                .iter()
+                .any(|choice| choice.kind == "location"),
+            "allow once stays once"
+        );
         let _ = app.permission_command(PermissionCommand::Choice("camera", 0));
-        assert!(app.browser.permission_denied.is_empty(), "changing the site's choices lets it ask again");
-        assert!(!app.browser.saved.site_permissions.iter().any(|choice| choice.kind == "camera"));
+        assert!(
+            app.browser.permission_denied.is_empty(),
+            "changing the site's choices lets it ask again"
+        );
+        assert!(
+            !app.browser
+                .saved
+                .site_permissions
+                .iter()
+                .any(|choice| choice.kind == "camera")
+        );
     }
     #[test]
     fn permission_reset_preserves_other_container_and_embedded_origin_choices() {

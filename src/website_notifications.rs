@@ -363,9 +363,10 @@ impl State {
     }
     pub(crate) fn revoke_origin(&mut self, profile: &ProfileId, origin: &str) -> Vec<Relay> {
         let normalized = enzui_webkit::site_permissions::PermissionOrigin::parse(origin);
-        let origin = normalized
-            .as_ref()
-            .map_or(origin, enzui_webkit::site_permissions::PermissionOrigin::as_str);
+        let origin = normalized.as_ref().map_or(
+            origin,
+            enzui_webkit::site_permissions::PermissionOrigin::as_str,
+        );
         let mut relays = Vec::new();
         let mut index = 0;
         while index < self.shown.len() {
@@ -582,8 +583,8 @@ mod tests {
         }
 
         fn push_click(&mut self, id: &NotificationId) {
-            self.events
-                .push_back(NotificationBackendEvent::Action(NotificationBackendAction {
+            self.events.push_back(NotificationBackendEvent::Action(
+                NotificationBackendAction {
                     notification_id: id.as_str().to_owned(),
                     action_id: "open".to_owned(),
                     target: None,
@@ -592,7 +593,8 @@ mod tests {
                     malformed: false,
                     owner_generation: 1,
                     received_at: Instant::now(),
-                }));
+                },
+            ));
         }
     }
 
@@ -704,7 +706,10 @@ mod tests {
         let beta = notification_id(&shared, "https://beta.example", 1);
         let alpha_work = notification_id(&container, "https://alpha.example", 1);
         let alpha_second = notification_id(&shared, "https://alpha.example", 2);
-        assert_ne!(alpha, beta, "distinct origins must not share a notification id");
+        assert_ne!(
+            alpha, beta,
+            "distinct origins must not share a notification id"
+        );
         assert_ne!(
             alpha, alpha_work,
             "distinct container profiles must not share a notification id"
@@ -809,11 +814,12 @@ mod tests {
                 .and_then(|value| <&str>::try_from(value).ok())
                 .unwrap_or_default()
                 .to_owned();
-            self.record
-                .lock()
-                .expect("record lock")
-                .added
-                .push((id.to_owned(), title, body, action));
+            self.record.lock().expect("record lock").added.push((
+                id.to_owned(),
+                title,
+                body,
+                action,
+            ));
             Ok(())
         }
 
@@ -894,8 +900,11 @@ mod tests {
                 .expect("portal AddNotification timed out");
         }
         // Drain the terminal Sent completions so both notifications become active for actions.
-        let _ = tokio::time::timeout(std::time::Duration::from_millis(200), signal.wait_after(seen))
-            .await;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            signal.wait_after(seen),
+        )
+        .await;
         let _ = state.drain();
 
         let added = record.lock().expect("record lock").added.clone();

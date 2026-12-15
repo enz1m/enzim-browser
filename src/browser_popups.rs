@@ -45,7 +45,10 @@ impl App {
         let tabs = &self.browser.saved.tabs;
         // An opener closed meanwhile takes its window with it: nothing asks
         // for it, and the worker closes what no tab took.
-        let Some(container) = tabs.iter().find(|tab| tab.key == opener).map(|tab| tab.container)
+        let Some(container) = tabs
+            .iter()
+            .find(|tab| tab.key == opener)
+            .map(|tab| tab.container)
         else {
             return;
         };
@@ -178,7 +181,11 @@ impl App {
             body,
             enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 if loading { "x" } else { "rotate-cw" },
-                if loading { c(Command::Stop) } else { Message::BrowserReload },
+                if loading {
+                    c(Command::Stop)
+                } else {
+                    Message::BrowserReload
+                },
             )
             .aria_label(if loading { "Stop loading" } else { "Reload" })
             .into_element(),
@@ -203,7 +210,13 @@ impl App {
         let Some(opener) = self.browser.popup_openers.remove(&key) else {
             return Task::none();
         };
-        let Some(index) = self.browser.saved.tabs.iter().position(|tab| tab.key == key) else {
+        let Some(index) = self
+            .browser
+            .saved
+            .tabs
+            .iter()
+            .position(|tab| tab.key == key)
+        else {
             return Task::none();
         };
         let task = self.browser_command(Command::Close(index));

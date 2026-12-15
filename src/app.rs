@@ -506,14 +506,15 @@ impl App {
                 let mut webview = self.webview.borrow_mut();
                 webview.cancel_pending_paste();
                 webview.host_navigation = true;
-                webview.history_navigation =
-                    repeated || !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                webview.history_navigation = repeated
+                    || !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
                 if matches!(action, crate::webview_native::BrowserAction::Forward) {
                     webview.sign_in_answer = None;
                 }
                 webview.history_step = matches!(
                     action,
-                    crate::webview_native::BrowserAction::Back | crate::webview_native::BrowserAction::Forward
+                    crate::webview_native::BrowserAction::Back
+                        | crate::webview_native::BrowserAction::Forward
                 );
                 // The tab is going elsewhere: a refusal on the page it leaves
                 // must not send it back there.
@@ -760,8 +761,9 @@ impl App {
                     }
                 }
                 {
-                    let mut origins =
-                        self.local_origins(self.browser.saved.tabs[self.browser.saved.active].container);
+                    let mut origins = self.local_origins(
+                        self.browser.saved.tabs[self.browser.saved.active].container,
+                    );
                     let service = self.webview.borrow();
                     if let (Some(native), Some(view)) = (&service.native, service.live_view) {
                         let document_uri = match &action {
@@ -832,10 +834,9 @@ impl App {
     pub(crate) fn view(&self) -> Element<'_, Message> {
         let content = if self.browser_mode {
             let shell = enzui_widgets::app_shell::enz_app_shell(|| {
-                self.welcome.as_ref().map_or_else(
-                    || self.chrome_view(),
-                    |welcome| welcome.view(self.look()),
-                )
+                self.welcome
+                    .as_ref()
+                    .map_or_else(|| self.chrome_view(), |welcome| welcome.view(self.look()))
             })
             .layout(enzui_widgets::app_shell::ShellLayout::ContentOnly)
             .tokens({
@@ -873,9 +874,11 @@ impl App {
             .into()
         };
         // Keep frame geometry mounted across switches to and from compositor glass.
-        let content =
-            enzui_widgets::desktop_glass::enz_desktop_glass(&self.backdrop().window_glass(), content)
-                .into_element();
+        let content = enzui_widgets::desktop_glass::enz_desktop_glass(
+            &self.backdrop().window_glass(),
+            content,
+        )
+        .into_element();
         let mut layers = iced::widget::stack![
             content,
             enzui_webview::gpu::renderer_probe().on_support(|_| Message::WebViewRendererReady)
@@ -1077,12 +1080,12 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             iced::keyboard::Key::Named(iced::keyboard::key::Named::PageUp) => {
                 return Some(Message::Chrome(C::Cycle(true)));
             }
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete)
-                if modifiers.shift() =>
-            {
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete) if modifiers.shift() => {
                 return Some(Message::Chrome(C::Panel(Panel::History)));
             }
-            iced::keyboard::Key::Character(digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8")) => {
+            iced::keyboard::Key::Character(
+                digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8"),
+            ) => {
                 let nth = usize::from(digit.as_bytes()[0] - b'1');
                 return Some(action(A::SelectNth(nth)));
             }

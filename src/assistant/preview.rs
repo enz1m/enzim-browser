@@ -66,7 +66,10 @@ pub(crate) fn page_text(url: &str) -> Result<serde_json::Value, String> {
     let (final_url, page) = get(url, 1536 * 1024, "text/")
         .ok_or("The page could not be read; only public web pages are.")?;
     let html = String::from_utf8_lossy(&page);
-    let title = Meta::parse(&html).title.map(|t| decode(&t)).unwrap_or_default();
+    let title = Meta::parse(&html)
+        .title
+        .map(|t| decode(&t))
+        .unwrap_or_default();
     let mut text = readable(&html);
     let total = text.chars().count();
     if total > 24_000 {
@@ -88,7 +91,8 @@ pub(crate) fn search(query: &str) -> Result<serde_json::Value, String> {
         "https://html.duckduckgo.com/html/?q={}",
         url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>()
     );
-    let (_, page) = get(&address, 1024 * 1024, "text/").ok_or("The web search could not be reached.")?;
+    let (_, page) =
+        get(&address, 1024 * 1024, "text/").ok_or("The web search could not be reached.")?;
     let results = search_results(&page);
     if results.is_empty() {
         return Err("The web search found nothing, or refused the request; try other words or read_web_page.".into());
@@ -119,26 +123,43 @@ fn search_results(page: &[u8]) -> Vec<serde_json::Value> {
     let mut previous = 0;
     while let Some(class) = find(&lower, b"class=\"result__a\"", at) {
         at = class + 1;
-        let Some(open) = lower.get(..class).and_then(|head| head.iter().rposition(|&b| b == b'<')) else {
+        let Some(open) = lower
+            .get(..class)
+            .and_then(|head| head.iter().rposition(|&b| b == b'<'))
+        else {
             continue;
         };
-        let (Some(tag_end), Some(close)) = (find(&lower, b">", class), find(&lower, b"</a>", class)) else {
+        let (Some(tag_end), Some(close)) =
+            (find(&lower, b">", class), find(&lower, b"</a>", class))
+        else {
             break;
         };
         // An advertisement sits in a block marked as one, and its link leads
         // back through DuckDuckGo.
-        let advertised = lower.get(previous..class).is_some_and(|block| find(block, b"result--ad", 0).is_some());
+        let advertised = lower
+            .get(previous..class)
+            .is_some_and(|block| find(block, b"result--ad", 0).is_some());
         previous = close;
-        let Some(href) = page.get(open..tag_end).and_then(|tag| attribute(tag, b"href")) else {
+        let Some(href) = page
+            .get(open..tag_end)
+            .and_then(|tag| attribute(tag, b"href"))
+        else {
             continue;
         };
         let target = url::Url::parse(&format!("https:{}", decode(&href)))
             .ok()
             .filter(|u| u.path() == "/l/" && !advertised)
-            .and_then(|u| u.query_pairs().find(|(k, _)| k == "uddg").map(|(_, v)| v.into_owned()))
+            .and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "uddg")
+                    .map(|(_, v)| v.into_owned())
+            })
             .filter(|t| {
                 url::Url::parse(t).is_ok_and(|u| {
-                    matches!(u.scheme(), "http" | "https") && !u.host_str().is_some_and(|h| h == "duckduckgo.com" || h.ends_with(".duckduckgo.com"))
+                    matches!(u.scheme(), "http" | "https")
+                        && !u.host_str().is_some_and(|h| {
+                            h == "duckduckgo.com" || h.ends_with(".duckduckgo.com")
+                        })
                 })
             });
         let Some(target) = target else {
@@ -192,8 +213,21 @@ fn readable(html: &str) -> String {
             .collect();
         if matches!(
             name.as_slice(),
-            b"p" | b"div" | b"br" | b"li" | b"tr" | b"h1" | b"h2" | b"h3" | b"h4" | b"h5" | b"h6"
-                | b"section" | b"article" | b"pre" | b"blockquote" | b"table"
+            b"p" | b"div"
+                | b"br"
+                | b"li"
+                | b"tr"
+                | b"h1"
+                | b"h2"
+                | b"h3"
+                | b"h4"
+                | b"h5"
+                | b"h6"
+                | b"section"
+                | b"article"
+                | b"pre"
+                | b"blockquote"
+                | b"table"
         ) {
             out.push(b'\n');
         }
@@ -458,14 +492,34 @@ mod tests {
 
     #[test]
     fn only_public_addresses_are_fetched() {
-        for private in ["127.0.0.1", "10.1.2.3", "192.168.50.9", "169.254.1.1", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "0.0.0.0"] {
+        for private in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.50.9",
+            "169.254.1.1",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "0.0.0.0",
+        ] {
             assert!(!global(private.parse().expect("ip")), "{private}");
         }
         for public in ["93.184.215.14", "2606:4700::1111", "1.1.1.1"] {
             assert!(global(public.parse().expect("ip")), "{public}");
         }
-        assert!(get("http://127.0.0.1:9/", 10, "text/html").is_none(), "loopback refused");
-        assert!(get("http://localhost:9/", 10, "text/html").is_none(), "a name for loopback refused");
-        assert!(get("file:///etc/passwd", 10, "text/html").is_none(), "other schemes refused");
+        assert!(
+            get("http://127.0.0.1:9/", 10, "text/html").is_none(),
+            "loopback refused"
+        );
+        assert!(
+            get("http://localhost:9/", 10, "text/html").is_none(),
+            "a name for loopback refused"
+        );
+        assert!(
+            get("file:///etc/passwd", 10, "text/html").is_none(),
+            "other schemes refused"
+        );
     }
 }

@@ -43,27 +43,43 @@ fn used(notes: &[String]) -> usize {
 
 /// Applies a `remember` or `forget` call to `notes`; the error says what to
 /// do instead.
-pub(crate) fn apply(notes: &mut Vec<String>, name: &str, arguments: &Value) -> Result<Value, String> {
+pub(crate) fn apply(
+    notes: &mut Vec<String>,
+    name: &str,
+    arguments: &Value,
+) -> Result<Value, String> {
     let text = arguments["note"].as_str().unwrap_or_default().trim();
     let old = arguments["part"].as_str().unwrap_or_default().trim();
     let find = |notes: &[String]| -> Result<usize, String> {
         if old.is_empty() {
             return Err("Give part, a part of the note.".into());
         }
-        let found: Vec<usize> = notes.iter().enumerate().filter(|(_, note)| note.contains(old)).map(|(i, _)| i).collect();
+        let found: Vec<usize> = notes
+            .iter()
+            .enumerate()
+            .filter(|(_, note)| note.contains(old))
+            .map(|(i, _)| i)
+            .collect();
         match found.as_slice() {
             [one] => Ok(*one),
             [] => Err(format!("No note contains \"{old}\".")),
-            _ => Err(format!("{} notes contain \"{old}\"; give a longer part.", found.len())),
+            _ => Err(format!(
+                "{} notes contain \"{old}\"; give a longer part.",
+                found.len()
+            )),
         }
     };
     let mut changed = notes.clone();
     match name {
         "remember" if text.is_empty() => return Err("Give the note.".into()),
         "remember" if text.chars().count() > NOTE_LIMIT => {
-            return Err(format!("A note is at most {NOTE_LIMIT} characters; shorten it."));
+            return Err(format!(
+                "A note is at most {NOTE_LIMIT} characters; shorten it."
+            ));
         }
-        "remember" if changed.iter().any(|note| note == text) => return Ok(json!({"saved": true, "note": "Already saved."})),
+        "remember" if changed.iter().any(|note| note == text) => {
+            return Ok(json!({"saved": true, "note": "Already saved."}));
+        }
         "remember" => changed.push(text.to_owned()),
         "forget" => {
             let at = find(&changed)?;

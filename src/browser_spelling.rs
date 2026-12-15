@@ -239,7 +239,10 @@ impl App {
             languages = languages.push(
                 enzui_widgets::button::enz_button(
                     name.clone(),
-                    c(Command::Spelling(SpellingCommand::Language(name.clone(), !on))),
+                    c(Command::Spelling(SpellingCommand::Language(
+                        name.clone(),
+                        !on,
+                    ))),
                 )
                 .kind(if on {
                     enzui_widgets::button::ButtonKind::Accent
@@ -253,9 +256,7 @@ impl App {
         column![
             switch,
             iced::widget::container(enzui_widgets::scrollable(languages).direction(
-                iced::widget::scrollable::Direction::Horizontal(
-                    enzui_widgets::overlay_scrollbar()
-                )
+                iced::widget::scrollable::Direction::Horizontal(enzui_widgets::overlay_scrollbar())
             ))
             .padding([0, 12])
         ]

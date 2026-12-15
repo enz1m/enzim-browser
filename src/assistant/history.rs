@@ -23,12 +23,29 @@ pub(crate) struct Saved {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum SavedRow {
-    User { text: String, pictures: usize },
-    Reply { text: String },
-    Thought { text: String },
-    Tool { name: String, arguments: String, output: String, ok: bool },
-    Links { links: Vec<(String, String, String)> },
-    Note { text: String, error: bool },
+    User {
+        text: String,
+        pictures: usize,
+    },
+    Reply {
+        text: String,
+    },
+    Thought {
+        text: String,
+    },
+    Tool {
+        name: String,
+        arguments: String,
+        output: String,
+        ok: bool,
+    },
+    Links {
+        links: Vec<(String, String, String)>,
+    },
+    Note {
+        text: String,
+        error: bool,
+    },
 }
 
 /// What the history list shows of a chat.
@@ -45,7 +62,8 @@ pub(crate) fn folder() -> PathBuf {
 
 /// A chat id is a file name: digits only.
 fn path(folder: &Path, id: &str) -> Option<PathBuf> {
-    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| folder.join(format!("{id}.json")))
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| folder.join(format!("{id}.json")))
 }
 
 /// A new chat id: the time in milliseconds.
@@ -104,8 +122,14 @@ pub(crate) fn search(folder: &Path, query: &str, limit: usize) -> Vec<Value> {
         return Vec::new();
     };
     let mut found: Vec<(usize, usize, i64, Value)> = Vec::new();
-    for entry in entries.flatten().filter(|entry| entry.path().extension().is_some_and(|e| e == "json")) {
-        let Some(chat) = std::fs::read(entry.path()).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok()) else {
+    for entry in entries
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+    {
+        let Some(chat) = std::fs::read(entry.path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
+        else {
             continue;
         };
         let text: String = chat
@@ -119,11 +143,17 @@ pub(crate) fn search(folder: &Path, query: &str, limit: usize) -> Vec<Value> {
             .collect::<Vec<_>>()
             .join("\n");
         let lower = text.to_lowercase();
-        let present: Vec<&String> = words.iter().filter(|word| lower.contains(word.as_str())).collect();
+        let present: Vec<&String> = words
+            .iter()
+            .filter(|word| lower.contains(word.as_str()))
+            .collect();
         if present.is_empty() {
             continue;
         }
-        let times = present.iter().map(|word| lower.matches(word.as_str()).count()).sum();
+        let times = present
+            .iter()
+            .map(|word| lower.matches(word.as_str()).count())
+            .sum();
         let mut excerpts = Vec::new();
         for word in present.iter().take(2) {
             if let Some(at) = lower.find(word.as_str()) {
@@ -131,11 +161,22 @@ pub(crate) fn search(folder: &Path, query: &str, limit: usize) -> Vec<Value> {
             }
         }
         excerpts.dedup();
-        let date = chrono::DateTime::from_timestamp(chat.updated, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
-        found.push((present.len(), times, chat.updated, json!({"chat_id": chat.id, "title": chat.title, "date": date, "excerpts": excerpts})));
+        let date = chrono::DateTime::from_timestamp(chat.updated, 0)
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .unwrap_or_default();
+        found.push((
+            present.len(),
+            times,
+            chat.updated,
+            json!({"chat_id": chat.id, "title": chat.title, "date": date, "excerpts": excerpts}),
+        ));
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
-    found.into_iter().take(limit).map(|(.., chat)| chat).collect()
+    found
+        .into_iter()
+        .take(limit)
+        .map(|(.., chat)| chat)
+        .collect()
 }
 
 /// About 300 characters of `text` around byte `at` of its lowercase form.
@@ -144,7 +185,16 @@ fn excerpt(text: &str, lower: &str, at: usize) -> String {
     let index = lower.get(..at).map_or(0, |head| head.chars().count());
     let start = index.saturating_sub(120);
     let piece: String = text.chars().skip(start).take(300).collect();
-    format!("{}{}{}", if start > 0 { "…" } else { "" }, piece.trim(), if text.chars().count() > start + 300 { "…" } else { "" })
+    format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        piece.trim(),
+        if text.chars().count() > start + 300 {
+            "…"
+        } else {
+            ""
+        }
+    )
 }
 
 /// The conversation with its pictures replaced by a note.
@@ -174,12 +224,20 @@ pub(crate) fn without_pictures(conversation: &[Value]) -> Vec<Value> {
 
 /// A chat's title: the start of its first message.
 pub(crate) fn title_of(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     let mut title: String = line.chars().take(60).collect();
     if line.chars().count() > 60 {
         title.push('…');
     }
-    if title.is_empty() { "Pictures".into() } else { title }
+    if title.is_empty() {
+        "Pictures".into()
+    } else {
+        title
+    }
 }
 
 /// When a chat was last used, as the list shows it.
@@ -193,7 +251,9 @@ pub(crate) fn when(updated: i64, now: chrono::DateTime<chrono::Local>) -> String
         0 => then.format("%H:%M").to_string(),
         1 => "Yesterday".into(),
         2..=6 => then.format("%A").to_string(),
-        _ if then.format("%Y").to_string() == now.format("%Y").to_string() => then.format("%b %-d").to_string(),
+        _ if then.format("%Y").to_string() == now.format("%Y").to_string() => {
+            then.format("%b %-d").to_string()
+        }
         _ => then.format("%b %-d, %Y").to_string(),
     }
 }
