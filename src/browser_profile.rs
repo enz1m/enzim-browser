@@ -158,7 +158,7 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
     let paths = Paths::for_entry(&entry)?;
     use sha2::{Digest, Sha256};
     let identity = format!(
-        "org.enzim.Browser.Profile.p{:x}",
+        "dev.enzim.Browser.Profile.p{:x}",
         Sha256::digest(paths.data.as_os_str().as_encoded_bytes())
     );
     let instance = match SingleInstance::start_with_intent(

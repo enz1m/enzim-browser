@@ -68,7 +68,7 @@ flatpak install --user enzimos dev.enzim.WebKit.Platform//26.08-1 dev.enzim.WebK
 flatpak install --user flathub org.freedesktop.Sdk.Extension.rust-stable//26.08
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
   flatpak-builder --user --jobs=1 --sandbox --disable-rofiles-fuse \
-    --repo=repo build-flatpak org.enzim.Browser.json
+    --repo=repo build-flatpak dev.enzim.Browser.json
 ```
 
 Use a tagged Browser checkout. The manifest verifies the release snapshot of the
@@ -169,6 +169,6 @@ checkout or executable. For binary distribution, see [packaging](publishing.md).
 Check the desktop entry and launch handling:
 
 ```sh
-desktop-file-validate resources/org.enzim.Browser.desktop
+desktop-file-validate resources/dev.enzim.Browser.desktop
 ./tools/test desktop_open_with
 ```

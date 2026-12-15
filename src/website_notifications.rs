@@ -139,7 +139,7 @@ pub(crate) struct State {
 impl State {
     fn client(&mut self) -> Result<&mut Client, String> {
         if self.client.is_none() {
-            let id = AppId::new("org.enzim.Browser")
+            let id = AppId::new("dev.enzim.Browser")
                 .map_err(|_| "Invalid desktop notification identity.".to_owned())?;
             let backend = match Route::for_evidence(&SandboxEvidence::from_host()) {
                 Route::Portal => Backend::Portal(
@@ -627,7 +627,7 @@ mod tests {
     }
 
     fn fake_state() -> State {
-        let app_id = AppId::new("org.enzim.Browser").expect("static app id");
+        let app_id = AppId::new("dev.enzim.Browser").expect("static app id");
         let client = DesktopNotificationClient::new(app_id, Backend::Fake(FakeBackend::new()));
         let mut state = State {
             client: Some(client),
@@ -850,7 +850,7 @@ mod tests {
             .await
             .expect("build portal connection");
 
-        let app_id = AppId::new("org.enzim.Browser").expect("static app id");
+        let app_id = AppId::new("dev.enzim.Browser").expect("static app id");
         let backend = DbusBackend::for_application(app_id.clone(), PortalIdentity::Sandbox)
             .expect("portal backend");
         let signal = backend

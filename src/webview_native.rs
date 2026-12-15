@@ -2770,7 +2770,7 @@ mod real {
             PROCESS_SETTINGS.get_or_init(|| {
                 // The desktop's portals name the browser by its desktop file,
                 // as in the screen-sharing picker.
-                enzui_webkit::ffi::runtime::set_application_id("org.enzim.Browser");
+                enzui_webkit::ffi::runtime::set_application_id("dev.enzim.Browser");
                 // A navigation that leaves its process does not wait for a launch.
                 if let Err(error) = enzui_webkit::ffi::runtime::set_spare_web_process(true) {
                     eprintln!("spare web process unavailable: {error}");

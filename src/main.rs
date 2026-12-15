@@ -133,7 +133,7 @@ pub(crate) fn main() -> iced::Result {
     #[cfg(all(target_os = "linux", feature = "wpe"))]
     if std::path::Path::new("/.flatpak-info").is_file()
         && let Err(error) = enzui_webkit::ffi::deployment::configure_flatpak_application(
-            "org.enzim.Browser",
+            "dev.enzim.Browser",
             "/app/lib/wpe-extensions",
         )
     {
@@ -528,7 +528,7 @@ pub(crate) fn main() -> iced::Result {
             windows::Windows::view,
         )
         .settings(iced::Settings {
-            id: Some("org.enzim.Browser".into()),
+            id: Some("dev.enzim.Browser".into()),
             ..Default::default()
         })
         .title(windows::Windows::title)

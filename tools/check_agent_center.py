@@ -39,7 +39,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import benchmark_sites  # noqa: E402  (the path above is what makes it importable)
 
-APP_ID = 'org.enzim.Browser'
+APP_ID = 'dev.enzim.Browser'
 PAGES = {
     '/form': '''<!doctype html><meta charset=utf-8><title>Form</title>
 <h1>Order</h1>

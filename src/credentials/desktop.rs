@@ -53,7 +53,7 @@ impl DesktopUnlock {
             Sha256::digest(path.as_os_str().as_encoded_bytes())
         );
         Self {
-            key: CredentialKey::new("org.enzim.Browser", owner, label),
+            key: CredentialKey::new("dev.enzim.Browser", owner, label),
             active,
             client: None,
             context: DesktopContext::default(),
@@ -91,7 +91,7 @@ impl DesktopUnlock {
                 .block_on(async {
                     tokio::time::timeout(
                         Duration::from_secs(5),
-                        connect_for_app_with_mutation_owner("org.enzim.Browser"),
+                        connect_for_app_with_mutation_owner("dev.enzim.Browser"),
                     )
                     .await
                 })

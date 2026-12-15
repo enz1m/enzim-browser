@@ -1,5 +1,5 @@
 //! The browser's own look: what the Appearance popup edits, kept in the
-//! application's theme file (`<config>/enzui/org.enzim.Browser.toml`).
+//! application's theme file (`<config>/enzui/dev.enzim.Browser.toml`).
 //!
 //! Every setting is a token of the shared theme schema, so the file stays one
 //! any enzUI theme editor reads, and the tokens it does not set keep coming
@@ -879,7 +879,7 @@ mod tests {
     fn old_desktop_theme_link_is_removed_and_own_files_stay() {
         let root = std::env::temp_dir().join(format!("enzim-theme-link-{}", std::process::id()));
         let home = root.join("home");
-        let config = home.join(".var/app/org.enzim.Browser/config");
+        let config = home.join(".var/app/dev.enzim.Browser/config");
         std::fs::create_dir_all(config.join("enzui")).expect("sandbox config");
         let link = config.join("enzui/theme.toml");
         assert!(!remove_desktop_theme_link(&config, &home).expect("nothing there"));

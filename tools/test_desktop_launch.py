@@ -48,7 +48,7 @@ class DesktopLaunchTests(unittest.TestCase):
             text = desktop.read_text()
             self.assertIn(' %U\n', text)
             self.assertIn('application/pdf;', text)
-            self.assertIn('StartupWMClass=org.enzim.Browser\n', text)
+            self.assertIn('StartupWMClass=dev.enzim.Browser\n', text)
             wrapper = root / 'bin/enzim-browser-launch'
             self.assertTrue(wrapper.stat().st_mode & 0o111)
             self.assertIn('--binary', wrapper.read_text())

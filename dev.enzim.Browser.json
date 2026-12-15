@@ -1,5 +1,5 @@
 {
-  "id": "org.enzim.Browser",
+  "id": "dev.enzim.Browser",
   "runtime": "dev.enzim.WebKit.Platform",
   "runtime-version": "26.08-1",
   "sdk": "dev.enzim.WebKit.Sdk",
@@ -37,13 +37,13 @@
         "cargo build --release --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
         "python3 packaging/flatpak/install-app.py --cargo-messages cargo-messages.jsonl --target enzim-browser",
         "python3 tools/prepare_bitwarden.py --offline --bundle-dir packaging/flatpak/bitwarden --install-prefix /app",
-        "sed 's/enzim-browser-launch/enzim-browser/g' resources/org.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/org.enzim.Browser.desktop",
-        "install -Dm644 resources/org.enzim.Browser.svg /app/share/icons/hicolor/scalable/apps/org.enzim.Browser.svg",
-        "install -Dm644 packaging/flatpak/org.enzim.Browser.metainfo.xml /app/share/metainfo/org.enzim.Browser.metainfo.xml"
+        "sed 's/enzim-browser-launch/enzim-browser/g' resources/dev.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/dev.enzim.Browser.desktop",
+        "install -Dm644 resources/dev.enzim.Browser.svg /app/share/icons/hicolor/scalable/apps/dev.enzim.Browser.svg",
+        "install -Dm644 packaging/flatpak/dev.enzim.Browser.metainfo.xml /app/share/metainfo/dev.enzim.Browser.metainfo.xml"
       ],
       "sources": [
         {"type": "dir", "path": ".", "skip": [".git", ".flatpak-builder", "target", "work"]},
-        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.42/enzim-browser-offline-inputs-0.1.42.tar.xz", "sha256": "522f28e5705745c1e06752f17cad6bdfd58249bafd9e6d79f571a2d03db6f56f", "strip-components": 0},
+        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.43/enzim-browser-offline-inputs-0.1.43.tar.xz", "sha256": "44198199d1bb6515dd6a83b984f6c46c649c196864cac12fbb653beb35be7885", "strip-components": 0},
         {
           "type": "file",
           "url": "https://raw.githubusercontent.com/enz1m/enzim-winit/405e1caca89357f6da20eafe7ed8abc686567092/wayland-protocols/xdg-session-management-v1.xml",

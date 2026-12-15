@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.enzim.Browser</id>
+  <id>dev.enzim.Browser</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>enzim Browser</name>
@@ -9,7 +9,7 @@
     <p>Browse with horizontal or vertical tabs, separate your work in profiles and containers, and control what individual sites can access. Capture or export whole pages and manage your downloads.</p>
     <p>This is an alpha release for testing and feedback.</p>
   </description>
-  <launchable type="desktop-id">org.enzim.Browser.desktop</launchable>
+  <launchable type="desktop-id">dev.enzim.Browser.desktop</launchable>
   <developer id="dev.enzim"><name>enz1m</name></developer>
   <url type="homepage">https://github.com/enz1m/enzim-browser</url>
   <url type="bugtracker">https://github.com/enz1m/enzim-browser/issues</url>
@@ -29,6 +29,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.43" date="2026-12-15"><description><p>The app ID is now dev.enzim.Browser.</p></description></release>
     <release version="0.1.42" date="2026-12-14"><description><p>Seed fresh GStreamer registries from the prebuilt plugin cache and require the WebKit sandbox in the Flatpak launcher.</p></description></release>
     <release version="0.1.41" date="2026-12-14"><description><p>Enable newly installed extensions from Settings, save sessions without copying history, and count unfiltered history without text matching.</p></description></release>
     <release version="0.1.40" date="2026-12-14"><description><p>Open media pages sooner by reusing the installed plugin registry and bundled content filters.</p></description></release>

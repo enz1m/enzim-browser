@@ -28,15 +28,15 @@ def install(binary, data_home, bin_dir, refresh=True):
     )
     temporary.chmod(0o755)
     temporary.replace(launcher)
-    entry = (ROOT / 'resources/org.enzim.Browser.desktop').read_text()
+    entry = (ROOT / 'resources/dev.enzim.Browser.desktop').read_text()
     escaped = str(launcher).replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$')
     entry = entry.replace('Exec=enzim-browser-launch ', f'Exec="{escaped}" ')
     entry = entry.replace('TryExec=enzim-browser-launch', 'TryExec=' + str(launcher))
-    desktop = applications / 'org.enzim.Browser.desktop'
+    desktop = applications / 'dev.enzim.Browser.desktop'
     desktop.write_text(entry)
-    icon = icon_dir / 'org.enzim.Browser.svg'
+    icon = icon_dir / 'dev.enzim.Browser.svg'
     if not icon.exists():
-        shutil.copyfile(ROOT / 'resources/org.enzim.Browser.svg', icon)
+        shutil.copyfile(ROOT / 'resources/dev.enzim.Browser.svg', icon)
     validator = shutil.which('desktop-file-validate')
     if validator:
         subprocess.run([validator, str(desktop)], check=True)

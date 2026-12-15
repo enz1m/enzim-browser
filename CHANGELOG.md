@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.43
+
+- The app ID is now dev.enzim.Browser.
+
 ## 0.1.42
 
 - Seed fresh GStreamer registries from the prebuilt plugin cache.

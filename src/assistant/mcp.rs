@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// The agent identity the assistant is enrolled under, beside the browser's
 /// own app identity: the center keeps the two roles apart.
-pub(crate) const AGENT_ID: &str = "org.enzim.Browser.Assistant";
+pub(crate) const AGENT_ID: &str = "dev.enzim.Browser.Assistant";
 
 /// The tools the center's adapter offers; the browser's own functions are
 /// the assistant's directly, so the browser is left out of `enzui_apps`.

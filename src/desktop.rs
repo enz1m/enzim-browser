@@ -1,6 +1,6 @@
 use enzui_core::packaging::AppPackage;
 
-pub(crate) const APP_ID: &str = "org.enzim.Browser";
+pub(crate) const APP_ID: &str = "dev.enzim.Browser";
 pub(crate) const MIME_TYPES: &[&str] = &[
     "text/html",
     "application/xhtml+xml",
