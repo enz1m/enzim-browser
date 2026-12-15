@@ -9,8 +9,8 @@ use tokio::net::unix::pipe::Receiver;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue};
 use zbus::{Connection, Proxy};
 
-const NAME: &str = "org.enzimos.AI1";
-const PATH: &str = "/org/enzimos/AI1";
+const NAME: &str = "dev.enzim.AI1";
+const PATH: &str = "/dev/enzim/AI1";
 const MAX_REQUEST: usize = 96 * 1024;
 const MAX_STREAM: usize = 1024 * 1024;
 type Options = HashMap<String, OwnedValue>;
@@ -33,7 +33,7 @@ pub(super) fn available() -> Result<bool, String> {
                 .call_method(
                     Some(NAME),
                     PATH,
-                    Some("org.enzimos.AI1.Capabilities"),
+                    Some("dev.enzim.AI1.Capabilities"),
                     "GetCapabilities",
                     &(opts,),
                 )
@@ -126,14 +126,14 @@ pub(super) fn stream(
         // pending consent dialog, even before Complete has returned its path.
         let request = async {
             let bus = Connection::session().await.map_err(|_| unreachable())?;
-            let chat = Proxy::new(&bus, NAME, PATH, "org.enzimos.AI1.Chat")
+            let chat = Proxy::new(&bus, NAME, PATH, "dev.enzim.AI1.Chat")
                 .await
                 .map_err(|_| unreachable())?;
             let (path, output): (OwnedObjectPath, OwnedFd) = chat
                 .call("Complete", &(raw, Options::new()))
                 .await
                 .map_err(|error| error.to_string())?;
-            let request = Proxy::new(&bus, NAME, path, "org.enzimos.AI1.Request")
+            let request = Proxy::new(&bus, NAME, path, "dev.enzim.AI1.Request")
                 .await
                 .map_err(|_| unreachable())?;
             let output = Receiver::from_owned_fd(output.into()).map_err(|_| unreachable())?;
@@ -166,7 +166,7 @@ pub(super) fn stream(
                     Ok((1, _)) => return Err("The system AI request was cancelled.".into()),
                     Ok((_, result)) => return Err(failure(&result)),
                     Err(zbus::Error::MethodError(name, _, _))
-                        if name.as_str() == "org.enzimos.AI1.Error.Busy" =>
+                        if name.as_str() == "dev.enzim.AI1.Error.Busy" =>
                     {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                     }

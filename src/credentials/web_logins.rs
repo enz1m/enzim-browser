@@ -171,13 +171,13 @@ fn os(id: &str) -> bool {
 impl Scope {
     fn at(data: &Path, config: &Path) -> Self {
         let mut h = Sha256::new();
-        h.update(b"org.enzimos.WebLogins.v1\0default\0");
+        h.update(b"dev.enzim.WebLogins.v1\0default\0");
         h.update(data.as_os_str().as_encoded_bytes());
         h.update([0]);
         h.update(config.as_os_str().as_encoded_bytes());
         let profile = data_encoding::HEXLOWER.encode(&h.finalize());
         Self {
-            root: data.join("org.enzimos.WebLogins").join(&profile),
+            root: data.join("dev.enzim.WebLogins").join(&profile),
             profile,
             #[cfg(test)]
             fixture: None,
@@ -252,7 +252,7 @@ impl Scope {
     }
     fn attrs(&self) -> [(&str, &str); 3] {
         [
-            ("application", "org.enzimos.WebLogins"),
+            ("application", "dev.enzim.WebLogins"),
             ("schema", "website-only-v1"),
             ("profile", self.profile.as_str()),
         ]

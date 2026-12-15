@@ -69,7 +69,7 @@ Do not copy a stale original over a newer shared entry. There is no bulk action.
 
 The two copies of web_logins.rs must stay byte-identical. One exact match in
 the default Login collection is required. The fixed label and attributes
-(application org.enzimos.WebLogins, schema website-only-v1, hash of the default profile scope) expose existence, profile linkage and change timing, never the site
+(application dev.enzim.WebLogins, schema website-only-v1, hash of the default profile scope) expose existence, profile linkage and change timing, never the site
 or account. A provider-added binary content-type attribute is allowed. The
 secret is one versioned, bounded document (500 rows, 512 KiB), with random ID,
 title, canonical HTTPS origin, username and password only. It omits paths, URL
