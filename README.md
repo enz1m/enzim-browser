@@ -61,8 +61,8 @@ See the [privacy and filtering guide](docs/PRIVACY-DESIGN.md) for details.
 Add the enzim Apps remote and install Browser on an x86-64 Wayland desktop:
 
 ```sh
-flatpak remote-add --user --if-not-exists enzimos https://flatpak.enzim.dev/enzimos.flatpakrepo
-flatpak install --user enzimos dev.enzim.Browser
+flatpak remote-add --user --if-not-exists enzim https://flatpak.enzim.dev/enzim.flatpakrepo
+flatpak install --user enzim dev.enzim.Browser
 ```
 
 Flatpak installs the WebKit Platform from the same remote. Browser uses
