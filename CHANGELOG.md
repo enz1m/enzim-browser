@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.45
+
+- Screen readers can now see and read the app.
+
 ## 0.1.44
 
 - Integration with the desktop uses the dev.enzim service names.
