@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.46
+
+- Pages receive the physical key code (KeyboardEvent.code) for keyboard input.
+
 ## 0.1.45
 
 - Screen readers can now see and read the app.
