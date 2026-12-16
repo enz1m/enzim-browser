@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.44
+
+- Integration with the desktop uses the dev.enzim service names.
+
 ## 0.1.43
 
 - The app ID is now dev.enzim.Browser.
