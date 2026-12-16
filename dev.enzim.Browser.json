@@ -8,6 +8,7 @@
   "finish-args": [
     "--share=network",
     "--socket=wayland",
+    "--talk-name=org.a11y.Bus",
     "--socket=pulseaudio",
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
