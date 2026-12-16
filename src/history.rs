@@ -68,6 +68,10 @@ impl Range {
     }
 }
 
+/// How long a visit stays in history. Older visits are removed when the
+/// Browser starts, as other browsers do.
+pub(crate) const KEEP_MS: i64 = 90 * 86_400_000;
+
 pub(crate) struct Store {
     db: Result<Connection, String>,
 }
@@ -308,6 +312,14 @@ impl Store {
         .map(|r| r.map_err(|e| e.to_string()))
         .collect()
     }
+    pub(crate) fn expire(&self, now_ms: i64) -> Result<usize, String> {
+        self.connection()?
+            .execute(
+                "DELETE FROM visits WHERE visited_at<?1",
+                [now_ms.saturating_sub(KEEP_MS)],
+            )
+            .map_err(|e| e.to_string())
+    }
     pub(crate) fn delete(&self, id: i64) -> Result<usize, String> {
         self.connection()?
             .execute("DELETE FROM visits WHERE id=?1", [id])
@@ -392,6 +404,27 @@ mod tests {
                 .is_err()
         );
         assert_eq!(store.count("", 0).expect("rollback"), before);
+    }
+    #[test]
+    fn visits_older_than_the_retention_window_expire() {
+        let mut store = Store::open(None);
+        let now = 1_800_000_000_000;
+        store
+            .import_visits(&[
+                visit("Old", "https://old.example/", now - KEEP_MS - 1, None),
+                visit("Edge", "https://edge.example/", now - KEEP_MS, None),
+                visit("New", "https://new.example/", now - 1000, Some(7)),
+            ])
+            .expect("import");
+        assert_eq!(store.expire(now), Ok(1));
+        let titles: Vec<_> = store
+            .query("", 0)
+            .expect("query")
+            .into_iter()
+            .map(|v| v.title)
+            .collect();
+        assert_eq!(titles, ["New", "Edge"]);
+        assert_eq!(store.expire(now), Ok(0));
     }
     #[test]
     fn history_filters_delete_only_matching_dates_and_text() {

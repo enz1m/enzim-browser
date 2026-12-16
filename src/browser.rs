@@ -750,6 +750,7 @@ impl Browser {
             toasts.error("history", format!("History could not be opened: {e}"));
         }
         if history_ready {
+            let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
             saved.history = history_store.query("", 0).unwrap_or_default();
         }
         let downloads = crate::downloads::Store::from_archive(&saved.downloads);
