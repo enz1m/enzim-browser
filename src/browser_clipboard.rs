@@ -145,6 +145,7 @@ mod tests {
         let key = |key, modifiers| InputEvent::KeyPressed {
             view,
             key,
+            scancode: None,
             modifiers,
         };
         assert!(paste_shortcut(&key(
@@ -212,6 +213,7 @@ mod chrome_focus_tests {
         let _ = app.update(Message::WebViewInput(InputEvent::KeyPressed {
             view: pending.view,
             key: KeyCode::Character("fixture-key-sentinel".into()),
+            scancode: None,
             modifiers: Modifiers::NONE,
         }));
         assert_eq!(

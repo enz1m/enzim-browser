@@ -308,11 +308,13 @@ pub(super) fn run_credentials_gate(scratch: PathBuf) -> Result<serde_json::Value
         InputEvent::KeyPressed {
             view,
             key: KeyCode::Named(NamedKey::Enter),
+            scancode: None,
             modifiers: Modifiers::NONE,
         },
         InputEvent::KeyReleased {
             view,
             key: KeyCode::Named(NamedKey::Enter),
+            scancode: None,
             modifiers: Modifiers::NONE,
         },
     ] {

@@ -1024,6 +1024,7 @@ impl Windows {
                 Message::WebViewInput(InputEvent::KeyPressed {
                     view,
                     key: key.clone(),
+                    scancode: None,
                     modifiers,
                 }),
             )));
@@ -1032,6 +1033,7 @@ impl Windows {
                 Message::WebViewInput(InputEvent::KeyReleased {
                     view,
                     key,
+                    scancode: None,
                     modifiers,
                 }),
             )));

@@ -468,11 +468,13 @@ fn run_tab_memory_gate(scratch: PathBuf) -> Result<(), String> {
         InputEvent::KeyPressed {
             view: worker.view,
             key: input::KeyCode::Character("x".into()),
+            scancode: None,
             modifiers: input::Modifiers::NONE,
         },
         InputEvent::KeyReleased {
             view: worker.view,
             key: input::KeyCode::Character("x".into()),
+            scancode: None,
             modifiers: input::Modifiers::NONE,
         },
     ] {
