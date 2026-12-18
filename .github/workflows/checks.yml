@@ -1,0 +1,114 @@
+name: Rust checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: apps/enzim-browser
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: apps/enzim-browser
+          persist-credentials: false
+      - name: Check out WebKit adapter
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: enz1m/enzim-webkit-rs
+          ref: 54f565b33b585b2b275a5f30fe795eab7766825b
+          path: enzim-webkit-rs
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: "1.95.0"
+          components: rustfmt, clippy
+      - name: Install native dependencies
+        run: |
+          umask 077
+          sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev fonts-dejavu-core libcurl4-openssl-dev libssl-dev libsqlite3-dev libglib2.0-dev libsoup-3.0-dev libdrm-dev libegl1-mesa-dev libgbm-dev bubblewrap xdg-dbus-proxy libinput10 libepoxy0 libatk1.0-0 libatk-bridge2.0-0 libmanette-0.2-0 libevent-2.1-7 libseccomp2 libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libflite1 libenchant-2-2 libhyphen0 liblcms2-2 libjpeg-turbo8 libpng16-16 libwebp7 libwebpdemux2 libwebpmux3 libavif16 libharfbuzz-icu0 libgcrypt20 libtasn1-6 libxslt1.1 libxml2-16 libicu78
+      - name: Cache Cargo
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/enzim-browser/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('apps/enzim-browser/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+      - name: Cache WebKit SDK
+        id: webkit-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/enzim-webkit-sdk
+          key: webkit-v0.1.6-archlinux-x86_64-jxl-0.12.0-wpe-1.16.3-browser-deps
+      - name: Prepare WebKit SDK
+        if: steps.webkit-cache.outputs.cache-hit != 'true'
+        run: |
+          umask 077
+          mkdir -p "${{ runner.temp }}/enzim-webkit-sdk/jxl" "${{ runner.temp }}/enzim-webkit-sdk/wpe"
+          curl -fL --retry 3 -o "${{ runner.temp }}/webkit-sdk.tar.xz" https://github.com/enz1m/enzim-webkit/releases/download/v0.1.6/enzim-webkit-sdk-v0.1.6-archlinux-x86_64.tar.xz
+          printf '%s  %s\n' 5757abb52a1d1e6ccfb36f62784d292c09874f888bc46e4e4bdc7ad8bf43a9bd "${{ runner.temp }}/webkit-sdk.tar.xz" | sha256sum -c -
+          tar -xJf "${{ runner.temp }}/webkit-sdk.tar.xz" -C "${{ runner.temp }}/enzim-webkit-sdk"
+          curl -fL --retry 3 -o "${{ runner.temp }}/libjxl.pkg.tar.zst" https://archive.archlinux.org/packages/l/libjxl/libjxl-0.12.0-1-x86_64.pkg.tar.zst
+          printf '%s  %s\n' a4e0f65e8ba3a2da1cc348aad4f7f8aee1b504b824a64838fb3d9b2f75cc9449 "${{ runner.temp }}/libjxl.pkg.tar.zst" | sha256sum -c -
+          tar --zstd -xf "${{ runner.temp }}/libjxl.pkg.tar.zst" -C "${{ runner.temp }}/enzim-webkit-sdk/jxl" usr/lib
+          curl -fL --retry 3 -o "${{ runner.temp }}/webkit-runtime.tar.xz" https://github.com/enz1m/enzim-webkit/releases/download/v0.1.6/enzim-webkit-runtime-v0.1.6-archlinux-x86_64.tar.xz
+          printf '%s  %s\n' b2ecd4a0b8fd49e4d9adc871f312e7b0e9125f969cf42418c00a5e9722b234aa "${{ runner.temp }}/webkit-runtime.tar.xz" | sha256sum -c -
+          mkdir -p "${{ runner.temp }}/enzim-webkit-sdk/browser-deps"
+          tar -xJf "${{ runner.temp }}/webkit-runtime.tar.xz" -C "${{ runner.temp }}/enzim-webkit-sdk/browser-deps"
+          curl -fL --retry 3 -o "${{ runner.temp }}/libwpe.pkg.tar.zst" https://archive.archlinux.org/packages/l/libwpe/libwpe-1.16.3-1-x86_64.pkg.tar.zst
+          printf '%s  %s\n' c3bbc3eea9005f189fb448c6359f7e43fef201220bdd1f4e056040362590bac7 "${{ runner.temp }}/libwpe.pkg.tar.zst" | sha256sum -c -
+          tar --zstd -xf "${{ runner.temp }}/libwpe.pkg.tar.zst" -C "${{ runner.temp }}/enzim-webkit-sdk/wpe" usr/lib usr/include
+      - name: Install WebKit SDK
+        run: |
+          umask 022
+          sdk="${{ runner.temp }}/enzim-webkit-sdk"
+          runtime="$sdk/browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64"
+          sudo cp -R --no-preserve=all "$sdk/jxl/usr/lib/." /usr/lib/
+          sudo cp -R --no-preserve=all "$sdk/wpe/usr/lib/." /usr/lib/
+          sudo install -d -m 755 /usr/lib/gstreamer-1.0
+          sudo install -m 644 "$runtime/lib/gstreamer-1.0/libgstplayback.so" /usr/lib/gstreamer-1.0/libgstplayback.so
+          mkdir -p "${{ github.workspace }}/browser-deps"
+          ln -sfn "$runtime" "${{ github.workspace }}/browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64"
+      - name: Prepare pinned connector
+        run: |
+          umask 077
+          curl -fL --retry 3 -o "${{ runner.temp }}/bitwarden.zip" https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-oss-linux-2026.10.1.zip
+          curl -fL --retry 3 -o "${{ runner.temp }}/bitwarden-source.tar.gz" https://codeload.github.com/bitwarden/clients/tar.gz/91214c3b978edb5496a32a946451960fe7d44531
+          python3 tools/prepare_bitwarden.py --archive "${{ runner.temp }}/bitwarden.zip" --source-archive "${{ runner.temp }}/bitwarden-source.tar.gz" --bundle-dir "${{ github.workspace }}/browser-deps/bitwarden-2026.10.1/linux-x86_64"
+      - name: Check formatting
+        run: |
+          umask 077
+          chmod 700 "${{ runner.temp }}"
+          mkdir -p "${{ runner.temp }}/enzim-browser-tests"
+          chmod 700 "${{ runner.temp }}/enzim-browser-tests"
+          cargo fmt --all -- --check
+        env:
+          TMPDIR: ${{ runner.temp }}/enzim-browser-tests
+      - name: Run Clippy
+        run: |
+          umask 077
+          CARGO_BUILD_JOBS=1 "${{ runner.temp }}/enzim-webkit-sdk/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env" systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- cargo clippy --locked --all-targets --all-features -- -D warnings
+        env:
+          PKG_CONFIG_PATH: ${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          LIBRARY_PATH: ${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib
+          LD_LIBRARY_PATH: ${{ runner.temp }}/enzim-webkit-sdk/jxl/usr/lib:${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib
+          TMPDIR: ${{ runner.temp }}/enzim-browser-tests
+      - name: Run tests
+        run: |
+          umask 077
+          "${{ runner.temp }}/enzim-webkit-sdk/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env" ./tools/test
+        env:
+          PKG_CONFIG_PATH: ${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          LIBRARY_PATH: ${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib
+          LD_LIBRARY_PATH: ${{ runner.temp }}/enzim-webkit-sdk/jxl/usr/lib:${{ runner.temp }}/enzim-webkit-sdk/wpe/usr/lib
+          TMPDIR: ${{ runner.temp }}/enzim-browser-tests

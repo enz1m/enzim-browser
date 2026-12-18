@@ -22,6 +22,19 @@ impl App {
                 if self.browser.panel != crate::browser::Panel::Find { self.browser.panel = crate::browser::Panel::None; }
             }
             Message::BrowserGo => {
+                if self.address.trim().starts_with("enzim-extension:") {
+                    let Some(request) =
+                        crate::extensions::store::Request::parse(self.address.trim())
+                    else {
+                        self.browser
+                            .toasts
+                            .error("extensions", "Invalid store link.");
+                        return task;
+                    };
+                    return self.browser_command(crate::browser::Command::Extension(
+                        crate::browser::extensions_ui::ExtensionCommand::Store(request),
+                    ));
+                }
                 let chosen = self.selected_address_suggestion();
                 if chosen.is_some() || !self.address.trim().is_empty() {
                     if self.address == "enzim://qa" && std::env::var_os("ENZIM_QA").is_some() {

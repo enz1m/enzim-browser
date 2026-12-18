@@ -244,14 +244,13 @@ address to a third party: on the person's request it opens
 `translate.google.com/translate` with the address of the page on show. Nothing
 is sent otherwise, and nothing of the page's content is sent by the browser.
 
-The source of a page shown by **View page source**, a Reader view, and the PDF
-of a page on its way to a printer are written to a user-private runtime
-directory. The print file is removed when `lp` returns. Source and Reader
-copies use separate 0700 runtime folders and 0600 files. Copies are removed
-when the last tab showing them closes, including when a private window
-closes. They are omitted from the saved session. Clearing a container's
-website data also closes its copy tabs across windows that share the same
-browsing profile.
+Printing passes a read-only PDF descriptor to the desktop Print portal. PDFs
+generated for printing are held in an anonymous in-memory file. Copies for
+**View page source** and Reader use separate 0700 runtime folders and 0600
+files. Copies are removed when the last tab showing them closes, including
+when a private window closes. They are omitted from the saved session.
+Clearing a container's website data also closes its copy tabs across windows
+that share the same browsing profile.
 
 The engine writes every download into a private incoming folder (mode 0700) in
 the profile's cache. A whole download then moves to the downloads folder under

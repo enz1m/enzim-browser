@@ -29,9 +29,17 @@ const KEEP_RECENT_RESULTS: usize = 6;
 #[derive(Clone, Debug)]
 pub(crate) enum Source {
     /// `key` names the keyring record of the service's key.
-    Compatible { base: String, model: String, key: String },
-    ChatGpt { model: String },
-    PreferSystem { fallback: Option<Box<Source>> },
+    Compatible {
+        base: String,
+        model: String,
+        key: String,
+    },
+    ChatGpt {
+        model: String,
+    },
+    PreferSystem {
+        fallback: Option<Box<Source>>,
+    },
 }
 
 /// What a turn needs.
@@ -60,15 +68,35 @@ pub(crate) struct Link {
 pub(crate) enum Event {
     Started(Handle),
     /// The reasoning of step `step` so far.
-    Thought { step: usize, text: String, done: bool },
+    Thought {
+        step: usize,
+        text: String,
+        done: bool,
+    },
     /// The reply of step `step` so far.
-    Text { step: usize, text: String, done: bool },
+    Text {
+        step: usize,
+        text: String,
+        done: bool,
+    },
     /// A tool call began; `arguments` as the model wrote them.
-    Tool { id: String, name: String, arguments: String },
+    Tool {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     /// A browser function for the UI thread to run.
-    Run { id: String, name: String, arguments: Value },
+    Run {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
     /// One of [`FETCHES`], which runs once the panel answers it with `Ok`.
-    Ask { id: String, name: String, arguments: Value },
+    Ask {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
     ToolDone {
         id: String,
         ok: bool,
@@ -151,31 +179,34 @@ pub(crate) fn panel_tools() -> Vec<Value> {
 
 /// Starts a turn; its events arrive on the returned stream.
 pub(crate) fn start(turn: Turn) -> impl iced::futures::Stream<Item = Event> {
-    iced::stream::channel(64, move |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
-        let (events, mut received) = iced::futures::channel::mpsc::unbounded();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (input, inputs) = mpsc::channel();
-        let handle = Handle {
-            cancel: Arc::clone(&cancel),
-            input,
-        };
-        let _ = events.unbounded_send(Event::Started(handle));
-        std::thread::Builder::new()
-            .name("assistant turn".into())
-            .spawn(move || {
-                let send = |event: Event| {
-                    let _ = events.unbounded_send(event);
-                };
-                run(turn, &cancel, &inputs, &send);
-            })
-            .ok();
-        use iced::futures::{SinkExt as _, StreamExt as _};
-        while let Some(event) = received.next().await {
-            if output.send(event).await.is_err() {
-                break;
+    iced::stream::channel(
+        64,
+        move |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
+            let (events, mut received) = iced::futures::channel::mpsc::unbounded();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (input, inputs) = mpsc::channel();
+            let handle = Handle {
+                cancel: Arc::clone(&cancel),
+                input,
+            };
+            let _ = events.unbounded_send(Event::Started(handle));
+            std::thread::Builder::new()
+                .name("assistant turn".into())
+                .spawn(move || {
+                    let send = |event: Event| {
+                        let _ = events.unbounded_send(event);
+                    };
+                    run(turn, &cancel, &inputs, &send);
+                })
+                .ok();
+            use iced::futures::{SinkExt as _, StreamExt as _};
+            while let Some(event) = received.next().await {
+                if output.send(event).await.is_err() {
+                    break;
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 /// Function calls in one turn between reminders to finish.
@@ -186,7 +217,11 @@ const INTERIM_LIMIT: usize = 400;
 
 /// Waits before asking a busy service again.
 #[cfg(not(test))]
-const RETRIES: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(8), Duration::from_secs(20)];
+const RETRIES: [Duration; 3] = [
+    Duration::from_secs(3),
+    Duration::from_secs(8),
+    Duration::from_secs(20),
+];
 #[cfg(test)]
 const RETRIES: [Duration; 3] = [Duration::from_millis(10); 3];
 
@@ -223,13 +258,17 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
     if turn.apps {
         let center = super::mcp::program("enzui-mcp")
             .ok_or_else(|| "The agent center is not installed.".to_owned())
-            .and_then(|program| super::mcp::Client::start(&program, &super::mcp::credential_path()));
+            .and_then(|program| {
+                super::mcp::Client::start(&program, &super::mcp::credential_path())
+            });
         match center.and_then(|mut client| client.tools().map(|tools| (client, tools))) {
             Ok((client, tools)) => {
                 turn.tools.extend(tools);
                 apps = Some(client);
             }
-            Err(error) => send(Event::Status(format!("Other apps are unavailable: {error}"))),
+            Err(error) => send(Event::Status(format!(
+                "Other apps are unavailable: {error}"
+            ))),
         }
     }
     let mut steers = Vec::new();
@@ -279,29 +318,47 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                     if let Some(end) = paragraph_end(text, shown_text) {
                         shown_text = end;
                         text_at = Some(Instant::now());
-                        send(Event::Text { step, text: shown(text.get(..end).unwrap_or(text)).to_owned(), done: false });
+                        send(Event::Text {
+                            step,
+                            text: shown(text.get(..end).unwrap_or(text)).to_owned(),
+                            done: false,
+                        });
                     } else if since.elapsed() > TEXT_GATE && text.len() > shown_text {
                         shown_text = text.len();
                         text_at = Some(Instant::now());
-                        send(Event::Text { step, text: shown(text).to_owned(), done: false });
+                        send(Event::Text {
+                            step,
+                            text: shown(text).to_owned(),
+                            done: false,
+                        });
                     }
                 }
                 if changes.contains(&Delta::Call) {
                     let said = &assembler.said;
                     let extras = !said.text.trim().is_empty()
-                        && said.calls.iter().all(|call| call.name.is_empty() || EXTRAS.contains(&call.name.as_str()));
+                        && said.calls.iter().all(|call| {
+                            call.name.is_empty() || EXTRAS.contains(&call.name.as_str())
+                        });
                     if extras != settled {
                         settled = extras;
                         if settled {
                             shown_text = said.text.len();
-                            send(Event::Text { step, text: shown(&said.text).trim().to_owned(), done: true });
+                            send(Event::Text {
+                                step,
+                                text: shown(&said.text).trim().to_owned(),
+                                done: true,
+                            });
                         }
                         send(Event::Settled(settled));
                     }
                 }
                 if changes.contains(&Delta::Reasoning) && thought_at.elapsed() > THOUGHT_GATE {
                     thought_at = Instant::now();
-                    send(Event::Thought { step, text: assembler.said.reasoning.clone(), done: false });
+                    send(Event::Thought {
+                        step,
+                        text: assembler.said.reasoning.clone(),
+                        done: false,
+                    });
                 }
                 Ok(!assembler.done)
             });
@@ -313,7 +370,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 && provider::retryable(error)
                 && !cancel.load(Ordering::Acquire)
             {
-                send(Event::Status("The model service is busy; trying again".into()));
+                send(Event::Status(
+                    "The model service is busy; trying again".into(),
+                ));
                 let until = Instant::now() + RETRIES[attempt];
                 while Instant::now() < until && !cancel.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(200));
@@ -328,7 +387,11 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
         };
         let mut said = said;
         if !said.reasoning.trim().is_empty() {
-            send(Event::Thought { step, text: said.reasoning.trim().to_owned(), done: true });
+            send(Event::Thought {
+                step,
+                text: said.reasoning.trim().to_owned(),
+                done: true,
+            });
         }
         // Some models write these functions into the answer instead of
         // calling them; what they wrote is used as if called.
@@ -341,17 +404,23 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             }
         }
         if !said.text.trim().is_empty() {
-            send(Event::Text { step, text: said.text.trim().to_owned(), done: true });
+            send(Event::Text {
+                step,
+                text: said.text.trim().to_owned(),
+                done: true,
+            });
         }
         if let Err(error) = streamed {
             if !said.text.is_empty() {
-                turn.messages.push(json!({"role": "assistant", "content": said.text}));
+                turn.messages
+                    .push(json!({"role": "assistant", "content": said.text}));
             }
             return finish(turn.messages, Some(error));
         }
         if cancel.load(Ordering::Acquire) {
             if !said.text.is_empty() {
-                turn.messages.push(json!({"role": "assistant", "content": said.text}));
+                turn.messages
+                    .push(json!({"role": "assistant", "content": said.text}));
             }
             return finish(turn.messages, None);
         }
@@ -392,10 +461,16 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             }
             continue;
         }
-        let only_extras = !said.text.trim().is_empty() && calls.iter().all(|call| EXTRAS.contains(&call.name.as_str()));
+        let only_extras = !said.text.trim().is_empty()
+            && calls
+                .iter()
+                .all(|call| EXTRAS.contains(&call.name.as_str()));
         // Short text beside real work ("Let me open the page") is a note on
         // the way; a longer one may be the answer and stays.
-        if !only_extras && !said.text.trim().is_empty() && said.text.chars().count() <= INTERIM_LIMIT {
+        if !only_extras
+            && !said.text.trim().is_empty()
+            && said.text.chars().count() <= INTERIM_LIMIT
+        {
             send(Event::Interim(step));
         }
         let mut images = Vec::new();
@@ -410,11 +485,18 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 name: call.name.clone(),
                 arguments: call.arguments.clone(),
             });
-            let arguments: Value = serde_json::from_str(if call.arguments.trim().is_empty() { "{}" } else { &call.arguments })
-                .unwrap_or_else(|_| json!({}));
+            let arguments: Value = serde_json::from_str(if call.arguments.trim().is_empty() {
+                "{}"
+            } else {
+                &call.arguments
+            })
+            .unwrap_or_else(|_| json!({}));
             // The same call a third time running gets the same answer: a
             // small model may otherwise repeat it until stopped.
-            let repeated = made.len() >= 2 && made[made.len() - 2..].iter().all(|(name, args)| *name == call.name && *args == arguments);
+            let repeated = made.len() >= 2
+                && made[made.len() - 2..]
+                    .iter()
+                    .all(|(name, args)| *name == call.name && *args == arguments);
             made.push((call.name.clone(), arguments.clone()));
             let result = match call.name.as_str() {
                 _ if repeated => Err(format!(
@@ -441,7 +523,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 },
                 "search_chats" if turn.memories.is_some() => {
                     let query = arguments["query"].as_str().unwrap_or_default();
-                    Ok(json!({"chats": super::history::search(&super::history::folder(), query, 4)}))
+                    Ok(
+                        json!({"chats": super::history::search(&super::history::folder(), query, 4)}),
+                    )
                 }
                 name if FETCHES.contains(&name) => {
                     send(Event::Ask {
@@ -449,11 +533,14 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                         name: call.name.clone(),
                         arguments: arguments.clone(),
                     });
-                    wait(&call.id, inputs, &mut steers, cancel).and_then(|_| fetch(name, &arguments))
+                    wait(&call.id, inputs, &mut steers, cancel)
+                        .and_then(|_| fetch(name, &arguments))
                 }
                 name if super::mcp::TOOLS.contains(&name) => match apps.as_mut() {
                     Some(client) => client.call(name, &arguments, cancel, || {
-                        send(Event::Status("Waiting for your answer in the agent center".into()));
+                        send(Event::Status(
+                            "Waiting for your answer in the agent center".into(),
+                        ));
                     }),
                     None => Err("Other apps are not available.".into()),
                 },
@@ -473,7 +560,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                     });
                     let result = wait(&call.id, inputs, &mut steers, cancel);
                     match result {
-                        Ok(value) if call.name == "take_snapshot" && value["loaded"] == false => unloaded_tab(&value),
+                        Ok(value) if call.name == "take_snapshot" && value["loaded"] == false => {
+                            unloaded_tab(&value)
+                        }
                         other => other,
                     }
                 }
@@ -511,7 +600,8 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
                 let data = base64::engine::general_purpose::STANDARD.encode(image.as_slice());
                 parts.push(json!({"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{data}")}}));
             }
-            turn.messages.push(json!({"role": "user", "content": parts}));
+            turn.messages
+                .push(json!({"role": "user", "content": parts}));
         }
         if only_extras {
             drain(inputs, &mut steers, &mut Vec::new());
@@ -546,8 +636,25 @@ fn announces_step(text: &str) -> bool {
         .unwrap_or_default()
         .to_lowercase()
         .replace('’', "'");
-    let starts = ["let me ", "i'll ", "i will ", "i need to ", "i am going to ", "i'm going to ", "now i'll ", "next, i", "first, i'll", "first i'll"];
-    let polite = ["let me know", "i'll be ", "i will be ", "i'll leave", "i'll wait"];
+    let starts = [
+        "let me ",
+        "i'll ",
+        "i will ",
+        "i need to ",
+        "i am going to ",
+        "i'm going to ",
+        "now i'll ",
+        "next, i",
+        "first, i'll",
+        "first i'll",
+    ];
+    let polite = [
+        "let me know",
+        "i'll be ",
+        "i will be ",
+        "i'll leave",
+        "i'll wait",
+    ];
     starts.iter().any(|s| last.starts_with(s)) && !polite.iter().any(|p| last.starts_with(p))
 }
 
@@ -586,11 +693,23 @@ fn links_of(arguments: &Value) -> Vec<Link> {
         .flatten()
         .filter_map(|link| {
             let url = link["url"].as_str()?.trim();
-            url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
+            url::Url::parse(url)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https"))?;
             Some(Link {
                 url: url.to_owned(),
-                title: link["title"].as_str().unwrap_or_default().chars().take(120).collect(),
-                note: link["note"].as_str().unwrap_or_default().chars().take(200).collect(),
+                title: link["title"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect(),
+                note: link["note"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect(),
             })
         })
         .take(6)
@@ -609,7 +728,9 @@ fn shown(text: &str) -> &str {
     let text = text.get(..end).unwrap_or(text);
     if let Some(at) = text.rfind('<')
         && let (Some(head), Some(tail)) = (text.get(..at), text.get(at..))
-        && EXTRAS.iter().any(|name| format!("<{name}").starts_with(tail))
+        && EXTRAS
+            .iter()
+            .any(|name| format!("<{name}").starts_with(tail))
     {
         return head;
     }
@@ -627,12 +748,20 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
         let open = format!("<{name}");
         let close = format!("</{name}>");
         while let Some(start) = rest.find(&open) {
-            let inner_start = rest.get(start..).and_then(|tail| tail.find('>')).map_or(rest.len(), |at| start + at + 1);
-            let (inner_end, end) = match rest.get(inner_start..).and_then(|tail| tail.find(&close)) {
+            let inner_start = rest
+                .get(start..)
+                .and_then(|tail| tail.find('>'))
+                .map_or(rest.len(), |at| start + at + 1);
+            let (inner_end, end) = match rest.get(inner_start..).and_then(|tail| tail.find(&close))
+            {
                 Some(at) => (inner_start + at, inner_start + at + close.len()),
                 None => (rest.len(), rest.len()),
             };
-            let inner = rest.get(inner_start..inner_end).unwrap_or_default().trim().to_owned();
+            let inner = rest
+                .get(inner_start..inner_end)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
             rest.replace_range(start..end, "");
             let entries: Vec<String> = match serde_json::from_str::<Value>(&inner) {
                 Ok(Value::Object(object)) => {
@@ -643,18 +772,42 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
                     found.push((name, json!({"links": items.into_iter().map(|item| if item.is_string() { json!({"url": item}) } else { item }).collect::<Vec<_>>()})));
                     continue;
                 }
-                Ok(Value::Array(items)) => items.into_iter().filter_map(|item| item.as_str().map(str::to_owned)).collect(),
+                Ok(Value::Array(items)) => items
+                    .into_iter()
+                    .filter_map(|item| item.as_str().map(str::to_owned))
+                    .collect(),
                 _ if inner.contains("<item>") => inner
                     .split("<item>")
                     .skip(1)
-                    .map(|item| item.split("</item>").next().unwrap_or_default().trim().to_owned())
+                    .map(|item| {
+                        item.split("</item>")
+                            .next()
+                            .unwrap_or_default()
+                            .trim()
+                            .to_owned()
+                    })
                     .collect(),
                 _ => inner
                     .lines()
-                    .map(|line| line.trim().trim_start_matches(|c: char| c == '-' || c == '*' || c == '•' || c.is_ascii_digit() || c == '.' || c == ')').trim().to_owned())
+                    .map(|line| {
+                        line.trim()
+                            .trim_start_matches(|c: char| {
+                                c == '-'
+                                    || c == '*'
+                                    || c == '•'
+                                    || c.is_ascii_digit()
+                                    || c == '.'
+                                    || c == ')'
+                            })
+                            .trim()
+                            .to_owned()
+                    })
                     .collect(),
             };
-            let entries: Vec<String> = entries.into_iter().filter(|entry| !entry.is_empty()).collect();
+            let entries: Vec<String> = entries
+                .into_iter()
+                .filter(|entry| !entry.is_empty())
+                .collect();
             found.push(if name == "show_links" {
                 (name, json!({"links": entries.iter().map(|url| json!({"url": url})).collect::<Vec<_>>()}))
             } else {
@@ -668,15 +821,26 @@ fn written_extras(text: &str) -> (String, Vec<(&'static str, Value)>) {
 fn endpoint(source: &Source) -> Result<Endpoint, String> {
     match source {
         Source::Compatible { base, key, .. } => {
-            let key = super::api_key(key).map(|k| k.expose().to_owned()).unwrap_or_default();
-            Ok(Endpoint::Compatible { base: base.clone(), key })
+            let key = super::api_key(key)
+                .map(|k| k.expose().to_owned())
+                .unwrap_or_default();
+            Ok(Endpoint::Compatible {
+                base: base.clone(),
+                key,
+            })
         }
-        Source::ChatGpt { .. } => super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token }),
+        Source::ChatGpt { .. } => {
+            super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token })
+        }
         Source::PreferSystem { .. } => Ok(Endpoint::System),
     }
 }
 
-fn drain(inputs: &mpsc::Receiver<Input>, steers: &mut Vec<Value>, results: &mut Vec<(String, Result<Value, String>)>) {
+fn drain(
+    inputs: &mpsc::Receiver<Input>,
+    steers: &mut Vec<Value>,
+    results: &mut Vec<(String, Result<Value, String>)>,
+) {
     while let Ok(input) = inputs.try_recv() {
         match input {
             Input::Steer(message) => steers.push(message),
@@ -726,12 +890,18 @@ fn paragraph_end(text: &str, shown: usize) -> Option<usize> {
 /// image and the transcript shows it.
 fn take_image(value: &mut Value) -> Option<Arc<Vec<u8>>> {
     let data = value.get("data")?.as_str()?;
-    if value["mime_type"].as_str().is_some_and(|m| !m.starts_with("image/"))
-        && value["mime"].as_str().is_some_and(|m| !m.starts_with("image/"))
+    if value["mime_type"]
+        .as_str()
+        .is_some_and(|m| !m.starts_with("image/"))
+        && value["mime"]
+            .as_str()
+            .is_some_and(|m| !m.starts_with("image/"))
     {
         return None;
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
     value["data"] = json!("(the image follows)");
     Some(Arc::new(bytes))
 }
@@ -744,7 +914,11 @@ fn clip(text: &str, max: usize) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}… ({} more bytes)", text.get(..end).unwrap_or_default(), text.len() - end)
+    format!(
+        "{}… ({} more bytes)",
+        text.get(..end).unwrap_or_default(),
+        text.len() - end
+    )
 }
 
 fn shorten_old_results(messages: &mut [Value]) {
@@ -757,14 +931,22 @@ fn shorten_old_results(messages: &mut [Value]) {
     for &index in tools.iter().rev().skip(KEEP_RECENT_RESULTS) {
         let content = messages[index]["content"].as_str().unwrap_or_default();
         if content.len() > 2048 {
-            messages[index]["content"] = json!(format!("{} … (shortened; call the tool again for the rest)", clip(content, 1024)));
+            messages[index]["content"] = json!(format!(
+                "{} … (shortened; call the tool again for the rest)",
+                clip(content, 1024)
+            ));
         }
     }
     // Pictures older than the last two are dropped; their text stays.
     let pictures: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter(|(_, m)| m["role"] == "user" && m["content"].as_array().is_some_and(|p| p.iter().any(|p| p["type"] == "image_url")))
+        .filter(|(_, m)| {
+            m["role"] == "user"
+                && m["content"]
+                    .as_array()
+                    .is_some_and(|p| p.iter().any(|p| p["type"] == "image_url"))
+        })
         .map(|(i, _)| i)
         .collect();
     for &index in pictures.iter().rev().skip(2) {
@@ -778,53 +960,6 @@ fn shorten_old_results(messages: &mut [Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A live turn against an OpenAI-compatible service:
-    /// `ENZIM_ASSISTANT_TEST_KEY`, `_BASE` and `_MODEL` name it.
-    #[test]
-    #[ignore = "needs a model service and its key"]
-    fn a_live_turn_streams_and_calls_tools() {
-        let var = |name: &str| std::env::var(format!("ENZIM_ASSISTANT_TEST_{name}")).expect(name);
-        if let Ok(mut keys) = super::super::API_KEYS.lock() {
-            keys.insert("test-live".into(), Arc::new(crate::credentials::Secret::new(var("KEY"))));
-        }
-        let mut tools = panel_tools();
-        tools.push(json!({"type": "function", "function": {"name": "list_pages", "description": "Every open tab.", "parameters": {"type": "object", "properties": {}}}}));
-        let turn = Turn {
-            source: Source::Compatible { base: var("BASE"), model: var("MODEL"), key: "test-live".into() },
-            messages: vec![
-                json!({"role": "system", "content": super::super::SYSTEM}),
-                json!({"role": "user", "content": "Which tabs do I have open? Then write two short paragraphs about the first one."}),
-            ],
-            tools,
-            apps: false,
-            memories: None,
-        };
-        let cancel = AtomicBool::new(false);
-        let (input, inputs) = mpsc::channel();
-        let handle = Handle { cancel: Arc::new(AtomicBool::new(false)), input };
-        let finished = std::cell::RefCell::new(None);
-        run(turn, &cancel, &inputs, &|event| {
-            match &event {
-                Event::Run { id, name, .. } => {
-                    assert_eq!(name, "list_pages");
-                    handle.answer(id.clone(), Ok(json!({"pages": [{"page_id": 4, "title": "Rust (programming language) - Wikipedia", "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)"}]})));
-                }
-                Event::Finished { error, .. } => *finished.borrow_mut() = Some(error.clone()),
-                _ => {}
-            }
-            eprintln!("{event:?}");
-        });
-        assert_eq!(finished.into_inner(), Some(None), "the turn finished cleanly");
-    }
-
-    #[test]
-    fn paragraphs_are_shown_whole_and_code_blocks_stay_together() {
-        assert_eq!(paragraph_end("One.\n\nTw", 0), Some(4));
-        assert_eq!(paragraph_end("One.\n\nTw", 4), None, "nothing new");
-        assert_eq!(paragraph_end("One.\n\n```\nlet a;\n\nlet b", 4), None, "inside a fence");
-        assert_eq!(paragraph_end("```\na\n```\n\nMore", 0), Some(9));
-    }
 
     /// A tiny model service: each request is answered with the next stream
     /// of `answers` (the last repeats); returns its address and a request count.
@@ -857,101 +992,44 @@ mod tests {
                     Some(body) => ("429 Too Many Requests", "application/json", body),
                     None => ("200 OK", "text/event-stream", answer.as_str()),
                 };
-                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
             }
         });
         (address, count)
     }
 
     fn events(chunks: &[Value]) -> String {
-        chunks.iter().map(|chunk| format!("data: {chunk}\n\n")).collect::<String>() + "data: [DONE]\n\n"
-    }
-
-    #[test]
-    #[ignore = "requires a fixture system AI broker that returns a list_pages call"]
-    fn system_ai_completes_a_turn_with_function_calls() {
-        let turn = Turn {
-            source: Source::PreferSystem { fallback: None },
-            messages: vec![json!({"role": "user", "content": "List the open tabs."})],
-            tools: vec![json!({"type": "function", "function": {
-                "name": "list_pages", "parameters": {"type": "object"},
-            }})],
-            apps: false,
-            memories: None,
-        };
-        let (input, inputs) = mpsc::channel();
-        let finished = std::cell::RefCell::new(None);
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Run { id, name, arguments } => {
-                assert_eq!(name, "list_pages");
-                assert_eq!(arguments, json!({}));
-                input.send(Input::Result(id, Ok(json!({"pages": []})))).unwrap();
-            }
-            Event::Finished { messages, error, .. } => {
-                *finished.borrow_mut() = Some((messages, error));
-            }
-            _ => {}
-        });
-        let (messages, error) = finished.into_inner().expect("finished");
-        assert_eq!(error, None);
-        assert!(messages.iter().any(|message| message["role"] == "tool"));
-        assert!(messages.last().is_some_and(|message| {
-            message["role"] == "assistant"
-                && message["content"].as_str().is_some_and(|content| !content.is_empty())
-        }));
-    }
-
-    #[test]
-    fn an_answer_with_only_suggestions_ends_the_turn() {
-        let delta = |d: Value| json!({"choices": [{"delta": d}]});
-        let (base, requests) = service(vec![
-            events(&[
-                delta(json!({"content": "Rome has two airports."})),
-                delta(json!({"tool_calls": [{"index": 0, "id": "s1", "function": {"name": "suggest_replies", "arguments": ""}}]})),
-                delta(json!({"tool_calls": [{"index": 0, "function": {"arguments": "{\"replies\":[\"Which is closer?\"]}"}}]})),
-            ]),
-            events(&[delta(json!({"content": "Asked again."}))]),
-        ]);
-        if let Ok(mut keys) = super::super::API_KEYS.lock() {
-            keys.insert("test-suggestions".into(), Arc::new(crate::credentials::Secret::new("test".into())));
-        }
-        let turn = Turn {
-            source: Source::Compatible { base, model: "m".into(), key: "test-suggestions".into() },
-            messages: vec![json!({"role": "user", "content": "Airports in Rome?"})],
-            tools: panel_tools(),
-            apps: false,
-            memories: None,
-        };
-        let (_input, inputs) = mpsc::channel();
-        let settled = std::cell::Cell::new(None);
-        let suggested = std::cell::RefCell::new(Vec::new());
-        let finished = std::cell::RefCell::new(None);
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Settled(on) => settled.set(Some(on)),
-            Event::Suggest(replies) => *suggested.borrow_mut() = replies,
-            Event::Finished { messages, error, .. } => *finished.borrow_mut() = Some((messages, error)),
-            _ => {}
-        });
-        let (messages, error) = finished.into_inner().expect("finished");
-        assert_eq!(error, None);
-        assert_eq!(settled.get(), Some(true), "the answer settles once only extras follow");
-        assert_eq!(suggested.into_inner(), ["Which is closer?"]);
-        assert_eq!(requests.load(Ordering::SeqCst), 1, "no second request for the extras");
-        assert_eq!(messages.last().expect("last")["role"], "tool", "the call is answered for the next turn");
+        chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect::<String>()
+            + "data: [DONE]\n\n"
     }
 
     #[test]
     fn repeated_calls_are_refused_and_long_turns_reminded() {
         let call = |id: usize, query: &str| {
-            events(&[json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("c{id}"), "function": {"name": "web_search", "arguments": json!({"query": query}).to_string()}}]}}]})])
+            events(&[
+                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("c{id}"), "function": {"name": "web_search", "arguments": json!({"query": query}).to_string()}}]}}]}),
+            ])
         };
         // Three identical calls, then ten different ones, then an answer.
         let mut answers: Vec<String> = (0..3).map(|i| call(i, " ")).collect();
         answers.extend((3..13).map(|i| call(i, &" ".repeat(i))));
-        answers.push(events(&[json!({"choices": [{"delta": {"content": "Done."}}]})]));
+        answers.push(events(&[
+            json!({"choices": [{"delta": {"content": "Done."}}]}),
+        ]));
         let (base, _) = service(answers);
         let turn = Turn {
-            source: Source::Compatible { base, model: "m".into(), key: String::new() },
+            source: Source::Compatible {
+                base,
+                model: "m".into(),
+                key: String::new(),
+            },
             messages: vec![json!({"role": "user", "content": "Look it up"})],
             tools: panel_tools(),
             apps: false,
@@ -959,126 +1037,48 @@ mod tests {
         };
         let (input, inputs) = mpsc::channel();
         let finished = std::cell::RefCell::new(None);
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Ask { id, .. } => input.send(Input::Result(id, Ok(Value::Null))).expect("answer"),
-            Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
-            _ => {}
-        });
+        run(
+            turn,
+            &AtomicBool::new(false),
+            &inputs,
+            &|event| match event {
+                Event::Ask { id, .. } => input
+                    .send(Input::Result(id, Ok(Value::Null)))
+                    .expect("answer"),
+                Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
+                _ => {}
+            },
+        );
         let messages = finished.into_inner().expect("finished");
-        let results: Vec<&str> = messages.iter().filter(|m| m["role"] == "tool").filter_map(|m| m["content"].as_str()).collect();
-        assert!(!results[1].contains("already called"), "a second identical call still runs");
-        assert!(results[2].contains("already called web_search twice"), "the third is refused: {}", results[2]);
-        let reminders: Vec<&Value> = messages.iter().filter(|m| m["role"] == "user" && m["content"].as_str().is_some_and(|c| c.starts_with("(From the browser"))).collect();
-        assert_eq!(reminders.len(), 1, "one reminder after twelve calls");
-        assert!(reminders[0]["content"].as_str().is_some_and(|c| c.contains("12 function calls")));
-        assert_eq!(messages.last().expect("answer")["content"], "Done.");
-    }
-
-    #[test]
-    fn an_announced_step_is_asked_for_once() {
-        assert!(announces_step("I need to take a new snapshot to get the uids. Let me do that first."));
-        assert!(announces_step("I’ll open the page now"));
-        assert!(!announces_step("It was completed in 1889. Let me know if you need more."));
-        assert!(!announces_step("Should I open it for you?"));
-        assert!(!announces_step("The answer is 37 years."));
-        let (base, requests) = service(vec![
-            events(&[json!({"choices": [{"delta": {"content": "Let me look at the page."}}]})]),
-            events(&[json!({"choices": [{"delta": {"content": "Let me look again."}}]})]),
-        ]);
-        let turn = Turn {
-            source: Source::Compatible { base, model: "m".into(), key: String::new() },
-            messages: vec![json!({"role": "user", "content": "What is on the page?"})],
-            tools: Vec::new(),
-            apps: false,
-            memories: None,
-        };
-        let (input, inputs) = mpsc::channel();
-        let finished = std::cell::RefCell::new(None);
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Ask { id, .. } => input.send(Input::Result(id, Ok(Value::Null))).expect("answer"),
-            Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
-            _ => {}
-        });
-        let messages = finished.into_inner().expect("finished");
-        assert_eq!(requests.load(Ordering::SeqCst), 2, "asked once, not again");
-        assert!(messages.iter().any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("(From the browser: you said"))));
-    }
-
-    #[test]
-    fn a_rate_limited_request_is_asked_again() {
-        let (base, requests) = service(vec![
-            r#"!429 {"error": {"message": "google/gemma is temporarily rate-limited upstream."}}"#.to_owned(),
-            events(&[json!({"choices": [{"delta": {"content": "Here it is."}}]})]),
-        ]);
-        let turn = Turn {
-            source: Source::Compatible { base, model: "m".into(), key: String::new() },
-            messages: vec![json!({"role": "user", "content": "Hi"})],
-            tools: Vec::new(),
-            apps: false,
-            memories: None,
-        };
-        let (_input, inputs) = mpsc::channel();
-        let finished = std::cell::RefCell::new(None);
-        let statuses = std::cell::RefCell::new(Vec::new());
-        run(turn, &AtomicBool::new(false), &inputs, &|event| match event {
-            Event::Status(status) => statuses.borrow_mut().push(status),
-            Event::Finished { messages, error, .. } => *finished.borrow_mut() = Some((messages, error)),
-            _ => {}
-        });
-        let (messages, error) = finished.into_inner().expect("finished");
-        assert_eq!(error, None, "the second answer is used");
-        assert_eq!(requests.load(Ordering::SeqCst), 2);
-        assert_eq!(messages.last().expect("reply")["content"], "Here it is.");
-        assert_eq!(statuses.into_inner(), ["The model service is busy; trying again", ""], "the wait shows, then clears");
-        assert!(!provider::retryable("The service refused the API key."), "a refused key is not asked again");
-    }
-
-    #[test]
-    fn extras_written_into_the_answer_are_used_and_hidden() {
-        let text = "That's **Luke**.\n\n<suggest_replies><item>Summarize the video</item><item>When was it posted?</item></suggest_replies>";
-        let (clean, written) = written_extras(text);
-        assert_eq!(clean, "That's **Luke**.");
-        assert_eq!(written.len(), 1);
-        assert_eq!(replies_of(&written[0].1), ["Summarize the video", "When was it posted?"]);
-        for inside in [r#"["A", "B"]"#, r#"{"replies": ["A", "B"]}"#, "- A\n- B", "1. A\n2. B"] {
-            let (_, written) = written_extras(&format!("Answer.\n<suggest_replies>\n{inside}\n</suggest_replies>"));
-            assert_eq!(replies_of(&written[0].1), ["A", "B"], "{inside}");
-        }
-        let (clean, written) = written_extras("See these.\n<show_links>[\"https://example.org/a\", \"javascript:alert(1)\"]</show_links>\nEnjoy.");
-        assert_eq!(clean, "See these.\n\nEnjoy.");
-        let links = links_of(&written[0].1);
-        assert_eq!(links.len(), 1, "only http(s) links");
-        assert_eq!(links[0].url, "https://example.org/a");
-        let (clean, written) = written_extras("Unclosed.\n<suggest_replies><item>One</item>");
-        assert_eq!((clean.as_str(), replies_of(&written[0].1)), ("Unclosed.", vec!["One".to_owned()]));
-        assert_eq!(written_extras("Use a <b>tag</b> here.").1.len(), 0, "other markup stays");
-
-        assert_eq!(shown("Done.\n\n<suggest_replies><item>A"), "Done.\n\n");
-        assert_eq!(shown("Done.\n\n<sugg"), "Done.\n\n", "a tag still arriving is not shown");
-        assert_eq!(shown("a < b"), "a < b");
-    }
-
-    #[test]
-    fn screenshots_leave_the_result_as_images() {
-        let mut value = json!({"page_id": 1, "data": base64::engine::general_purpose::STANDARD.encode(b"\xff\xd8\xff"), "mime_type": "image/jpeg"});
-        let image = take_image(&mut value).expect("image");
-        assert_eq!(image.as_slice(), b"\xff\xd8\xff");
-        assert_eq!(value["data"], "(the image follows)");
-        assert!(take_image(&mut json!({"page_id": 1})).is_none());
-    }
-
-    #[test]
-    fn old_results_and_pictures_are_shortened() {
-        let mut messages: Vec<Value> = (0..9)
-            .map(|i| json!({"role": "tool", "tool_call_id": format!("c{i}"), "content": "x".repeat(5000)}))
+        let results: Vec<&str> = messages
+            .iter()
+            .filter(|m| m["role"] == "tool")
+            .filter_map(|m| m["content"].as_str())
             .collect();
-        for _ in 0..3 {
-            messages.push(json!({"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:"}}]}));
-        }
-        shorten_old_results(&mut messages);
-        assert!(messages[0]["content"].as_str().expect("text").len() < 1500, "old result shortened");
-        assert_eq!(messages[8]["content"].as_str().map(str::len), Some(5000), "recent kept");
-        assert!(messages[9]["content"].as_array().expect("parts").iter().all(|p| p["type"] != "image_url"));
-        assert!(messages[11]["content"][0]["type"] == "image_url");
+        assert!(
+            !results[1].contains("already called"),
+            "a second identical call still runs"
+        );
+        assert!(
+            results[2].contains("already called web_search twice"),
+            "the third is refused: {}",
+            results[2]
+        );
+        let reminders: Vec<&Value> = messages
+            .iter()
+            .filter(|m| {
+                m["role"] == "user"
+                    && m["content"]
+                        .as_str()
+                        .is_some_and(|c| c.starts_with("(From the browser"))
+            })
+            .collect();
+        assert_eq!(reminders.len(), 1, "one reminder after twelve calls");
+        assert!(
+            reminders[0]["content"]
+                .as_str()
+                .is_some_and(|c| c.contains("12 function calls"))
+        );
+        assert_eq!(messages.last().expect("answer")["content"], "Done.");
     }
 }

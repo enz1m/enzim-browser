@@ -10,27 +10,27 @@ The separate SDK checkout supplies the native runtime verifier and launcher.
 
 ## Prepare the native runtime
 
-Use the [signed WebKit v0.1.1 release](https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.1).
+Use the [signed WebKit v0.1.6 release](https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.6).
 Its x86-64 archives are qualified for Arch Linux. From the workspace root,
 download and verify the native runtime and development SDK before unpacking
 them:
 
 ```sh
-mkdir -p enz_browser-deps
-cd enz_browser-deps
-gh release download v0.1.1 --repo enz1m/enzim-webkit \
+mkdir -p browser-deps
+cd browser-deps
+gh release download v0.1.6 --repo enz1m/enzim-webkit \
   --pattern 'SHA256SUMS*' \
-  --pattern 'enzim-webkit-*-v0.1.1*.tar.xz'
+  --pattern 'enzim-webkit-*-v0.1.6*.tar.xz'
 
-tar -xOf enzim-webkit-native-build-v0.1.1.tar.xz \
-  enzim-webkit-native-build-v0.1.1/release-signing-key.pub > release-signing-key.pub
+tar -xOf enzim-webkit-native-build-v0.1.6.tar.xz \
+  enzim-webkit-native-build-v0.1.6/release-signing-key.pub > release-signing-key.pub
 test "$(ssh-keygen -lf release-signing-key.pub | awk '{print $2}')" = \
   'SHA256:mdB+43CW4AixBQ3tFzDkmy56FAPog25xxCPw9KnxRmQ' &&
 printf 'enz1m %s\n' "$(cat release-signing-key.pub)" > allowed_signers &&
 ssh-keygen -Y verify -f allowed_signers -I enz1m -n file -s SHA256SUMS.sig < SHA256SUMS &&
 sha256sum --check --ignore-missing SHA256SUMS &&
-tar -xf enzim-webkit-runtime-v0.1.1-archlinux-x86_64.tar.xz &&
-tar -xf enzim-webkit-sdk-v0.1.1-archlinux-x86_64.tar.xz
+tar -xf enzim-webkit-runtime-v0.1.6-archlinux-x86_64.tar.xz &&
+tar -xf enzim-webkit-sdk-v0.1.6-archlinux-x86_64.tar.xz
 ```
 
 For other hosts, see the engine release's native build instructions and
@@ -45,7 +45,7 @@ From the browser checkout:
 ```sh
 python3 tools/prepare_bitwarden.py
 cargo fetch --locked
-../../enz_browser-deps/enzim-webkit-sdk-v0.1.1-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
+../../browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
 ./tools/browser https://example.org/
 ```
 
@@ -63,12 +63,12 @@ Install the shared SDK and Platform from enzim Apps. The Rust compiler comes
 from the Freedesktop 26.08 SDK extension on Flathub.
 
 ```sh
-flatpak remote-add --user --if-not-exists enzimos https://flatpak.enzim.dev/enzimos.flatpakrepo
-flatpak install --user enzimos dev.enzim.WebKit.Platform//26.08-1 dev.enzim.WebKit.Sdk//26.08-1
+flatpak remote-add --user --if-not-exists enzim https://flatpak.enzim.dev/enzim.flatpakrepo
+flatpak install --user enzim dev.enzim.WebKit.Platform//26.08-1 dev.enzim.WebKit.Sdk//26.08-1
 flatpak install --user flathub org.freedesktop.Sdk.Extension.rust-stable//26.08
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- \
   flatpak-builder --user --jobs=1 --sandbox --disable-rofiles-fuse \
-    --repo=repo build-flatpak org.enzim.Browser.json
+    --repo=repo build-flatpak dev.enzim.Browser.json
 ```
 
 Use a tagged Browser checkout. The manifest verifies the release snapshot of the
@@ -169,6 +169,6 @@ checkout or executable. For binary distribution, see [packaging](publishing.md).
 Check the desktop entry and launch handling:
 
 ```sh
-desktop-file-validate resources/org.enzim.Browser.desktop
+desktop-file-validate resources/dev.enzim.Browser.desktop
 ./tools/test desktop_open_with
 ```

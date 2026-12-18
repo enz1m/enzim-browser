@@ -51,7 +51,11 @@ impl Cache {
     /// Forgets every icon, on disk too.
     pub(crate) fn clear(&self) {
         self.entries.borrow_mut().clear();
-        if let Some(files) = self.directory.as_ref().and_then(|dir| std::fs::read_dir(dir).ok()) {
+        if let Some(files) = self
+            .directory
+            .as_ref()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+        {
             for file in files.flatten() {
                 let _ = std::fs::remove_file(file.path());
             }

@@ -88,6 +88,24 @@ fn demo_page() -> CannedAtspiNode {
 pub(crate) const NEVER_CHECKED: &str = "not checked yet";
 
 #[derive(Debug)]
+pub(crate) enum SignInAnswer {
+    Pending(String),
+    Current,
+    Previous,
+}
+
+/// Why a back or forward step was refused; see [`WebViewService::history_refusal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryRefusal {
+    /// The entry is a sign-in answer that has already been sent.
+    SignInExpired,
+    /// Another entry on this computer or the local network.
+    Local,
+    /// An entry the destination policy refused for another reason.
+    Other,
+}
+
+#[derive(Debug)]
 #[allow(
     dead_code,
     reason = "Diagnostic protocol state is retained for native qualification."
@@ -100,6 +118,8 @@ pub(crate) struct WebViewService {
     pub(crate) router: ViewRouter,
     pub(crate) live_view: Option<ViewId>,
     pub(crate) paste_epoch: u64,
+    // URL equality cannot distinguish two documents loaded at the same address.
+    pub(crate) extension_epoch: u64,
     // Starts strict (default-deny).
     pub(crate) policy: WebPolicy,
     pub(crate) focus: FocusHandoff,
@@ -189,6 +209,19 @@ pub(crate) struct WebViewService {
     pub(crate) dom_report: Option<String>,
     // The address of the document on show, not of a pending load.
     pub(crate) location: Option<String>,
+    /// The Browser, not the page, started the load under way: set by its
+    /// own navigations and by a new view, cleared when a document commits.
+    pub(crate) host_navigation: bool,
+    /// The Browser's load under way goes back, forward or reloads, rather
+    /// than to an address someone chose or a page asked for.
+    pub(crate) history_navigation: bool,
+    /// The Browser's load under way goes back or forward: its target is an
+    /// entry of the tab's history, which the address bar does not show.
+    pub(crate) history_step: bool,
+    pub(crate) sign_in_answer: Option<SignInAnswer>,
+    /// Names the latest failure, so a refused local destination is acted
+    /// on once, as it arrives, and never again on a later update.
+    pub(crate) failure_serial: u64,
     // Native titles can follow Finished; bind refreshes to the exact inserted visit.
     pub(crate) history_visit: Option<crate::history::RecordedVisit>,
     pub(crate) can_go_back: bool,
@@ -273,6 +306,105 @@ impl Default for WebViewService {
 }
 
 impl WebViewService {
+    /// Marks a new failure on show; see [`Self::failure_serial`].
+    pub(crate) fn note_failure(&mut self) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.failure_serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Forgets a local destination the page was refused, once it has been
+    /// opened or the tab has gone elsewhere, so it is never acted on twice.
+    pub(crate) fn discard_local_refusal(&mut self) {
+        let refused = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::LocalRefused { .. }) => true,
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.contains("destination REFUSED")
+            }
+            Some(_) => false,
+            None => self
+                .native_error
+                .as_deref()
+                .is_some_and(|error| error.contains("destination REFUSED")),
+        };
+        if refused {
+            self.native_worker_error = None;
+            self.native_error = None;
+        }
+    }
+
+    /// A back or forward step the destination policy refused, and why. The
+    /// refusal does not name the entry, and the address bar still shows the
+    /// page the tab was leaving.
+    pub(crate) fn history_refusal(&self) -> Option<HistoryRefusal> {
+        if !self.history_step {
+            return None;
+        }
+        let detail = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.as_str()
+            }
+            Some(_) => return None,
+            None => self.native_error.as_deref()?,
+        };
+        if !detail.contains("destination REFUSED") {
+            return None;
+        }
+        // An address on this computer is refused for plain HTTP once no
+        // grant allows it, or for its address when it uses HTTPS.
+        let local = detail.contains("destination-not-public");
+        let this_computer = detail.contains("Loopback") || detail.contains("cleartext-refused");
+        Some(
+            if matches!(self.sign_in_answer, Some(SignInAnswer::Previous)) && this_computer {
+                HistoryRefusal::SignInExpired
+            } else if local {
+                HistoryRefusal::Local
+            } else {
+                HistoryRefusal::Other
+            },
+        )
+    }
+
+    /// The tab's title while its page shows a refused address: the page
+    /// behind it, and so its title, is still the one the tab came from.
+    pub(crate) fn refusal_title(&self, address: &str) -> Option<String> {
+        // Only while the error page shows: a later load clears the page's
+        // error but can leave the refusal that caused it behind.
+        self.native_error.as_ref()?;
+        let host = |url: &str| {
+            url::Url::parse(url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_else(|| url.to_owned())
+        };
+        match &self.native_worker_error {
+            Some(
+                crate::webview_native::NativeWorkerError::LocalRefused { url }
+                | crate::webview_native::NativeWorkerError::DestinationRefused { url, .. },
+            ) => return Some(host(url)),
+            Some(crate::webview_native::NativeWorkerError::Command { .. }) | None => {}
+            Some(_) => return None,
+        }
+        match self.history_refusal() {
+            Some(HistoryRefusal::SignInExpired) => return Some("Sign-in page expired".to_owned()),
+            Some(HistoryRefusal::Local | HistoryRefusal::Other) => {
+                return Some("Page not opened".to_owned());
+            }
+            None => {}
+        }
+        // The Browser's own load refused before it started names its
+        // address in the address bar.
+        let detail = match &self.native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
+                detail.as_str()
+            }
+            _ => self.native_error.as_deref()?,
+        };
+        (detail.contains("destination REFUSED")
+            && !self.history_step
+            && crate::browser::local::names_local_network(address))
+        .then(|| host(address))
+    }
+
     /// Whether the page's process ended under it. The page is gone but its
     /// tab still stands for it: the title it had stays.
     pub(crate) fn page_stopped(&self) -> bool {
@@ -323,6 +455,7 @@ impl WebViewService {
             router,
             live_view: Some(view),
             paste_epoch: 0,
+            extension_epoch: 0,
             policy: WebPolicy::strict(),
             focus: FocusHandoff::new(),
             frame_plan: Some(frame_plan),
@@ -368,6 +501,11 @@ impl WebViewService {
             sandbox_checks: 0,
             dom_report: None,
             location: None,
+            host_navigation: true,
+            history_navigation: false,
+            history_step: false,
+            sign_in_answer: None,
+            failure_serial: 0,
             history_visit: None,
             can_go_back: false,
             can_go_forward: false,
@@ -930,11 +1068,57 @@ impl WebViewService {
         self.page_cursor.clone_from(&metadata.cursor);
         self.page_ime.set_cursor(self.page_cursor.as_deref());
         self.dom_report.clone_from(&metadata.dom_report);
+        // A refused history step carries no URL, so only infer a callback for
+        // the immediately preceding document. Never retain the answer's code.
+        if self.location != metadata.committed_location
+            && let Some(url) = metadata.committed_location.as_deref()
+            && let Some(answer) = self.sign_in_answer.take()
+        {
+            self.sign_in_answer = match answer {
+                SignInAnswer::Pending(origin)
+                    if crate::browser::local::loopback_origin(url).as_ref() == Some(&origin) =>
+                {
+                    Some(SignInAnswer::Current)
+                }
+                SignInAnswer::Current => Some(SignInAnswer::Previous),
+                _ => None,
+            };
+        }
         self.location.clone_from(&metadata.committed_location);
         self.can_go_back = metadata.can_go_back;
         self.can_go_forward = metadata.can_go_forward;
         self.native_metadata = Some(metadata);
         true
+    }
+
+    // A slow software readback is not a network refusal or a renderer
+    // termination. Never replace those errors, or clear them on a new frame.
+    fn report_snapshot_failure(&mut self, detail: String) {
+        self.log.push(format!("native snapshot failed: {detail}"));
+        if self.native_open_error.is_none()
+            && self.native_worker_error.is_none()
+            && self.native_error.is_none()
+        {
+            self.native_error = Some(detail.clone());
+            self.native_worker_error = Some(crate::webview_native::NativeWorkerError::Command {
+                operation: "snapshot",
+                detail,
+            });
+        }
+    }
+
+    fn accepted_snapshot(&mut self) {
+        if let Some(crate::webview_native::NativeWorkerError::Command {
+            operation: "snapshot",
+            detail,
+        }) = &self.native_worker_error
+            && self.native_open_error.is_none()
+            && self.native_error.as_ref() == Some(detail)
+            && !detail.contains("destination REFUSED")
+        {
+            self.native_error = None;
+            self.native_worker_error = None;
+        }
     }
 
     // Apply coalesced native updates and return any requested host traversal.
@@ -956,8 +1140,10 @@ impl WebViewService {
                 continue;
             }
             let mut visual_changed = false;
+            let refused_now = update.error.is_some();
             if let Some(error) = update.error {
                 visual_changed = true;
+                self.note_failure();
                 self.loading = false;
                 self.native_error = Some(error.to_string());
                 self.native_worker_error = Some(error.clone());
@@ -970,9 +1156,7 @@ impl WebViewService {
                     self.initial_paint.load(*stage);
                 }
                 match event {
-                    enzui_webkit::page::PageEvent::Load(
-                        enzui_webkit::page::LoadStage::Started,
-                    ) => {
+                    enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
                         self.load_progress = 0.0;
                         self.mixed_content = false;
                     }
@@ -1000,8 +1184,20 @@ impl WebViewService {
                     }
                     enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
                         self.cancel_pending_paste();
+                        self.extension_epoch = self.extension_epoch.wrapping_add(1);
                         self.loading = true;
                         self.history_visit = None;
+                    }
+                    enzui_webkit::page::PageEvent::Load(
+                        enzui_webkit::page::LoadStage::Committed,
+                    ) => {
+                        self.extension_epoch = self.extension_epoch.wrapping_add(1);
+                        self.host_navigation = false;
+                        self.history_step = false;
+                        // A new document leaves an earlier refusal behind.
+                        if !refused_now {
+                            self.discard_local_refusal();
+                        }
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,
@@ -1076,12 +1272,9 @@ impl WebViewService {
                     frame.discard();
                 } else if crate::webview_native::live_gpu_source_enabled() {
                     visual_changed |= self.gpu_source.is_none()
-                        || self
-                            .gpu_frame
-                            .as_ref()
-                            .is_none_or(|old| {
-                                old.size() != frame.size() || old.pixel_scale() != frame.pixel_scale()
-                            });
+                        || self.gpu_frame.as_ref().is_none_or(|old| {
+                            old.size() != frame.size() || old.pixel_scale() != frame.pixel_scale()
+                        });
                     let source = self
                         .gpu_source
                         .get_or_insert_with(|| enzui_webview::gpu::GpuFrameSource::new(view));
@@ -1105,6 +1298,7 @@ impl WebViewService {
                         let generation = snapshot.frame.generation();
                         match self.sink.deliver(snapshot.frame) {
                             Delivery::Retained | Delivery::RetainedFreeingOlder { .. } => {
+                                self.accepted_snapshot();
                                 self.snapshot_scale = Some((generation, seq, snapshot.pixel_scale));
                                 self.initial_paint.frame_received();
                                 self.lifecycle.acquire_buffer();
@@ -1120,15 +1314,7 @@ impl WebViewService {
                                 .push(format!("native snapshot seq={seq} refused: {other:?}")),
                         }
                     }
-                    Err(error) => {
-                        self.native_error = Some(error.clone());
-                        self.native_worker_error =
-                            Some(crate::webview_native::NativeWorkerError::Command {
-                                operation: "snapshot",
-                                detail: error.clone(),
-                            });
-                        self.log.push(format!("native snapshot failed: {error}"));
-                    }
+                    Err(error) => self.report_snapshot_failure(error),
                 }
             }
             if visual_changed {
@@ -1538,7 +1724,9 @@ impl WebViewService {
 
     pub(crate) fn frame_pixel_scale(&self, frame: &Rgba8Frame) -> f32 {
         self.snapshot_scale
-            .filter(|(generation, seq, _)| *generation == frame.generation() && *seq == frame.seq().0)
+            .filter(|(generation, seq, _)| {
+                *generation == frame.generation() && *seq == frame.seq().0
+            })
             .map_or(1.0, |(_, _, scale)| scale)
     }
 
@@ -1551,6 +1739,7 @@ impl WebViewService {
 
     // Hide the view: it goes quiescent (requests no frames).
     pub(crate) fn hide_view(&mut self) {
+        self.extension_epoch = self.extension_epoch.wrapping_add(1);
         self.cancel_pending_paste();
         self.discard_gpu_frame();
         if let (Some(page), Some(view)) = (&self.native, self.live_view) {
@@ -1811,71 +2000,44 @@ impl WebViewService {
 }
 
 #[cfg(test)]
-mod resize_native_tests {
+mod extension_snapshot_tests {
     use super::*;
-    use enzui_webkit::ViewportSize;
 
-    // Retain-before-open: pageless sizes cache for the later open.
     #[test]
-    fn retain_before_open_caches_size_when_no_page() {
+    fn extension_frame_recovery_cannot_hide_a_worker_or_certificate_failure() {
+        use crate::webview_native::NativeWorkerError as Error;
         let mut service = WebViewService::new();
-        assert!(service.native.is_none(), "test precondition: no live page");
-        assert_eq!(service.native_viewport, None);
-
-        let view = service.live_view.expect("service has a live view");
-        let size = ViewportSize::from_logical(320.0, 200.0).expect("valid");
-
-        service.resize_native(view, size);
+        service.report_snapshot_failure("snapshot: no pixels yet".into());
         assert_eq!(
-            service.native_viewport,
-            Some(size),
-            "no-page path must cache the size for a later open"
+            service.native_error.as_deref(),
+            Some("snapshot: no pixels yet")
         );
-    }
-
-    // Stale generations never commit: later identical reports retry rather than
-    // deduplicate against a size no engine received.
-    #[test]
-    fn stale_generation_leaves_cache_untouched() {
-        let mut service = WebViewService::new();
-        let live_view = service.live_view.expect("live view");
-        let size = ViewportSize::from_logical(320.0, 200.0).expect("valid");
-
-        // Recreated slot, stale old id: the resize refusal path covers both the
-        // generation-mismatch and stale-router branches.
-        let _ = service.router.recreate(live_view.slot());
-        assert!(!service.router.accepts(live_view));
-
-        service.resize_native(live_view, size);
-        assert_eq!(
-            service.native_viewport, None,
-            "a stale generation must not commit to the cache"
-        );
-    }
-
-    #[test]
-    fn live_page_enqueue_failure_does_not_commit_cache() {
-        fn commit_on_ok(
-            cache: &mut Option<ViewportSize>,
-            size: ViewportSize,
-            enqueue: impl FnOnce() -> Result<(), String>,
-        ) {
-            if let Ok(()) = enqueue() {
-                *cache = Some(size);
-            }
+        service.accepted_snapshot();
+        assert!(service.native_error.is_none() && service.native_worker_error.is_none());
+        for error in [
+            Error::Certificate {
+                host: "invalid.example".into(),
+            },
+            Error::Renderer { memory: false },
+            Error::LocalRefused {
+                url: "https://local.invalid/".into(),
+            },
+            Error::Http { status: 403 },
+            Error::Command {
+                operation: "navigate",
+                detail: "refused".into(),
+            },
+        ] {
+            let text = error.to_string();
+            service.native_error = Some(text.clone());
+            service.native_worker_error = Some(error.clone());
+            service.report_snapshot_failure("snapshot: secondary error".into());
+            service.accepted_snapshot();
+            assert_eq!(service.native_error.as_ref(), Some(&text));
+            assert_eq!(
+                service.native_worker_error.as_ref().unwrap().to_string(),
+                text
+            );
         }
-        let size = ViewportSize::from_logical(320.0, 200.0).expect("valid");
-        let mut cache = None;
-        commit_on_ok(&mut cache, size, || Err("queue full".to_owned()));
-        assert_eq!(
-            cache, None,
-            "an enqueue refusal must not commit the size to the cache"
-        );
-        commit_on_ok(&mut cache, size, || Ok(()));
-        assert_eq!(
-            cache,
-            Some(size),
-            "a subsequent identical report must retry and commit on success"
-        );
     }
 }

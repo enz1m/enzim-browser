@@ -39,6 +39,7 @@ pub(crate) enum Operation {
     CheckSubmission(Credential, Option<String>),
     Save(Credential),
     SaveTo(String, Credential),
+    PublishWebsite(String),
     Delete(String),
     Import(String, Vec<Credential>),
     Backup {
@@ -286,8 +287,6 @@ pub(crate) struct Service {
     automatic_unlock_blocked: Arc<AtomicBool>,
     notifications: watch::Sender<(u64, bool)>,
     feed: ChangeFeed,
-    #[cfg(test)]
-    cycles: Arc<AtomicU64>,
     generation: Arc<AtomicU64>,
     unlocked: Arc<AtomicBool>,
 }
@@ -348,11 +347,17 @@ impl Service {
         let failed = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&stopped);
-        let paths = vec![
+        let scope = super::shared::profile(&path, &settings_path);
+        let mut paths = vec![
             super::system::revision_path(&path),
             path,
             settings_path.clone(),
         ];
+        if let Some(scope) = scope
+            && super::config::load(&settings_path).is_ok_and(|s| s.web_logins)
+        {
+            paths.push(scope.marker());
+        }
         let watches = install_watches(
             &paths,
             Arc::new(ChangeSink {
@@ -376,10 +381,6 @@ impl Service {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             receiver: notifications_rx,
         };
-        #[cfg(test)]
-        let cycles = Arc::new(AtomicU64::new(0));
-        #[cfg(test)]
-        let worker_cycles = Arc::clone(&cycles);
         let generation = Arc::new(AtomicU64::new(1));
         let unlocked = Arc::new(AtomicBool::new(false));
         let identity = Arc::new(Mutex::new(ProviderState::default()));
@@ -406,8 +407,6 @@ impl Service {
                         status.store(false, Ordering::Release);
                     }
                     pending.store(false, Ordering::Release);
-                    #[cfg(test)]
-                    worker_cycles.fetch_add(1, Ordering::Relaxed);
                     if !failed.load(Ordering::Acquire)
                         && let Ok(settings) = super::config::load(&settings_path)
                         && settings.enabled
@@ -547,18 +546,12 @@ impl Service {
             automatic_unlock_blocked,
             notifications: status_notifications,
             feed,
-            #[cfg(test)]
-            cycles,
             generation,
             unlocked,
         })
     }
     pub(crate) fn subscription(&self) -> iced::Subscription<()> {
         iced::Subscription::run_with(self.feed.clone(), changes)
-    }
-    #[cfg(test)]
-    pub(super) fn test_cycles(&self) -> u64 {
-        self.cycles.load(Ordering::Relaxed)
     }
     #[cfg(test)]
     pub(super) fn test_changes(&self) -> watch::Receiver<(u64, bool)> {
@@ -696,6 +689,7 @@ fn execute(provider: &mut dyn CredentialProvider, operation: Operation) -> Resul
         Operation::ListSource(source, site) => provider
             .list_source(&source, site.as_ref())
             .map(Output::Entries),
+        Operation::PublishWebsite(id) => provider.publish_website(&id).map(|()| Output::Done),
         Operation::SaveTo(source, entry) => provider.save_to(&source, entry).map(|()| Output::Done),
         Operation::OpenDesktop { .. } => provider.desktop_unlock().map(Output::DesktopOpened),
         Operation::ForgetDesktop => provider.forget_desktop().map(|()| Output::Done),
@@ -836,8 +830,8 @@ mod authority_watch_tests {
             candidate.username = Secret::new(username.into());
             candidate.password = Secret::new(password.into());
             let id = candidate.id.clone();
-            let output =
-                execute(&mut provider, Operation::CheckSubmission(candidate, None)).expect("compare");
+            let output = execute(&mut provider, Operation::CheckSubmission(candidate, None))
+                .expect("compare");
             assert!(
                 matches!(output, Output::SubmissionChecked { id: returned, known } if returned == id && known == expected),
                 "submission comparison must bind site, account, password, container and candidate"
@@ -850,9 +844,10 @@ mod authority_watch_tests {
             ("changed synthetic login password", None, false),
             ("current synthetic login password", Some(3), false),
         ] {
-            let mut candidate =
-                Credential::new(Site::parse("https://elsewhere.example/login", container).expect("site"))
-                    .expect("candidate");
+            let mut candidate = Credential::new(
+                Site::parse("https://elsewhere.example/login", container).expect("site"),
+            )
+            .expect("candidate");
             candidate.username = Secret::new("person@example.invalid".into());
             candidate.password = Secret::new(password.into());
             let output = execute(
@@ -940,7 +935,6 @@ mod authority_watch_tests {
                 id: 909090,
                 receiver,
             },
-            cycles: Default::default(),
             generation: Arc::new(AtomicU64::new(1)),
             unlocked: Arc::new(AtomicBool::new(true)),
         };

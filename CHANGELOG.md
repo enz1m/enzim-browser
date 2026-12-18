@@ -1,5 +1,129 @@
 # Changelog
 
+## 0.1.46
+
+- Pages receive the physical key code (KeyboardEvent.code) for keyboard input.
+
+## 0.1.45
+
+- Screen readers can now see and read the app.
+
+## 0.1.44
+
+- Integration with the desktop uses the dev.enzim service names.
+
+## 0.1.43
+
+- The app ID is now dev.enzim.Browser.
+
+## 0.1.42
+
+- Seed fresh GStreamer registries from the prebuilt plugin cache.
+- Require the WebKit sandbox in the Flatpak launcher.
+
+## 0.1.41
+
+- Enable newly installed extensions from Settings.
+- Save sessions without copying history.
+- Count unfiltered history without text matching.
+
+## 0.1.40
+
+- Open media pages sooner by reusing the installed plugin registry and bundled content filters.
+
+## 0.1.39
+
+- Show text sooner in new tabs by reusing the Flatpak font cache.
+
+## 0.1.38
+
+- Share website logins with Passwords in the default enzimOS profile. Existing logins stay separate until you choose to copy them.
+
+## 0.1.37
+
+- Start reading desktop font preferences earlier and reduce repeated work when filtering page content.
+
+## 0.1.36
+
+- Review and install optional toolbar extensions. Browser verifies store downloads, checks for updates and disables revoked extensions.
+
+## 0.1.35
+
+- Create profiles directly in the name field. Bookmark and spelling lists use thin overlay scrollbars.
+
+## 0.1.34
+
+- YouTube uses the native WebKit platform identity to keep video playback running across tab switches.
+
+## 0.1.33
+
+- Background tabs keep their media buffers while playing audio.
+- The Network panel handles responses with unknown lengths without crashing.
+
+## 0.1.32
+
+- Ctrl+S in the PDF viewer saves the original document to Downloads.
+
+## 0.1.31
+
+- Connection failures no longer offer local network access. Going back to an unrelated local page after signing in no longer reports an expired sign-in.
+
+## 0.1.30 — 2026-12-12
+
+- Pages load through the desktop proxy settings, including automatic proxy configuration, and opening a download leaves time to choose an app.
+
+## 0.1.29 — 2026-12-12
+
+- Opens faster and uses less memory.
+
+## 0.1.28
+
+- A sign-in answer restored with your tabs asks before it is opened again, and two sign-ins at once each keep their short access. A refused address now says why and the tab shows its name. Going back to a sign-in answer that was already used says that it has expired.
+
+## 0.1.27
+
+- Signing in through an app that waits on this computer no longer keeps its tab on the sign-in answer: the tab can go to another address or back, and the answer is sent once. A website that sends you to this computer under another name now says so instead of showing an empty page.
+
+## 0.1.26
+
+- Desktop and command-line apps that sign in through the Browser and wait for the answer on this computer finish signing in. Built for WebKit engine 0.1.10. Web pages that animate or play video draw the next frame while the last one is still on screen. Reader view leaves out a page's navigation tabs and a repeated title. Closing other tabs from a tab in the background shows the kept tab at once, and a tab that only started a download no longer downloads the file again when the session is restored.
+
+## 0.1.25
+
+- Interface and accessibility improvements.
+
+## 0.1.24
+
+- Built for WebKit engine 0.1.8, the version the Browser runs on, which starts live camera video smoothly. Build dependencies are updated.
+
+## 0.1.23
+
+- Local network devices such as a NAS or router open when they redirect to HTTPS or need a certificate exception, and links between devices on your network ask instead of showing a blank page. A new setting opens local network addresses without asking.
+
+## 0.1.22
+
+- Downloads that can run as programs show a caution, including those with no filename extension.
+
+## 0.1.21
+
+- Website notifications go through the desktop notification service, so the first one arrives reliably and permission changes apply without closing open alerts. Printing uses the desktop print dialog.
+
+## 0.1.20
+
+- Update the shared WebKit engine with WebAssembly, process isolation and download security fixes.
+
+## 0.1.19
+
+- Update the shared WebKit engine with JavaScript engine and web content security fixes.
+
+## 0.1.18
+
+- Update the shared WebKit engine with further security backports.
+
+## 0.1.17
+
+- Update the shared WebKit engine with security backports.
+
 ## 0.1.16
 
 - Explain when on-device AI has too little memory or conversation space to answer.

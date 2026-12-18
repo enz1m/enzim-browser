@@ -174,7 +174,7 @@ block in the prompt and a word search over past chats, with no second model.
 
 With the enzUI agent center installed (`enzui-mcp` on the `PATH`), **Use other
 apps → Connect** enrolls the assistant as the agent
-`org.enzim.Browser.Assistant`, with its credential in
+`dev.enzim.Browser.Assistant`, with its credential in
 `$XDG_CONFIG_HOME/enzui/agents/` (a private folder). While on, a turn starts
 `enzui-mcp` and offers its tools; the center asks you before each app function
 runs, and the panel shows that it is waiting. The browser itself is left out of

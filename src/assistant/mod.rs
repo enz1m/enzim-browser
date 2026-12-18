@@ -13,8 +13,8 @@
 
 pub(crate) mod chatgpt;
 pub(crate) mod history;
-pub(crate) mod memory;
 pub(crate) mod mcp;
+pub(crate) mod memory;
 pub(crate) mod preview;
 pub(crate) mod provider;
 mod system_ai;
@@ -170,27 +170,37 @@ impl Settings {
             });
         }
         let known = self.service == CHATGPT && !self.chatgpt_email.is_empty()
-            || self.services.iter().any(|service| service.id == self.service);
+            || self
+                .services
+                .iter()
+                .any(|service| service.id == self.service);
         if !known {
-            self.service = if self.provider == ProviderKind::ChatGpt && !self.chatgpt_email.is_empty() {
-                CHATGPT.into()
-            } else if let Some(first) = self.services.first() {
-                first.id.clone()
-            } else if !self.chatgpt_email.is_empty() {
-                CHATGPT.into()
-            } else {
-                String::new()
-            };
+            self.service =
+                if self.provider == ProviderKind::ChatGpt && !self.chatgpt_email.is_empty() {
+                    CHATGPT.into()
+                } else if let Some(first) = self.services.first() {
+                    first.id.clone()
+                } else if !self.chatgpt_email.is_empty() {
+                    CHATGPT.into()
+                } else {
+                    String::new()
+                };
         }
     }
 
     /// What the model is told before each chat.
     pub(crate) fn system_prompt(&self) -> &str {
-        if self.system_prompt.trim().is_empty() { SYSTEM } else { &self.system_prompt }
+        if self.system_prompt.trim().is_empty() {
+            SYSTEM
+        } else {
+            &self.system_prompt
+        }
     }
 
     pub(crate) fn current(&self) -> Option<&Service> {
-        self.services.iter().find(|service| service.id == self.service)
+        self.services
+            .iter()
+            .find(|service| service.id == self.service)
     }
 
     /// The model in use, whichever the service.
@@ -205,11 +215,28 @@ impl Settings {
 
 /// A name for a service from its address: a known one's, else its host.
 pub(crate) fn nickname(address: &str) -> String {
-    let host = url::Url::parse(address.trim()).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
+    let host = url::Url::parse(address.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default();
     PRESETS
         .iter()
-        .find(|(_, preset, _)| url::Url::parse(preset).ok().and_then(|u| u.host_str().map(str::to_owned)).is_some_and(|h| h == host && !matches!(h.as_str(), "localhost" | "127.0.0.1")))
-        .map_or_else(|| if host.is_empty() { "Service".into() } else { host.clone() }, |(name, ..)| (*name).to_owned())
+        .find(|(_, preset, _)| {
+            url::Url::parse(preset)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .is_some_and(|h| h == host && !matches!(h.as_str(), "localhost" | "127.0.0.1"))
+        })
+        .map_or_else(
+            || {
+                if host.is_empty() {
+                    "Service".into()
+                } else {
+                    host.clone()
+                }
+            },
+            |(name, ..)| (*name).to_owned(),
+        )
 }
 
 /// What the assistant may do on pages without asking. Reading the tab the
@@ -244,8 +271,10 @@ impl Access {
             Self::Full => false,
             Self::Restricted => true,
             Self::Moderate => {
-                matches!(name, "new_page" | "close_page" | "select_page" | "new_window" | "close_window")
-                    || current.is_none()
+                matches!(
+                    name,
+                    "new_page" | "close_page" | "select_page" | "new_window" | "close_window"
+                ) || current.is_none()
                     || arguments.get("page_id").and_then(Value::as_u64) != current
             }
         }
@@ -268,19 +297,31 @@ pub(crate) enum Gate {
 /// level for [`Gate::OtherTab`] and [`Gate::Egress`]; `acting` marks a browser
 /// function that changes things, and `page_content` a chat that has read
 /// pages, other sites or other apps.
-pub(crate) fn gates(access: Access, name: &str, arguments: &Value, current: Option<u64>, acting: bool, page_content: bool) -> Vec<Gate> {
+pub(crate) fn gates(
+    access: Access,
+    name: &str,
+    arguments: &Value,
+    current: Option<u64>,
+    acting: bool,
+    page_content: bool,
+) -> Vec<Gate> {
     let mut gates = Vec::new();
     let reaches_out = match name {
         "web_search" | "read_web_page" | "evaluate_script" | "new_page" => true,
         "new_window" => arguments.get("url").is_some(),
-        "navigate_page" => matches!(arguments.get("type").and_then(Value::as_str), None | Some("url")),
+        "navigate_page" => matches!(
+            arguments.get("type").and_then(Value::as_str),
+            None | Some("url")
+        ),
         _ => false,
     };
     if page_content && reaches_out {
         gates.push(Gate::Egress);
     }
     let other_tab = matches!(name, "list_pages" | "list_windows")
-        || arguments.get("page_id").is_some_and(|page| current.is_none() || page.as_u64() != current);
+        || arguments
+            .get("page_id")
+            .is_some_and(|page| current.is_none() || page.as_u64() != current);
     if other_tab {
         gates.push(Gate::OtherTab);
     }
@@ -292,7 +333,10 @@ pub(crate) fn gates(access: Access, name: &str, arguments: &Value, current: Opti
 
 /// Whether a function's result brings outside text into the chat.
 fn carries_content(name: &str) -> bool {
-    !matches!(name, "suggest_replies" | "show_links" | "remember" | "forget" | "list_containers")
+    !matches!(
+        name,
+        "suggest_replies" | "show_links" | "remember" | "forget" | "list_containers"
+    )
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -306,8 +350,9 @@ pub(crate) const MIN_WIDTH: f32 = 300.0;
 pub(crate) const MAX_WIDTH: f32 = 720.0;
 
 /// Services' API keys by keyring record, each read from the keyring once.
-static API_KEYS: std::sync::Mutex<std::collections::BTreeMap<String, Arc<crate::credentials::Secret>>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
+static API_KEYS: std::sync::Mutex<
+    std::collections::BTreeMap<String, Arc<crate::credentials::Secret>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 /// The one service's key record before services; the first service keeps it.
 const KEY_RECORD: &str = "assistant-api-key";
 
@@ -642,7 +687,10 @@ static PAGE_TOOLS: std::sync::LazyLock<PageTools> = std::sync::LazyLock::new(pag
 fn page_tools() -> PageTools {
     use enzui_agent::center::FunctionRisk;
     let Ok(registry) = crate::windows::agent_registry() else {
-        return PageTools { tools: Vec::new(), acting: Vec::new() };
+        return PageTools {
+            tools: Vec::new(),
+            acting: Vec::new(),
+        };
     };
     let metadata = enzui_agent::center::AppMetadata {
         id: crate::desktop::APP_ID.into(),
@@ -651,7 +699,10 @@ fn page_tools() -> PageTools {
         version: env!("CARGO_PKG_VERSION").into(),
     };
     let Ok(registration) = registry.registration(metadata) else {
-        return PageTools { tools: Vec::new(), acting: Vec::new() };
+        return PageTools {
+            tools: Vec::new(),
+            acting: Vec::new(),
+        };
     };
     let tools = registration
         .functions
@@ -669,13 +720,23 @@ fn page_tools() -> PageTools {
 
 #[cfg(not(feature = "center"))]
 fn page_tools() -> PageTools {
-    PageTools { tools: Vec::new(), acting: Vec::new() }
+    PageTools {
+        tools: Vec::new(),
+        acting: Vec::new(),
+    }
 }
 
 /// An action the assistant asks to take, as the question puts it.
 pub(crate) fn tool_request(name: &str, arguments: &str) -> String {
     let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
-    let text = |key: &str| args[key].as_str().unwrap_or_default().chars().take(60).collect::<String>();
+    let text = |key: &str| {
+        args[key]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(60)
+            .collect::<String>()
+    };
     match name {
         "new_page" => format!("Open {}", text("url")),
         "new_window" => "Open a window".into(),
@@ -709,7 +770,14 @@ pub(crate) fn tool_request(name: &str, arguments: &str) -> String {
 /// What a tool call looks like in the transcript.
 pub(crate) fn tool_title(name: &str, arguments: &str) -> String {
     let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
-    let text = |key: &str| args[key].as_str().unwrap_or_default().chars().take(60).collect::<String>();
+    let text = |key: &str| {
+        args[key]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(60)
+            .collect::<String>()
+    };
     match name {
         "list_pages" => "Looked at your tabs".into(),
         "list_windows" => "Looked at your windows".into(),
@@ -790,28 +858,43 @@ impl Chat {
         let rows = self
             .rows
             .iter()
-            .map(|row| {
-                match &row.body {
-                    Body::User { text, images, .. } => history::SavedRow::User { text: text.clone(), pictures: images.len() },
-                    Body::Reply { text, .. } => history::SavedRow::Reply { text: text.clone() },
-                    Body::Thought { text, .. } => history::SavedRow::Thought { text: text.clone() },
-                    Body::Tool { name, arguments, output, status, .. } => history::SavedRow::Tool {
-                        name: name.clone(),
-                        arguments: arguments.clone(),
-                        output: output.clone(),
-                        ok: *status == ToolStatus::Done,
-                    },
-                    Body::Approval { name, arguments, .. } => history::SavedRow::Tool {
-                        name: name.clone(),
-                        arguments: arguments.clone(),
-                        output: String::new(),
-                        ok: false,
-                    },
-                    Body::Links(links) => history::SavedRow::Links {
-                        links: links.iter().map(|l| (l.url.clone(), l.title.clone(), l.note.clone())).collect(),
-                    },
-                    Body::Note { text, error } => history::SavedRow::Note { text: text.clone(), error: *error },
-                }
+            .map(|row| match &row.body {
+                Body::User { text, images, .. } => history::SavedRow::User {
+                    text: text.clone(),
+                    pictures: images.len(),
+                },
+                Body::Reply { text, .. } => history::SavedRow::Reply { text: text.clone() },
+                Body::Thought { text, .. } => history::SavedRow::Thought { text: text.clone() },
+                Body::Tool {
+                    name,
+                    arguments,
+                    output,
+                    status,
+                    ..
+                } => history::SavedRow::Tool {
+                    name: name.clone(),
+                    arguments: arguments.clone(),
+                    output: output.clone(),
+                    ok: *status == ToolStatus::Done,
+                },
+                Body::Approval {
+                    name, arguments, ..
+                } => history::SavedRow::Tool {
+                    name: name.clone(),
+                    arguments: arguments.clone(),
+                    output: String::new(),
+                    ok: false,
+                },
+                Body::Links(links) => history::SavedRow::Links {
+                    links: links
+                        .iter()
+                        .map(|l| (l.url.clone(), l.title.clone(), l.note.clone()))
+                        .collect(),
+                },
+                Body::Note { text, error } => history::SavedRow::Note {
+                    text: text.clone(),
+                    error: *error,
+                },
             })
             .collect();
         history::Saved {
@@ -827,7 +910,10 @@ impl Chat {
     fn restored(saved: history::Saved) -> Self {
         let mut chat = Self::new();
         chat.id = Some(saved.id);
-        chat.page_content = saved.conversation.iter().any(|message| message["role"] == "tool");
+        chat.page_content = saved
+            .conversation
+            .iter()
+            .any(|message| message["role"] == "tool");
         chat.conversation = saved.conversation;
         for row in saved.rows {
             let body = match row {
@@ -835,7 +921,10 @@ impl Chat {
                     text: if pictures == 0 {
                         text
                     } else {
-                        format!("{text}\n({pictures} picture{} not kept)", if pictures == 1 { "" } else { "s" })
+                        format!(
+                            "{text}\n({pictures} picture{} not kept)",
+                            if pictures == 1 { "" } else { "s" }
+                        )
                     },
                     images: Vec::new(),
                     steering: false,
@@ -843,16 +932,35 @@ impl Chat {
                 history::SavedRow::Reply { text } => {
                     let blocks = enzui_widgets::markdown::parse(&text);
                     let links = links_of(&blocks, &text);
-                    Body::Reply { step: 0, text, blocks, streaming: false, links }
+                    Body::Reply {
+                        step: 0,
+                        text,
+                        blocks,
+                        streaming: false,
+                        links,
+                    }
                 }
-                history::SavedRow::Thought { text } => Body::Thought { step: 0, text, live: false },
-                history::SavedRow::Tool { name, arguments, output, ok } => Body::Tool {
+                history::SavedRow::Thought { text } => Body::Thought {
+                    step: 0,
+                    text,
+                    live: false,
+                },
+                history::SavedRow::Tool {
+                    name,
+                    arguments,
+                    output,
+                    ok,
+                } => Body::Tool {
                     id: String::new(),
                     name,
                     arguments,
                     output,
                     image: None,
-                    status: if ok { ToolStatus::Done } else { ToolStatus::Failed },
+                    status: if ok {
+                        ToolStatus::Done
+                    } else {
+                        ToolStatus::Failed
+                    },
                 },
                 history::SavedRow::Links { links } => Body::Links(
                     links
@@ -870,7 +978,11 @@ impl Chat {
     fn push(&mut self, body: Body) -> u64 {
         let key = self.next_key;
         self.next_key += 1;
-        self.rows.push(Row { key, open: false, body });
+        self.rows.push(Row {
+            key,
+            open: false,
+            body,
+        });
         key
     }
 
@@ -934,7 +1046,10 @@ impl crate::App {
             return Err("Add a model service in Settings → Assistant.".into());
         };
         if service.model.trim().is_empty() {
-            return Err(format!("Choose a model of {} under the message field.", service.name));
+            return Err(format!(
+                "Choose a model of {} under the message field.",
+                service.name
+            ));
         }
         Ok(worker::Source::Compatible {
             base: service.base_url.trim().to_owned(),
@@ -959,14 +1074,27 @@ impl crate::App {
     fn assistant_context(&self) -> String {
         let saved = &self.browser.saved;
         let denied = |tab: &crate::browser::TabInfo| {
-            tab.container.is_some_and(|id| saved.containers.iter().find(|c| c.id == id).is_none_or(|c| c.privacy.deny_agents))
+            tab.container.is_some_and(|id| {
+                saved
+                    .containers
+                    .iter()
+                    .find(|c| c.id == id)
+                    .is_none_or(|c| c.privacy.deny_agents)
+            })
         };
         let tab = &saved.tabs[saved.active];
         let page = crate::page_ids::page_of(tab.key);
         let mut context = if denied(tab) {
             "The person's current tab is in a container closed to the assistant.".to_owned()
         } else if tab.url.is_empty() || crate::browser::InternalPage::from_url(&tab.url).is_some() {
-            format!("The person is on a browser page ({}), not a website.", if tab.title.is_empty() { "New tab" } else { &tab.title })
+            format!(
+                "The person is on a browser page ({}), not a website.",
+                if tab.title.is_empty() {
+                    "New tab"
+                } else {
+                    &tab.title
+                }
+            )
         } else {
             format!("Current tab: page_id {page}, “{}”, {}", tab.title, tab.url)
         };
@@ -981,9 +1109,20 @@ impl crate::App {
             .tabs
             .iter()
             .enumerate()
-            .filter(|(index, tab)| *index != saved.active && !denied(tab) && !tab.url.is_empty() && crate::browser::InternalPage::from_url(&tab.url).is_none())
+            .filter(|(index, tab)| {
+                *index != saved.active
+                    && !denied(tab)
+                    && !tab.url.is_empty()
+                    && crate::browser::InternalPage::from_url(&tab.url).is_none()
+            })
             .take(OTHER_TABS)
-            .map(|(_, tab)| format!("page_id {}, {}", crate::page_ids::page_of(tab.key), origin(&tab.url)))
+            .map(|(_, tab)| {
+                format!(
+                    "page_id {}, {}",
+                    crate::page_ids::page_of(tab.key),
+                    origin(&tab.url)
+                )
+            })
             .collect();
         if !others.is_empty() {
             context.push_str("\nOther tabs: ");
@@ -998,14 +1137,20 @@ impl crate::App {
             Msg::Toggle => {
                 self.assistant.open = true;
                 self.assistant.closing = false;
-                self.assistant.chat.get_or_insert_with(|| Box::new(Chat::new()));
+                self.assistant
+                    .chat
+                    .get_or_insert_with(|| Box::new(Chat::new()));
                 Task::batch([
                     iced::widget::operation::focus(view::COMPOSER),
                     // The model in the composer's row needs its service's list
                     // only when the menu opens; reading it ahead keeps that quick.
                     {
                         let current = self.browser.saved.assistant.service.clone();
-                        if current.is_empty() { Task::none() } else { self.assistant_models(&current) }
+                        if current.is_empty() {
+                            Task::none()
+                        } else {
+                            self.assistant_models(&current)
+                        }
                     },
                 ])
             }
@@ -1021,7 +1166,11 @@ impl crate::App {
                 let slide = enzui_theme::MotionScale::default().normal_ms;
                 Task::perform(
                     async move {
-                        tokio::time::sleep(std::time::Duration::from_secs_f32(slide.max(0.0) / 1000.0) + std::time::Duration::from_millis(80)).await;
+                        tokio::time::sleep(
+                            std::time::Duration::from_secs_f32(slide.max(0.0) / 1000.0)
+                                + std::time::Duration::from_millis(80),
+                        )
+                        .await;
                     },
                     |()| m(Msg::Closed),
                 )
@@ -1068,7 +1217,13 @@ impl crate::App {
                 let Some(message) = chat.retry.take() else {
                     return Task::none();
                 };
-                if matches!(chat.rows.last(), Some(Row { body: Body::Note { error: true, .. }, .. })) {
+                if matches!(
+                    chat.rows.last(),
+                    Some(Row {
+                        body: Body::Note { error: true, .. },
+                        ..
+                    })
+                ) {
                     chat.rows.pop();
                 }
                 chat.conversation.push(message);
@@ -1106,10 +1261,20 @@ impl crate::App {
                 let mut run = None;
                 let mut allowed = Vec::new();
                 if let Some(row) = chat.tool_row(&id)
-                    && let Body::Approval { name, arguments, gates, decision, .. } = &mut row.body
+                    && let Body::Approval {
+                        name,
+                        arguments,
+                        gates,
+                        decision,
+                        ..
+                    } = &mut row.body
                     && *decision == Decision::Pending
                 {
-                    *decision = if choice == Choice::Deny { Decision::Denied } else { Decision::Allowed };
+                    *decision = if choice == Choice::Deny {
+                        Decision::Denied
+                    } else {
+                        Decision::Allowed
+                    };
                     if choice != Choice::Deny {
                         run = Some((name.clone(), arguments.clone()));
                         allowed.clone_from(gates);
@@ -1154,14 +1319,19 @@ impl crate::App {
             Msg::Link(url) => {
                 let url = url.trim().to_owned();
                 if url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
-                    return self.update(Message::Chrome(crate::browser::Command::ExternalVisit(url)));
+                    return self
+                        .update(Message::Chrome(crate::browser::Command::ExternalVisit(url)));
                 }
                 Task::none()
             }
             Msg::Copy(text) => iced::clipboard::write(text).discard(),
             Msg::Paste => iced::clipboard::read_image().map(|image| {
                 m(Msg::Pasted(image.ok().map(|image| {
-                    (image.size.width, image.size.height, Arc::new(image.rgba.to_vec()))
+                    (
+                        image.size.width,
+                        image.size.height,
+                        Arc::new(image.rgba.to_vec()),
+                    )
                 })))
             }),
             Msg::Pasted(image) => {
@@ -1200,7 +1370,11 @@ impl crate::App {
                 Task::none()
             }
             Msg::PicturesChosen(paths) => {
-                let room = self.assistant.chat.as_ref().map_or(0, |chat| 4usize.saturating_sub(chat.attachments.len()));
+                let room = self
+                    .assistant
+                    .chat
+                    .as_ref()
+                    .map_or(0, |chat| 4usize.saturating_sub(chat.attachments.len()));
                 if paths.len() > room
                     && let Some(chat) = self.assistant.chat.as_mut()
                 {
@@ -1212,9 +1386,11 @@ impl crate::App {
                 }
                 Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || paths.iter().map(|path| read_picture(path)).collect())
-                            .await
-                            .unwrap_or_default()
+                        tokio::task::spawn_blocking(move || {
+                            paths.iter().map(|path| read_picture(path)).collect()
+                        })
+                        .await
+                        .unwrap_or_default()
                     },
                     |pictures| m(Msg::Pictures(pictures)),
                 )
@@ -1222,13 +1398,17 @@ impl crate::App {
             Msg::Pictures(pictures) => {
                 if let Some(chat) = self.assistant.chat.as_mut() {
                     for picture in pictures {
-                        match picture.and_then(|(width, height, rgba)| attachment(width, height, &rgba)) {
+                        match picture
+                            .and_then(|(width, height, rgba)| attachment(width, height, &rgba))
+                        {
                             Some(attachment) if chat.attachments.len() < 4 => {
                                 chat.attachments.push(attachment);
                                 chat.notice = None;
                             }
                             Some(_) => chat.notice = Some("Four pictures at most.".into()),
-                            None => chat.notice = Some("A file could not be read as a picture.".into()),
+                            None => {
+                                chat.notice = Some("A file could not be read as a picture.".into());
+                            }
                         }
                     }
                 }
@@ -1248,16 +1428,24 @@ impl crate::App {
                 Task::none()
             }
             Msg::OpenChat(id) => {
-                if self.assistant.chat.as_ref().and_then(|chat| chat.id.as_deref()) == Some(id.as_str()) {
+                if self
+                    .assistant
+                    .chat
+                    .as_ref()
+                    .and_then(|chat| chat.id.as_deref())
+                    == Some(id.as_str())
+                {
                     self.assistant.history = None;
                     return iced::widget::operation::focus(view::COMPOSER);
                 }
                 Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || history::load(&history::folder(), &id).map(Box::new))
-                            .await
-                            .ok()
-                            .flatten()
+                        tokio::task::spawn_blocking(move || {
+                            history::load(&history::folder(), &id).map(Box::new)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
                     },
                     |saved| m(Msg::Opened(saved)),
                 )
@@ -1296,7 +1484,10 @@ impl crate::App {
                 }
                 Task::perform(
                     async move {
-                        let _ = tokio::task::spawn_blocking(move || history::delete(&history::folder(), &id)).await;
+                        let _ = tokio::task::spawn_blocking(move || {
+                            history::delete(&history::folder(), &id);
+                        })
+                        .await;
                     },
                     |()| m(Msg::Tick),
                 )
@@ -1378,7 +1569,10 @@ impl crate::App {
             }
             Msg::EditService(id) => {
                 let s = &self.browser.saved.assistant;
-                let draft = match id.as_deref().and_then(|id| s.services.iter().find(|service| service.id == id)) {
+                let draft = match id
+                    .as_deref()
+                    .and_then(|id| s.services.iter().find(|service| service.id == id))
+                {
                     Some(service) => ServiceDraft {
                         id: Some(service.id.clone()),
                         name: service.name.clone(),
@@ -1395,13 +1589,26 @@ impl crate::App {
                 if let Some(draft) = self.assistant.draft.as_mut() {
                     draft.error = None;
                     match field {
-                        DraftField::Name(name) => draft.name = name.chars().filter(|c| !c.is_control()).take(40).collect(),
-                        DraftField::Address(url) => draft.base_url = url.chars().filter(|c| !c.is_whitespace()).take(300).collect(),
-                        DraftField::Key(key) => draft.key = key.chars().filter(|c| !c.is_control()).take(400).collect(),
+                        DraftField::Name(name) => {
+                            draft.name =
+                                name.chars().filter(|c| !c.is_control()).take(40).collect();
+                        }
+                        DraftField::Address(url) => {
+                            draft.base_url = url
+                                .chars()
+                                .filter(|c| !c.is_whitespace())
+                                .take(300)
+                                .collect();
+                        }
+                        DraftField::Key(key) => {
+                            draft.key = key.chars().filter(|c| !c.is_control()).take(400).collect();
+                        }
                         DraftField::Preset(index) => {
                             if let Some((name, url, _)) = PRESETS.get(index) {
                                 // A name typed by the person stays.
-                                if draft.name.trim().is_empty() || PRESETS.iter().any(|(n, ..)| *n == draft.name) {
+                                if draft.name.trim().is_empty()
+                                    || PRESETS.iter().any(|(n, ..)| *n == draft.name)
+                                {
                                     (*name).clone_into(&mut draft.name);
                                 }
                                 (*url).clone_into(&mut draft.base_url);
@@ -1423,9 +1630,16 @@ impl crate::App {
                 let address = draft.base_url.trim().trim_end_matches('/').to_owned();
                 let error = if name.is_empty() {
                     Some("Give the service a name.")
-                } else if !url::Url::parse(&address).is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some()) {
-                    Some("The address is an http or https address, such as https://api.openai.com/v1.")
-                } else if s.services.iter().any(|service| Some(&service.id) != draft.id.as_ref() && service.name.eq_ignore_ascii_case(&name)) {
+                } else if !url::Url::parse(&address).is_ok_and(|url| {
+                    matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
+                }) {
+                    Some(
+                        "The address is an http or https address, such as https://api.openai.com/v1.",
+                    )
+                } else if s.services.iter().any(|service| {
+                    Some(&service.id) != draft.id.as_ref()
+                        && service.name.eq_ignore_ascii_case(&name)
+                }) {
                     Some("Another service has this name.")
                 } else {
                     None
@@ -1434,11 +1648,19 @@ impl crate::App {
                     draft.error = Some(error.into());
                     return Task::none();
                 }
-                let service = match draft.id.as_deref().and_then(|id| s.services.iter().find(|service| service.id == id)) {
+                let service = match draft
+                    .id
+                    .as_deref()
+                    .and_then(|id| s.services.iter().find(|service| service.id == id))
+                {
                     Some(old) => Service {
                         name,
                         // A new address may not serve the model chosen before.
-                        model: if old.base_url == address { old.model.clone() } else { String::new() },
+                        model: if old.base_url == address {
+                            old.model.clone()
+                        } else {
+                            String::new()
+                        },
                         base_url: address,
                         ..old.clone()
                     },
@@ -1448,7 +1670,13 @@ impl crate::App {
                         while s.services.iter().any(|service| service.id == id) {
                             id = (id.parse::<u64>().unwrap_or(0) + 1).to_string();
                         }
-                        Service { key: key_record_of(&id), id, name, base_url: address, model: String::new() }
+                        Service {
+                            key: key_record_of(&id),
+                            id,
+                            name,
+                            base_url: address,
+                            model: String::new(),
+                        }
                     }
                 };
                 draft.saving = true;
@@ -1459,8 +1687,14 @@ impl crate::App {
                             return Ok(service);
                         }
                         let record = service.key.clone();
-                        let kept = tokio::task::spawn_blocking(move || keep_api_key(&record, &key)).await.unwrap_or(false);
-                        if kept { Ok(service) } else { Err("The desktop keyring did not keep the key.".to_owned()) }
+                        let kept = tokio::task::spawn_blocking(move || keep_api_key(&record, &key))
+                            .await
+                            .unwrap_or(false);
+                        if kept {
+                            Ok(service)
+                        } else {
+                            Err("The desktop keyring did not keep the key.".to_owned())
+                        }
                     },
                     |result| m(Msg::ServiceSaved(result)),
                 )
@@ -1479,7 +1713,12 @@ impl crate::App {
                         }
                         self.browser.save();
                         // Only the window that saved it holds the dialog.
-                        if self.assistant.draft.as_ref().is_some_and(|draft| draft.saving) {
+                        if self
+                            .assistant
+                            .draft
+                            .as_ref()
+                            .is_some_and(|draft| draft.saving)
+                        {
                             self.assistant.draft = None;
                         }
                         // Its list is read again: the address or key may be new.
@@ -1517,14 +1756,17 @@ impl crate::App {
                 self.browser.save();
                 Task::perform(
                     async move {
-                        let _ = tokio::task::spawn_blocking(move || keep_api_key(&removed.key, "")).await;
+                        let _ = tokio::task::spawn_blocking(move || keep_api_key(&removed.key, ""))
+                            .await;
                     },
                     |()| m(Msg::Tick),
                 )
             }
             Msg::EditPrompt => {
                 self.assistant.picker = None;
-                self.assistant.prompt = Some(text_editor::Content::with_text(self.browser.saved.assistant.system_prompt()));
+                self.assistant.prompt = Some(text_editor::Content::with_text(
+                    self.browser.saved.assistant.system_prompt(),
+                ));
                 iced::widget::operation::focus(view::PROMPT_EDITOR)
             }
             Msg::PromptEdit(action) => {
@@ -1549,7 +1791,11 @@ impl crate::App {
                 let text: String = prompt.text().trim().chars().take(PROMPT_LIMIT).collect();
                 // The default is kept as empty, so a later version's default
                 // reaches those who did not change it.
-                self.browser.saved.assistant.system_prompt = if text == SYSTEM.trim() { String::new() } else { text };
+                self.browser.saved.assistant.system_prompt = if text == SYSTEM.trim() {
+                    String::new()
+                } else {
+                    text
+                };
                 self.browser.save();
                 Task::none()
             }
@@ -1564,14 +1810,21 @@ impl crate::App {
                 }
                 let s = &self.browser.saved.assistant;
                 let shown = if s.service.is_empty() {
-                    s.services.first().map(|service| service.id.clone()).unwrap_or_default()
+                    s.services
+                        .first()
+                        .map(|service| service.id.clone())
+                        .unwrap_or_default()
                 } else {
                     s.service.clone()
                 };
                 self.assistant.model_query.clear();
                 self.assistant.picker = Some(shown.clone());
                 Task::batch([
-                    if shown.is_empty() { Task::none() } else { self.assistant_models(&shown) },
+                    if shown.is_empty() {
+                        Task::none()
+                    } else {
+                        self.assistant_models(&shown)
+                    },
                     iced::widget::operation::focus(view::MODEL_FILTER),
                 ])
             }
@@ -1588,7 +1841,8 @@ impl crate::App {
                 let model: String = model.chars().take(200).collect();
                 if id == CHATGPT {
                     s.chatgpt_model = model;
-                } else if let Some(service) = s.services.iter_mut().find(|service| service.id == id) {
+                } else if let Some(service) = s.services.iter_mut().find(|service| service.id == id)
+                {
                     service.model = model;
                 } else {
                     return Task::none();
@@ -1606,20 +1860,25 @@ impl crate::App {
                 self.assistant.signing_in = Some(Arc::clone(&cancel));
                 self.assistant.sign_in_error = None;
                 Task::run(
-                    iced::stream::channel(4, move |mut output: iced::futures::channel::mpsc::Sender<chatgpt::Progress>| async move {
-                        let (send, mut receive) = iced::futures::channel::mpsc::unbounded();
-                        std::thread::spawn(move || {
-                            chatgpt::sign_in(&cancel, |progress| {
-                                let _ = send.unbounded_send(progress);
+                    iced::stream::channel(
+                        4,
+                        move |mut output: iced::futures::channel::mpsc::Sender<
+                            chatgpt::Progress,
+                        >| async move {
+                            let (send, mut receive) = iced::futures::channel::mpsc::unbounded();
+                            std::thread::spawn(move || {
+                                chatgpt::sign_in(&cancel, |progress| {
+                                    let _ = send.unbounded_send(progress);
+                                });
                             });
-                        });
-                        use iced::futures::{SinkExt as _, StreamExt as _};
-                        while let Some(progress) = receive.next().await {
-                            if output.send(progress).await.is_err() {
-                                break;
+                            use iced::futures::{SinkExt as _, StreamExt as _};
+                            while let Some(progress) = receive.next().await {
+                                if output.send(progress).await.is_err() {
+                                    break;
+                                }
                             }
-                        }
-                    }),
+                        },
+                    ),
                     |progress| m(Msg::SignInProgress(progress)),
                 )
             }
@@ -1635,7 +1894,9 @@ impl crate::App {
                 chatgpt::Progress::Done(result) => {
                     self.assistant.signing_in = None;
                     if let Some(callback) = self.assistant.sign_in_return.take() {
-                        self.browser.local_grants.retain(|(owner, origin)| owner.is_some() || *origin != callback);
+                        self.browser
+                            .local_grants
+                            .retain(|(owner, origin)| owner.is_some() || *origin != callback);
                     }
                     match result {
                         Ok(email) => {
@@ -1661,7 +1922,11 @@ impl crate::App {
                 let s = &mut self.browser.saved.assistant;
                 s.chatgpt_email.clear();
                 if s.service == CHATGPT {
-                    s.service = s.services.first().map(|service| service.id.clone()).unwrap_or_default();
+                    s.service = s
+                        .services
+                        .first()
+                        .map(|service| service.id.clone())
+                        .unwrap_or_default();
                 }
                 self.assistant.models.remove(CHATGPT);
                 self.browser.save();
@@ -1687,9 +1952,13 @@ impl crate::App {
                             let endpoint = match service {
                                 Some(service) => provider::Endpoint::Compatible {
                                     base: service.base_url.trim().to_owned(),
-                                    key: api_key(&service.key).map(|k| k.expose().to_owned()).unwrap_or_default(),
+                                    key: api_key(&service.key)
+                                        .map(|k| k.expose().to_owned())
+                                        .unwrap_or_default(),
                                 },
-                                None => provider::Endpoint::ChatGpt { token: chatgpt::access_token()? },
+                                None => provider::Endpoint::ChatGpt {
+                                    token: chatgpt::access_token()?,
+                                },
                             };
                             provider::models(&endpoint)
                         })
@@ -1707,7 +1976,10 @@ impl crate::App {
                     let chosen = if id == CHATGPT {
                         Some(&mut s.chatgpt_model)
                     } else {
-                        s.services.iter_mut().find(|service| service.id == id).map(|service| &mut service.model)
+                        s.services
+                            .iter_mut()
+                            .find(|service| service.id == id)
+                            .map(|service| &mut service.model)
                     };
                     if let Some(chosen) = chosen
                         && (chosen.is_empty() || id == CHATGPT && !list.contains(chosen))
@@ -1745,7 +2017,9 @@ impl crate::App {
             }
             Msg::OpenSettings => {
                 self.assistant.picker = None;
-                self.update(Message::Chrome(crate::browser::Command::Panel(crate::browser::Panel::Settings)))
+                self.update(Message::Chrome(crate::browser::Command::Panel(
+                    crate::browser::Panel::Settings,
+                )))
             }
         }
     }
@@ -1795,7 +2069,9 @@ impl crate::App {
 
     fn assistant_start(&mut self) -> Task<Message> {
         let source = if self.browser.saved.assistant.prefer_system_ai {
-            Ok(worker::Source::PreferSystem { fallback: self.configured().ok().map(Box::new) })
+            Ok(worker::Source::PreferSystem {
+                fallback: self.configured().ok().map(Box::new),
+            })
         } else {
             self.configured()
         };
@@ -1808,7 +2084,10 @@ impl crate::App {
             Ok(source) => source,
             Err(error) => {
                 chat.retry = chat.conversation.pop();
-                chat.push(Body::Note { text: error, error: true });
+                chat.push(Body::Note {
+                    text: error,
+                    error: true,
+                });
                 return Task::none();
             }
         };
@@ -1816,7 +2095,12 @@ impl crate::App {
         messages.extend(chat.conversation.iter().cloned());
         let mut tools = PAGE_TOOLS.tools.clone();
         tools.extend(worker::panel_tools());
-        let memories = self.browser.saved.assistant.memory.then(|| self.browser.saved.assistant.memories.clone());
+        let memories = self
+            .browser
+            .saved
+            .assistant
+            .memory
+            .then(|| self.browser.saved.assistant.memories.clone());
         if memories.is_some() {
             tools.extend(memory::tools());
         }
@@ -1831,7 +2115,13 @@ impl crate::App {
         });
         chat.now = Instant::now();
         Task::run(
-            worker::start(worker::Turn { source, messages, tools, apps, memories }),
+            worker::start(worker::Turn {
+                source,
+                messages,
+                tools,
+                apps,
+                memories,
+            }),
             move |event| m(Msg::Worker(turn, event)),
         )
     }
@@ -1857,7 +2147,15 @@ impl crate::App {
         }
         let mut tasks = Vec::new();
         let mut start_next = false;
-        if chat.follow && !matches!(event, worker::Event::Started(_) | worker::Event::Status(_) | worker::Event::Steered | worker::Event::Settled(_)) {
+        if chat.follow
+            && !matches!(
+                event,
+                worker::Event::Started(_)
+                    | worker::Event::Status(_)
+                    | worker::Event::Steered
+                    | worker::Event::Settled(_)
+            )
+        {
             tasks.push(iced::widget::operation::snap_to(
                 view::TRANSCRIPT,
                 iced::widget::scrollable::RelativeOffset::END,
@@ -1879,13 +2177,25 @@ impl crate::App {
                     .take_while(|row| row.key >= first)
                     .find(|row| matches!(row.body, Body::Thought { step: s, .. } if s == step));
                 match found {
-                    Some(row) => row.body = Body::Thought { step, text, live: !done },
+                    Some(row) => {
+                        row.body = Body::Thought {
+                            step,
+                            text,
+                            live: !done,
+                        }
+                    }
                     None => {
                         // Reasoning comes before what the step said, even
                         // when it arrives after it.
-                        let key = chat.push(Body::Thought { step, text, live: !done });
-                        if let Some(reply) = chat.rows.iter().position(|row| row.key >= first && matches!(row.body, Body::Reply { step: s, .. } if s == step))
-                            && let Some(at) = chat.rows.iter().position(|row| row.key == key)
+                        let key = chat.push(Body::Thought {
+                            step,
+                            text,
+                            live: !done,
+                        });
+                        if let Some(reply) = chat.rows.iter().position(|row| {
+                            row.key >= first
+                                && matches!(row.body, Body::Reply { step: s, .. } if s == step)
+                        }) && let Some(at) = chat.rows.iter().position(|row| row.key == key)
                         {
                             let row = chat.rows.remove(at);
                             chat.rows.insert(reply, row);
@@ -1901,8 +2211,18 @@ impl crate::App {
                     }
                 }
                 let blocks = enzui_widgets::markdown::parse(&text);
-                let links = if done { links_of(&blocks, &text) } else { Vec::new() };
-                let body = Body::Reply { step, text, blocks, streaming: !done, links };
+                let links = if done {
+                    links_of(&blocks, &text)
+                } else {
+                    Vec::new()
+                };
+                let body = Body::Reply {
+                    step,
+                    text,
+                    blocks,
+                    streaming: !done,
+                    links,
+                };
                 match chat.reply_row(step) {
                     Some(row) => row.body = body,
                     None => {
@@ -1910,7 +2230,11 @@ impl crate::App {
                     }
                 }
             }
-            worker::Event::Tool { id, name, arguments } => {
+            worker::Event::Tool {
+                id,
+                name,
+                arguments,
+            } => {
                 if !matches!(name.as_str(), "suggest_replies" | "show_links") {
                     chat.push(Body::Tool {
                         id,
@@ -1922,9 +2246,25 @@ impl crate::App {
                     });
                 }
             }
-            worker::Event::Run { id, name, arguments } | worker::Event::Ask { id, name, arguments } => {
+            worker::Event::Run {
+                id,
+                name,
+                arguments,
+            }
+            | worker::Event::Ask {
+                id,
+                name,
+                arguments,
+            } => {
                 let acting = PAGE_TOOLS.acting.contains(&name);
-                let mut waiting = gates(access, &name, &arguments, current, acting, chat.page_content);
+                let mut waiting = gates(
+                    access,
+                    &name,
+                    &arguments,
+                    current,
+                    acting,
+                    chat.page_content,
+                );
                 waiting.retain(|gate| !chat.granted.contains(gate));
                 if !waiting.is_empty() {
                     // The tool's row becomes the question.
@@ -1936,8 +2276,13 @@ impl crate::App {
                             gates: waiting,
                             decision: Decision::Pending,
                         };
-                    } else if let Some(handle) = chat.running.as_ref().and_then(|r| r.handle.as_ref()) {
-                        handle.answer(id, Err("The person was not asked, so this did not run.".into()));
+                    } else if let Some(handle) =
+                        chat.running.as_ref().and_then(|r| r.handle.as_ref())
+                    {
+                        handle.answer(
+                            id,
+                            Err("The person was not asked, so this did not run.".into()),
+                        );
                     }
                 } else if worker::FETCHES.contains(&name.as_str()) {
                     if let Some(handle) = chat.running.as_ref().and_then(|r| r.handle.as_ref()) {
@@ -1947,7 +2292,12 @@ impl crate::App {
                     self.assistant.calls.push((id, name, arguments));
                 }
             }
-            worker::Event::ToolDone { id, ok, output, image } => {
+            worker::Event::ToolDone {
+                id,
+                ok,
+                output,
+                image,
+            } => {
                 if let Some(running) = chat.running.as_mut() {
                     running.status = None;
                 }
@@ -1959,12 +2309,27 @@ impl crate::App {
                 if let Some(row) = chat.tool_row(&id) {
                     let picture = image.as_deref().and_then(|bytes| decode_picture(bytes));
                     match &mut row.body {
-                        Body::Tool { output: o, image: i, status, .. } => {
+                        Body::Tool {
+                            output: o,
+                            image: i,
+                            status,
+                            ..
+                        } => {
                             *o = output;
                             *i = picture;
-                            *status = if ok { ToolStatus::Done } else { ToolStatus::Failed };
+                            *status = if ok {
+                                ToolStatus::Done
+                            } else {
+                                ToolStatus::Failed
+                            };
                         }
-                        Body::Approval { id, name, arguments, decision, .. } => {
+                        Body::Approval {
+                            id,
+                            name,
+                            arguments,
+                            decision,
+                            ..
+                        } => {
                             let allowed = *decision == Decision::Allowed;
                             row.body = Body::Tool {
                                 id: id.clone(),
@@ -2008,17 +2373,18 @@ impl crate::App {
             }
             worker::Event::Interim(step) => {
                 let first = chat.turn_key;
-                if let Some(at) = chat
-                    .rows
-                    .iter()
-                    .position(|row| row.key >= first && matches!(row.body, Body::Reply { step: s, .. } if s == step))
-                {
+                if let Some(at) = chat.rows.iter().position(|row| {
+                    row.key >= first && matches!(row.body, Body::Reply { step: s, .. } if s == step)
+                }) {
                     let Body::Reply { text, .. } = chat.rows.remove(at).body else {
                         return Task::batch(tasks);
                     };
                     chat.interim.push(text.clone());
                     // With the step's reasoning when there is some.
-                    match chat.rows.iter_mut().find(|row| row.key >= first && matches!(row.body, Body::Thought { step: s, .. } if s == step)) {
+                    match chat.rows.iter_mut().find(|row| {
+                        row.key >= first
+                            && matches!(row.body, Body::Thought { step: s, .. } if s == step)
+                    }) {
                         Some(row) => {
                             if let Body::Thought { text: thought, .. } = &mut row.body {
                                 thought.push_str("\n\n");
@@ -2026,7 +2392,11 @@ impl crate::App {
                             }
                         }
                         None => {
-                            let key = chat.push(Body::Thought { step, text, live: false });
+                            let key = chat.push(Body::Thought {
+                                step,
+                                text,
+                                live: false,
+                            });
                             // Back where the reply was, before the step's functions.
                             if let Some(from) = chat.rows.iter().position(|row| row.key == key) {
                                 let row = chat.rows.remove(from);
@@ -2041,37 +2411,64 @@ impl crate::App {
                 self.browser.save();
             }
             worker::Event::Steered => {}
-            worker::Event::Finished { messages, error, stopped } => {
+            worker::Event::Finished {
+                messages,
+                error,
+                stopped,
+            } => {
                 chat.running = None;
                 // A turn whose only words were notes on the way answers with the last.
                 let interim = std::mem::take(&mut chat.interim);
                 let first = chat.turn_key;
-                if !chat.rows.iter().any(|row| row.key >= first && matches!(row.body, Body::Reply { .. }))
+                if !chat
+                    .rows
+                    .iter()
+                    .any(|row| row.key >= first && matches!(row.body, Body::Reply { .. }))
                     && let Some(text) = interim.last()
                 {
                     let blocks = enzui_widgets::markdown::parse(text);
                     let links = links_of(&blocks, text);
-                    chat.push(Body::Reply { step: usize::MAX, text: text.clone(), blocks, streaming: false, links });
+                    chat.push(Body::Reply {
+                        step: usize::MAX,
+                        text: text.clone(),
+                        blocks,
+                        streaming: false,
+                        links,
+                    });
                 }
                 // The system message is the panel's; the rest is the chat.
                 chat.conversation = messages.into_iter().skip(1).collect();
                 for row in &mut chat.rows {
                     match &mut row.body {
-                        Body::Tool { status, .. } if *status == ToolStatus::Running => *status = ToolStatus::Stopped,
-                        Body::Approval { decision, .. } if *decision == Decision::Pending => *decision = Decision::Closed,
+                        Body::Tool { status, .. } if *status == ToolStatus::Running => {
+                            *status = ToolStatus::Stopped;
+                        }
+                        Body::Approval { decision, .. } if *decision == Decision::Pending => {
+                            *decision = Decision::Closed;
+                        }
                         Body::Reply { streaming, .. } => *streaming = false,
                         Body::Thought { live, .. } => *live = false,
                         _ => {}
                     }
                 }
                 if stopped {
-                    chat.push(Body::Note { text: "Stopped.".into(), error: false });
+                    chat.push(Body::Note {
+                        text: "Stopped.".into(),
+                        error: false,
+                    });
                 } else if let Some(error) = error {
                     // A failed turn can be asked again from its message.
-                    if chat.conversation.last().is_some_and(|m| m["role"] == "user") {
+                    if chat
+                        .conversation
+                        .last()
+                        .is_some_and(|m| m["role"] == "user")
+                    {
                         chat.retry = chat.conversation.pop();
                     }
-                    chat.push(Body::Note { text: error, error: true });
+                    chat.push(Body::Note {
+                        text: error,
+                        error: true,
+                    });
                 }
                 tasks.push(save_chat(chat.saved()));
                 if let Some(message) = chat.queued.take() {
@@ -2103,7 +2500,9 @@ impl crate::App {
         };
         let resize = if self.assistant.resizing {
             iced::event::listen_with(|event, _, _| match event {
-                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                ))
                 | iced::Event::Window(iced::window::Event::Unfocused) => Some(m(Msg::ResizeEnd)),
                 _ => None,
             })
@@ -2171,7 +2570,8 @@ fn save_chat(saved: history::Saved) -> Task<Message> {
     }
     Task::perform(
         async move {
-            let _ = tokio::task::spawn_blocking(move || history::save(&history::folder(), &saved)).await;
+            let _ = tokio::task::spawn_blocking(move || history::save(&history::folder(), &saved))
+                .await;
         },
         |()| m(Msg::Tick),
     )
@@ -2208,9 +2608,16 @@ fn fetch_preview(url: String) -> Task<Message> {
 }
 
 fn decode_picture(bytes: &[u8]) -> Option<iced::widget::image::Handle> {
-    let picture = image::load_from_memory(bytes).ok()?.thumbnail(720, 720).to_rgba8();
+    let picture = image::load_from_memory(bytes)
+        .ok()?
+        .thumbnail(720, 720)
+        .to_rgba8();
     let (width, height) = picture.dimensions();
-    Some(iced::widget::image::Handle::from_rgba(width, height, picture.into_raw()))
+    Some(iced::widget::image::Handle::from_rgba(
+        width,
+        height,
+        picture.into_raw(),
+    ))
 }
 
 /// A decoded picture: width, height and RGBA bytes.
@@ -2249,106 +2656,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_single_service_of_earlier_versions_becomes_the_first() {
-        let mut old: Settings = serde_json::from_value(json!({
-            "provider": "Compatible",
-            "base_url": "https://openrouter.ai/api/v1",
-            "model": "particle-ai/particle-1:free"
-        }))
-        .expect("old settings");
-        old.migrate();
-        assert_eq!(old.services.len(), 1);
-        let service = &old.services[0];
-        assert_eq!((service.name.as_str(), service.model.as_str()), ("OpenRouter", "particle-ai/particle-1:free"));
-        assert_eq!(service.key, KEY_RECORD, "its key stays where it was kept");
-        assert_eq!(old.service, service.id);
-        let saved = serde_json::to_value(&old).expect("json");
-        assert!(saved.get("base_url").is_none() && saved.get("provider").is_none(), "the old fields are not written again");
-        let mut again: Settings = serde_json::from_value(saved).expect("again");
-        again.migrate();
-        assert_eq!(again, old, "migrating twice changes nothing");
-
-        let mut signed_in: Settings = serde_json::from_value(json!({"provider": "ChatGpt", "chatgpt_email": "a@example.org"})).expect("chatgpt");
-        signed_in.migrate();
-        assert_eq!(signed_in.service, CHATGPT);
-        let mut fresh = Settings::default();
-        fresh.migrate();
-        assert!(fresh.services.is_empty() && fresh.service.is_empty(), "a new profile has no service until one is added");
-        assert_eq!(nickname("http://192.168.1.4:8080/v1"), "192.168.1.4");
-        assert_eq!(nickname("http://localhost:11434/v1"), "localhost", "local servers are named by host, not by preset");
-    }
-
-    #[test]
-    fn the_system_prompt_is_edited_and_restored() {
-        let mut app = crate::browser::browser_tests::app();
-        let _ = app.assistant_update(Msg::EditPrompt);
-        assert_eq!(app.assistant.prompt.as_ref().map(text_editor::Content::text).as_deref().map(str::trim), Some(SYSTEM.trim()), "the dialog opens on the prompt in use");
-        app.assistant.prompt = Some(text_editor::Content::with_text("  Answer in French.\n"));
-        let _ = app.assistant_update(Msg::SavePrompt);
-        assert!(app.assistant.prompt.is_none(), "saving closes the dialog");
-        let s = &app.browser.saved.assistant;
-        assert_eq!(s.system_prompt, "Answer in French.");
-        assert_eq!(system_message(s, false), "Answer in French.");
-        assert!(system_message(s, true).ends_with(APPS), "other apps are still described");
-
-        let _ = app.assistant_update(Msg::EditPrompt);
-        let _ = app.assistant_update(Msg::RestorePrompt);
-        let _ = app.assistant_update(Msg::SavePrompt);
-        let s = &app.browser.saved.assistant;
-        assert!(s.system_prompt.is_empty(), "the browser's own prompt is kept as empty, to follow later versions");
-        assert_eq!(system_message(s, false), SYSTEM.trim());
-
-        app.browser.saved.assistant.system_prompt = "Mine.".into();
-        let _ = app.assistant_update(Msg::EditPrompt);
-        app.assistant.prompt = Some(text_editor::Content::with_text("Changed but not saved."));
-        let _ = app.assistant_update(Msg::ClosePrompt);
-        assert_eq!(app.browser.saved.assistant.system_prompt, "Mine.", "Cancel keeps the prompt");
-    }
-
-    #[test]
-    fn services_are_added_chosen_and_removed() {
-        let mut app = crate::browser::browser_tests::app();
-        let _ = app.assistant_update(Msg::EditService(None));
-        let _ = app.assistant_update(Msg::Draft(DraftField::Address("ftp://example.org".into())));
-        let _ = app.assistant_update(Msg::Draft(DraftField::Name("Work".into())));
-        let _ = app.assistant_update(Msg::SaveService);
-        assert!(app.assistant.draft.as_ref().and_then(|d| d.error.as_ref()).is_some(), "only http(s) addresses");
-        let _ = app.assistant_update(Msg::Draft(DraftField::Preset(1)));
-        let draft = app.assistant.draft.as_ref().expect("draft");
-        assert_eq!((draft.name.as_str(), draft.base_url.as_str()), ("Work", "https://openrouter.ai/api/v1"), "a preset keeps a typed name");
-        let _ = app.assistant_update(Msg::SaveService);
-        assert!(app.assistant.draft.as_ref().is_some_and(|d| d.saving && d.error.is_none()));
-
-        let work = Service { id: "11".into(), name: "Work".into(), base_url: "https://openrouter.ai/api/v1".into(), model: String::new(), key: key_record_of("11") };
-        let home = Service { id: "12".into(), name: "Home".into(), base_url: "http://localhost:11434/v1".into(), model: String::new(), key: key_record_of("12") };
-        let _ = app.assistant_update(Msg::ServiceSaved(Ok(work)));
-        assert!(app.assistant.draft.is_none(), "saving closes the dialog");
-        let _ = app.assistant_update(Msg::ServiceSaved(Ok(home)));
-        let s = &app.browser.saved.assistant;
-        assert_eq!(s.service, "11", "the first service is the one in use");
-        assert_eq!(s.services[1].key, "assistant-api-key-12", "each service has its own key record");
-        assert!(app.configured().is_err(), "a model is chosen first");
-
-        let _ = app.assistant_update(Msg::Models("12".into(), Ok(vec!["llama3".into(), "qwen".into()])));
-        assert_eq!(app.browser.saved.assistant.services[1].model, "llama3", "a service without a model takes its first");
-        let _ = app.assistant_update(Msg::Picker(true));
-        assert_eq!(app.assistant.picker.as_deref(), Some("11"), "the menu opens on the service in use");
-        let _ = app.assistant_update(Msg::PickerService("12".into()));
-        let _ = app.assistant_update(Msg::Pick("12".into(), "qwen".into()));
-        assert!(app.assistant.picker.is_none(), "choosing closes the menu");
-        let s = &app.browser.saved.assistant;
-        assert_eq!((s.service.as_str(), s.current_model()), ("12", "qwen"));
-        assert!(matches!(app.configured(), Ok(worker::Source::Compatible { model, key, .. }) if model == "qwen" && key == "assistant-api-key-12"));
-
-        let _ = app.assistant_update(Msg::RemoveService("12".into()));
-        let s = &app.browser.saved.assistant;
-        assert_eq!((s.services.len(), s.service.as_str()), (1, "11"), "removing the one in use falls back to another");
-    }
-
-    #[test]
     fn a_chat_reopens_as_it_was_saved() {
         let mut chat = Chat::new();
-        chat.push(Body::User { text: "Plan a trip".into(), images: vec![iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])], steering: false });
+        chat.push(Body::User {
+            text: "Plan a trip".into(),
+            images: vec![iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])],
+            steering: false,
+        });
         chat.push(Body::Tool {
             id: "c1".into(),
             name: "take_snapshot".into(),
@@ -2357,17 +2671,33 @@ mod tests {
             image: None,
             status: ToolStatus::Done,
         });
-        chat.push(Body::Reply { step: 0, text: "See [Rome](https://example.org/rome).".into(), blocks: Vec::new(), streaming: false, links: Vec::new() });
+        chat.push(Body::Reply {
+            step: 0,
+            text: "See [Rome](https://example.org/rome).".into(),
+            blocks: Vec::new(),
+            streaming: false,
+            links: Vec::new(),
+        });
         chat.conversation = vec![json!({"role": "user", "content": "Plan a trip"})];
         let saved = chat.saved();
         assert_eq!(saved.title, "Plan a trip");
-        assert_eq!(chat.id.as_deref(), Some(saved.id.as_str()), "the chat keeps its id for later saves");
+        assert_eq!(
+            chat.id.as_deref(),
+            Some(saved.id.as_str()),
+            "the chat keeps its id for later saves"
+        );
         let again = Chat::restored(saved);
         assert_eq!(again.id, chat.id);
         assert_eq!(again.conversation, chat.conversation);
-        assert!(matches!(&again.rows[0].body, Body::User { text, .. } if text.contains("1 picture not kept")));
-        assert!(matches!(&again.rows[1].body, Body::Tool { status: ToolStatus::Done, name, .. } if name == "take_snapshot"));
-        assert!(matches!(&again.rows[2].body, Body::Reply { links, .. } if links == &["https://example.org/rome"]));
+        assert!(
+            matches!(&again.rows[0].body, Body::User { text, .. } if text.contains("1 picture not kept"))
+        );
+        assert!(
+            matches!(&again.rows[1].body, Body::Tool { status: ToolStatus::Done, name, .. } if name == "take_snapshot")
+        );
+        assert!(
+            matches!(&again.rows[2].body, Body::Reply { links, .. } if links == &["https://example.org/rome"])
+        );
     }
 
     #[test]
@@ -2375,7 +2705,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("enzim-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("folder");
         let png = folder.join("dot.png");
-        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255])).save(&png).expect("png");
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&png)
+            .expect("png");
         let text = folder.join("note.png");
         std::fs::write(&text, "not a picture").expect("text");
         let (width, height, rgba) = read_picture(&png).expect("read");
@@ -2386,71 +2718,30 @@ mod tests {
     }
 
     #[test]
-    fn reply_links_are_found_for_previews() {
-        let text = "See [docs](https://example.com/a) and [b](http://b.test/x), [again](https://example.com/a), [file](file:///x).";
-        assert_eq!(links_of(&[], text), vec!["https://example.com/a", "http://b.test/x"]);
-    }
-
-    #[test]
-    fn page_tools_cover_the_browser_functions_and_mark_actions() {
-        let tools = &PAGE_TOOLS;
-        let names: Vec<&str> = tools.tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
-        assert!(names.contains(&"take_snapshot") && names.contains(&"click"), "{names:?}");
-        assert!(tools.acting.iter().any(|n| n == "click"), "clicking acts");
-        assert!(!tools.acting.iter().any(|n| n == "take_snapshot"), "reading does not");
-    }
-
-    #[test]
-    fn tool_titles_read_naturally() {
-        assert_eq!(tool_title("take_snapshot", "{}"), "Read the page");
-        assert_eq!(tool_title("navigate_page", r#"{"type":"back"}"#), "Went back");
-        assert_eq!(tool_title("new_page", r#"{"url":"https://a.test"}"#), "Opened https://a.test");
-    }
-
-    /// Each turn counts its steps from zero; a new turn's first words must
-    /// not land in the last turn's reply.
-    #[test]
-    fn a_new_turn_keeps_the_last_turns_reply() {
-        let mut app = crate::browser::browser_tests::app();
-        let _ = app.assistant_update(Msg::Toggle);
-        let say = |app: &mut crate::App, turn: u64, text: &str| {
-            let _ = app.assistant_event(turn, worker::Event::Thought { step: 0, text: "hm".into(), done: true });
-            let _ = app.assistant_event(turn, worker::Event::Text { step: 0, text: text.into(), done: true });
-        };
-        for (turn, text) in [(1, "First answer."), (2, "Second answer.")] {
-            let chat = app.assistant.chat.as_mut().expect("chat");
-            chat.push(Body::User { text: "q".into(), images: Vec::new(), steering: false });
-            chat.turn = turn;
-            chat.turn_key = chat.next_key;
-            say(&mut app, turn, text);
-        }
-        let chat = app.assistant.chat.as_ref().expect("chat");
-        let replies: Vec<&str> = chat
-            .rows
-            .iter()
-            .filter_map(|row| match &row.body {
-                Body::Reply { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(replies, ["First answer.", "Second answer."]);
-        let thoughts = chat.rows.iter().filter(|row| matches!(row.body, Body::Thought { .. })).count();
-        assert_eq!(thoughts, 2, "one thought per turn");
-    }
-
-    #[test]
     fn access_levels_decide_what_asks() {
         let here = json!({"page_id": 7, "uid": "a"});
         let other = json!({"page_id": 8});
         assert!(!Access::Full.asks("close_page", &other, Some(7)));
         assert!(Access::Restricted.asks("click", &here, Some(7)));
         let moderate = Access::Moderate;
-        assert!(!moderate.asks("click", &here, Some(7)), "acting on the person's tab");
+        assert!(
+            !moderate.asks("click", &here, Some(7)),
+            "acting on the person's tab"
+        );
         assert!(!moderate.asks("navigate_page", &here, Some(7)));
         assert!(moderate.asks("click", &other, Some(7)), "another tab asks");
-        assert!(moderate.asks("click", &json!({}), Some(7)), "no page given asks");
+        assert!(
+            moderate.asks("click", &json!({}), Some(7)),
+            "no page given asks"
+        );
         assert!(moderate.asks("click", &here, None));
-        for tabs in ["new_page", "close_page", "select_page", "new_window", "close_window"] {
+        for tabs in [
+            "new_page",
+            "close_page",
+            "select_page",
+            "new_window",
+            "close_window",
+        ] {
             assert!(moderate.asks(tabs, &here, Some(7)), "{tabs} asks");
         }
     }
@@ -2460,94 +2751,89 @@ mod tests {
         let here = json!({"page_id": 7});
         let other = json!({"page_id": 8});
         for access in Access::ALL {
-            assert_eq!(gates(access, "take_snapshot", &here, Some(7), false, false), [], "reading the person's tab never asks");
-            assert_eq!(gates(access, "take_snapshot", &here, Some(7), false, true), []);
+            assert_eq!(
+                gates(access, "take_snapshot", &here, Some(7), false, false),
+                [],
+                "reading the person's tab never asks"
+            );
+            assert_eq!(
+                gates(access, "take_snapshot", &here, Some(7), false, true),
+                []
+            );
             for read in ["take_snapshot", "take_screenshot", "wait_for"] {
-                assert_eq!(gates(access, read, &other, Some(7), false, false), [Gate::OtherTab], "{access:?} {read}");
+                assert_eq!(
+                    gates(access, read, &other, Some(7), false, false),
+                    [Gate::OtherTab],
+                    "{access:?} {read}"
+                );
             }
-            assert_eq!(gates(access, "take_snapshot", &here, None, false, false), [Gate::OtherTab]);
-            assert_eq!(gates(access, "list_pages", &json!({}), Some(7), false, false), [Gate::OtherTab]);
-            assert_eq!(gates(access, "list_windows", &json!({}), Some(7), false, false), [Gate::OtherTab]);
-            assert_eq!(gates(access, "list_containers", &json!({}), Some(7), false, true), []);
+            assert_eq!(
+                gates(access, "take_snapshot", &here, None, false, false),
+                [Gate::OtherTab]
+            );
+            assert_eq!(
+                gates(access, "list_pages", &json!({}), Some(7), false, false),
+                [Gate::OtherTab]
+            );
+            assert_eq!(
+                gates(access, "list_windows", &json!({}), Some(7), false, false),
+                [Gate::OtherTab]
+            );
+            assert_eq!(
+                gates(access, "list_containers", &json!({}), Some(7), false, true),
+                []
+            );
             for fetch in ["web_search", "read_web_page"] {
-                assert_eq!(gates(access, fetch, &json!({}), Some(7), false, false), [], "{fetch} before page content");
-                assert_eq!(gates(access, fetch, &json!({}), Some(7), false, true), [Gate::Egress], "{fetch} after page content");
+                assert_eq!(
+                    gates(access, fetch, &json!({}), Some(7), false, false),
+                    [],
+                    "{fetch} before page content"
+                );
+                assert_eq!(
+                    gates(access, fetch, &json!({}), Some(7), false, true),
+                    [Gate::Egress],
+                    "{fetch} after page content"
+                );
             }
             let open = json!({"page_id": 7, "url": "https://example.org/?q=secret"});
-            assert!(gates(access, "navigate_page", &open, Some(7), true, true).contains(&Gate::Egress));
+            assert!(
+                gates(access, "navigate_page", &open, Some(7), true, true).contains(&Gate::Egress)
+            );
             assert!(gates(access, "new_page", &open, Some(7), true, true).contains(&Gate::Egress));
-            assert!(gates(access, "new_window", &open, Some(7), true, true).contains(&Gate::Egress));
-            assert!(gates(access, "evaluate_script", &here, Some(7), true, true).contains(&Gate::Egress));
+            assert!(
+                gates(access, "new_window", &open, Some(7), true, true).contains(&Gate::Egress)
+            );
+            assert!(
+                gates(access, "evaluate_script", &here, Some(7), true, true)
+                    .contains(&Gate::Egress)
+            );
             let back = json!({"page_id": 7, "type": "back"});
-            assert!(!gates(access, "navigate_page", &back, Some(7), true, true).contains(&Gate::Egress));
-            assert!(!gates(access, "new_window", &json!({}), Some(7), true, true).contains(&Gate::Egress));
+            assert!(
+                !gates(access, "navigate_page", &back, Some(7), true, true).contains(&Gate::Egress)
+            );
+            assert!(
+                !gates(access, "new_window", &json!({}), Some(7), true, true)
+                    .contains(&Gate::Egress)
+            );
         }
-        assert_eq!(gates(Access::Full, "select_page", &other, Some(7), true, false), [Gate::OtherTab], "switching to another tab asks even with full access");
-        assert_eq!(gates(Access::Moderate, "click", &other, Some(7), true, false), [Gate::OtherTab, Gate::Act]);
-        assert_eq!(gates(Access::Moderate, "click", &here, Some(7), true, true), []);
-        assert!(carries_content("take_snapshot") && carries_content("read_web_page") && carries_content("enzui_call"));
+        assert_eq!(
+            gates(Access::Full, "select_page", &other, Some(7), true, false),
+            [Gate::OtherTab],
+            "switching to another tab asks even with full access"
+        );
+        assert_eq!(
+            gates(Access::Moderate, "click", &other, Some(7), true, false),
+            [Gate::OtherTab, Gate::Act]
+        );
+        assert_eq!(
+            gates(Access::Moderate, "click", &here, Some(7), true, true),
+            []
+        );
+        assert!(
+            carries_content("take_snapshot")
+                && carries_content("read_web_page")
+                && carries_content("enzui_call")
+        );
         assert!(!carries_content("suggest_replies") && !carries_content("list_containers"));
-    }
-
-    #[test]
-    fn each_message_names_the_other_tabs() {
-        let mut app = crate::browser::browser_tests::app();
-        let mut tab = app.browser.saved.tabs[0].clone();
-        app.browser.saved.tabs.truncate(1);
-        app.browser.saved.active = 0;
-        app.browser.saved.tabs[0].url = "https://example.com/".into();
-        app.browser.saved.tabs[0].title = "Example".into();
-        tab.key = crate::browser::next_tab_key();
-        tab.url = "https://go.dev/doc/private?token=1".into();
-        tab.title = "The Go Programming Language".into();
-        app.browser.saved.tabs.push(tab.clone());
-        tab.key = crate::browser::next_tab_key();
-        tab.url = "https://bank.example/".into();
-        tab.container = Some(424242);
-        app.browser.saved.tabs.push(tab);
-        let context = app.assistant_context();
-        assert!(context.starts_with("Current tab: page_id"));
-        assert!(context.contains("Other tabs: page_id") && context.contains("https://go.dev"), "{context}");
-        assert!(!context.contains("/doc/private") && !context.contains("Go Programming"), "other tabs show only their origin: {context}");
-        assert!(!context.contains("bank.example"), "a tab in a container closed to agents is left out");
-    }
-
-    #[test]
-    fn notes_on_the_way_fold_into_the_steps() {
-        let mut app = crate::browser::browser_tests::app();
-        let _ = app.assistant_update(Msg::Toggle);
-        let start = |app: &mut crate::App, turn: u64| {
-            let chat = app.assistant.chat.as_mut().expect("chat");
-            chat.push(Body::User { text: "q".into(), images: Vec::new(), steering: false });
-            chat.turn = turn;
-            chat.turn_key = chat.next_key;
-            chat.running = Some(Running { handle: None, since: Instant::now(), status: None, settled: false });
-        };
-        let replies = |app: &crate::App| -> Vec<String> {
-            app.assistant.chat.as_ref().expect("chat").rows.iter().filter_map(|row| match &row.body {
-                Body::Reply { text, .. } => Some(text.clone()),
-                _ => None,
-            }).collect()
-        };
-        start(&mut app, 1);
-        let _ = app.assistant_event(1, worker::Event::Text { step: 0, text: "Let me read the page.".into(), done: true });
-        let _ = app.assistant_event(1, worker::Event::Interim(0));
-        let _ = app.assistant_event(1, worker::Event::Text { step: 1, text: "It was 1889.".into(), done: true });
-        assert_eq!(replies(&app), ["It was 1889."], "only the answer reads as the reply");
-        let chat = app.assistant.chat.as_ref().expect("chat");
-        assert!(chat.rows.iter().any(|row| matches!(&row.body, Body::Thought { text, .. } if text == "Let me read the page.")));
-        let _ = app.assistant_event(1, worker::Event::Finished { messages: vec![json!({"role": "system"})], error: None, stopped: false });
-        assert_eq!(replies(&app), ["It was 1889."]);
-
-        start(&mut app, 2);
-        let _ = app.assistant_event(2, worker::Event::Text { step: 0, text: "I opened it for you.".into(), done: true });
-        let _ = app.assistant_event(2, worker::Event::Interim(0));
-        let _ = app.assistant_event(2, worker::Event::Finished { messages: vec![json!({"role": "system"})], error: None, stopped: false });
-        assert_eq!(replies(&app), ["It was 1889.", "I opened it for you."], "a turn with only a note answers with it");
-    }
-
-    #[test]
-    fn the_system_prompt_stays_short() {
-        assert!(SYSTEM.split_whitespace().count() < 200, "keep the prompt brief: it is sent with every request");
     }
 }

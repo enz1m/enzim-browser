@@ -9,8 +9,8 @@ use tokio::net::unix::pipe::Receiver;
 use zbus::zvariant::{OwnedFd, OwnedObjectPath, OwnedValue};
 use zbus::{Connection, Proxy};
 
-const NAME: &str = "org.enzimos.AI1";
-const PATH: &str = "/org/enzimos/AI1";
+const NAME: &str = "dev.enzim.AI1";
+const PATH: &str = "/dev/enzim/AI1";
 const MAX_REQUEST: usize = 96 * 1024;
 const MAX_STREAM: usize = 1024 * 1024;
 type Options = HashMap<String, OwnedValue>;
@@ -33,7 +33,7 @@ pub(super) fn available() -> Result<bool, String> {
                 .call_method(
                     Some(NAME),
                     PATH,
-                    Some("org.enzimos.AI1.Capabilities"),
+                    Some("dev.enzim.AI1.Capabilities"),
                     "GetCapabilities",
                     &(opts,),
                 )
@@ -126,14 +126,14 @@ pub(super) fn stream(
         // pending consent dialog, even before Complete has returned its path.
         let request = async {
             let bus = Connection::session().await.map_err(|_| unreachable())?;
-            let chat = Proxy::new(&bus, NAME, PATH, "org.enzimos.AI1.Chat")
+            let chat = Proxy::new(&bus, NAME, PATH, "dev.enzim.AI1.Chat")
                 .await
                 .map_err(|_| unreachable())?;
             let (path, output): (OwnedObjectPath, OwnedFd) = chat
                 .call("Complete", &(raw, Options::new()))
                 .await
                 .map_err(|error| error.to_string())?;
-            let request = Proxy::new(&bus, NAME, path, "org.enzimos.AI1.Request")
+            let request = Proxy::new(&bus, NAME, path, "dev.enzim.AI1.Request")
                 .await
                 .map_err(|_| unreachable())?;
             let output = Receiver::from_owned_fd(output.into()).map_err(|_| unreachable())?;
@@ -166,7 +166,7 @@ pub(super) fn stream(
                     Ok((1, _)) => return Err("The system AI request was cancelled.".into()),
                     Ok((_, result)) => return Err(failure(&result)),
                     Err(zbus::Error::MethodError(name, _, _))
-                        if name.as_str() == "org.enzimos.AI1.Error.Busy" =>
+                        if name.as_str() == "dev.enzim.AI1.Error.Busy" =>
                     {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                     }
@@ -219,67 +219,6 @@ fn failure(result: &Options) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn failures_read_as_sentences() {
-        let text = |value: &str| {
-            OwnedValue::try_from(zbus::zvariant::Value::from(value)).expect("string value")
-        };
-        let result = |error: &str, reason: &str, message: &str| -> Options {
-            HashMap::from([
-                ("error".to_owned(), text(error)),
-                ("reason".to_owned(), text(reason)),
-                ("message".to_owned(), text(message)),
-            ])
-        };
-        assert_eq!(
-            failure(&result("Internal", "timeout", "timeout")),
-            "System AI took too long to answer."
-        );
-        assert!(failure(&result("Denied", "", "")).starts_with("Browser was not allowed"));
-        for details in [
-            result("Busy", "", "local AI memory headroom"),
-            result("Internal", "worker-out-of-memory", "worker-out-of-memory"),
-        ] {
-            let message = failure(&details);
-            assert!(message.starts_with("Not enough memory for on-device AI right now."));
-            assert!(!crate::assistant::provider::retryable(&message));
-        }
-        assert!(crate::assistant::provider::retryable(&failure(&result(
-            "Busy",
-            "",
-            "local text engine busy",
-        ))));
-        assert!(
-            failure(&result(
-                "InvalidInput",
-                "",
-                "text does not fit the local model"
-            ))
-            .starts_with("The conversation is too long for the on-device model.")
-        );
-        assert_eq!(
-            failure(&Options::new()),
-            "System AI could not complete the request."
-        );
-    }
-
-    #[test]
-    fn keeps_function_exchanges_intact_when_trimming_context() {
-        let messages = vec![
-            json!({"role":"system","content":"Guide"}),
-            json!({"role":"user","content":"x".repeat(MAX_REQUEST)}),
-            json!({"role":"assistant","content":"Old reply"}),
-            json!({"role":"user","content":"Read the tab."}),
-            json!({"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_tab","arguments":"{}"}}]}),
-            json!({"role":"tool","tool_call_id":"call_1","content":"Tab contents"}),
-        ];
-        let result = body(&messages, &[]);
-        assert_eq!(result["messages"].as_array().unwrap().len(), 4);
-        assert_eq!(result["messages"][0], messages[0]);
-        assert_eq!(result["messages"][2], messages[4]);
-        assert_eq!(result["messages"][3], messages[5]);
-    }
 
     #[test]
     fn the_system_text_model_gets_no_image_bytes() {

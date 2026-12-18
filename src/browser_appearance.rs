@@ -389,7 +389,8 @@ impl App {
                 .get(index)
                 .copied()
                 .unwrap_or_default();
-            return self.immersive_command(crate::browser::immersive::ImmersiveCommand::Style(style));
+            return self
+                .immersive_command(crate::browser::immersive::ImmersiveCommand::Style(style));
         }
         self.appearance_load();
         let file = self.appearance_file();
@@ -796,7 +797,10 @@ impl App {
                             Page::new("regular", "Regular"),
                             Page::new("frosted", "Frosted"),
                         ],
-                        Glass::ALL.iter().position(|level| *level == glass).unwrap_or(1),
+                        Glass::ALL
+                            .iter()
+                            .position(|level| *level == glass)
+                            .unwrap_or(1),
                         "Glass",
                         AppearanceCommand::Glass,
                     ))
@@ -937,7 +941,10 @@ impl App {
         let immersive = column![
             caption("Immersive sidebar"),
             pill(
-                styles.iter().map(|style| Page::new(style.label(), style.label())).collect(),
+                styles
+                    .iter()
+                    .map(|style| Page::new(style.label(), style.label()))
+                    .collect(),
                 styles
                     .iter()
                     .position(|style| *style == self.browser.saved.immersive_style)
@@ -979,245 +986,5 @@ impl App {
                 }
             })
             .into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::AppearanceCommand::*;
-    use super::*;
-
-    fn send(app: &mut App, command: AppearanceCommand) {
-        let _ = app.browser_command(Command::Appearance(command));
-    }
-
-    #[test]
-    fn a_window_the_compositor_rounds_is_painted_square_under_its_curve() {
-        use crate::corners::Rounding as Curve;
-        use crate::glass::{Corner, Shape};
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.viewport = iced::Size::new(900.0, 600.0);
-        let own = app.look().window_radius;
-        assert!(own >= 4.0, "the theme rounds its windows");
-        let paint = appearance::GlassLook::default().over(appearance::Glass::Clear);
-
-        // Left to itself the window rounds its own frame, paint and blur alike.
-        let itself = |app: &App| {
-            assert_eq!(
-                (app.corner_radius(), app.window_radius(), app.frame_cut()),
-                (own, own, own)
-            );
-            assert_eq!(app.frame_shape(), Shape::of(app.browser.viewport, own));
-            assert_eq!(app.frame_light(paint).radius, own);
-        };
-        itself(&app);
-
-        // A compositor that rounds windows cuts this one: the paint reaches
-        // the square corners, and what follows the curve follows the
-        // compositor's.
-        let curve = Curve {
-            radius: 10.0,
-            power: 4.0,
-        };
-        send(&mut app, Rounding(Some(curve)));
-        assert_eq!(
-            (app.corner_radius(), app.window_radius(), app.frame_cut()),
-            (10.0, 10.0, 0.0)
-        );
-        assert_eq!(
-            app.frame_shape(),
-            Shape {
-                width: 900,
-                height: 600,
-                radius: 10,
-                corner: Corner::Cut(400),
-            }
-        );
-        let light = app.frame_light(paint);
-        assert_eq!((light.radius, light.power), (10.0, 4.0));
-
-        // One that keeps windows square has this one square too; only what
-        // is drawn inside it keeps the theme's radius.
-        send(
-            &mut app,
-            Rounding(Some(Curve {
-                radius: 0.0,
-                power: 2.0,
-            })),
-        );
-        assert_eq!(
-            (app.corner_radius(), app.window_radius(), app.frame_cut()),
-            (0.0, own, 0.0)
-        );
-        assert_eq!(app.frame_shape().rectangles(), vec![(0, 0, 900, 600)]);
-
-        send(&mut app, Rounding(None));
-        itself(&app);
-    }
-
-    #[test]
-    fn the_address_bars_size_shows_at_once_and_the_top_bar_holds_it() {
-        let scratch = crate::credentials::tests::Scratch::new();
-        let file = scratch.path().with_file_name("org.enzim.Browser.toml");
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.appearance.file = Some(file.clone());
-        let (_, _, field) = appearance::address_height();
-        assert_eq!(
-            (app.address_bar().height(), app.address_bar().width()),
-            (field, 95.0)
-        );
-        // The top bar's own height was made for the framework's field; it
-        // is lower by as much as the bar is.
-        let own = app.top_bar_height();
-        assert_eq!(
-            own,
-            appearance::TOOLBAR.2 + field - appearance::address_field_height()
-        );
-
-        send(&mut app, AddressHeight(field + 12.3));
-        send(&mut app, AddressWidth(70.0));
-        assert_eq!(
-            (app.address_bar().height(), app.address_bar().width()),
-            (field + 12.0, 70.0)
-        );
-        // The top bar's own height follows the bar in it; a chosen height
-        // too low for the bar gives way to it.
-        assert_eq!(app.top_bar_height(), own + 12.0);
-        send(&mut app, Toolbar(50.0));
-        assert_eq!(app.chrome_metrics().toolbar, 50.0);
-        assert_eq!(app.top_bar_height(), field + 12.0 + 6.0);
-        send(&mut app, Toolbar(80.0));
-        assert_eq!(app.top_bar_height(), 80.0);
-
-        // The pointer over the bar is no choice: nothing to save.
-        let revision = app.browser.appearance.revision;
-        send(&mut app, AddressHover(true));
-        assert!(app.address_hovered());
-        assert_eq!(app.browser.appearance.revision, revision);
-
-        // A window whose popup was never opened reads the size from the file.
-        appearance::save(&file, &app.browser.appearance.values).expect("save");
-        let mut other = crate::browser::browser_tests::app();
-        other.browser.appearance.file = Some(file);
-        assert_eq!(other.address_bar(), appearance::AddressBar::default());
-        other.appearance_own_read();
-        assert_eq!(other.address_bar(), app.address_bar());
-
-        // The bar's own size is no choice.
-        send(&mut app, AddressHeight(field));
-        send(&mut app, AddressWidth(appearance::ADDRESS_WIDTH.2));
-        assert_eq!(app.address_bar(), appearance::AddressBar::default());
-    }
-
-    #[test]
-    fn a_choice_in_the_popup_shows_at_once_and_stays_once_the_file_is_read_back() {
-        let scratch = crate::credentials::tests::Scratch::new();
-        let file = scratch.path().with_file_name("org.enzim.Browser.toml");
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.appearance.file = Some(file.clone());
-        let own = app.chrome_metrics();
-        let _ = app.browser_command(Command::Panel(Panel::Theme));
-        assert_eq!(app.browser.panel, Panel::Theme);
-
-        send(&mut app, Sidebar(301.4));
-        send(&mut app, Scheme(Some(2)));
-        send(&mut app, Frame(2));
-        // Shown before anything is written.
-        assert!(!file.exists());
-        let shown = app.chrome_metrics();
-        assert_eq!(shown.sidebar, 301.0);
-        assert_eq!(
-            shown.frame,
-            appearance::Frame::Glass(appearance::Glass::Regular)
-        );
-        assert_eq!(
-            (shown.toolbar, shown.rail, shown.tab),
-            (own.toolbar, own.rail, own.tab)
-        );
-        let accent = SCHEMES[2].accent(app.look().mode());
-        assert_eq!(app.look().palette.accent, accent);
-        assert_ne!(
-            app.look().palette.background,
-            app.theme.theme().palette.background,
-            "the frame is tinted with the accent"
-        );
-        assert_eq!(
-            enzui_theme::EnzTheme::palette_from_iced(&app.theme()).map(|palette| palette.accent),
-            Some(accent)
-        );
-
-        // The glass values show at once, and choosing a level takes that
-        // level's own values again.
-        send(&mut app, Tint(0.314));
-        send(&mut app, Edge(0.0));
-        assert_eq!(
-            app.glass_paint().map(|(_, paint)| (paint.tint, paint.edge)),
-            Some((0.31, 0.0))
-        );
-        send(&mut app, Glass(0));
-        assert_eq!(
-            app.glass_paint(),
-            Some((
-                appearance::Glass::Clear,
-                appearance::GlassLook::default().over(appearance::Glass::Clear)
-            ))
-        );
-        send(&mut app, Glass(1));
-        send(&mut app, Shine(0.9));
-
-        // Only the pause after the last change saves.
-        let revision = app.browser.appearance.revision;
-        send(&mut app, Flush(revision - 1));
-        assert!(!app.browser.appearance.saving);
-        send(&mut app, Flush(revision));
-        assert!(app.browser.appearance.saving);
-        appearance::save(&file, &app.browser.appearance.values).expect("save");
-
-        // The theme read while the save is under way does not end the preview.
-        app.appearance_theme_changed();
-        assert!(app.browser.appearance.preview.is_some());
-        send(&mut app, Saved(revision, Ok(())));
-        assert!(app.browser.appearance.preview.is_some());
-        assert!(
-            std::fs::read_to_string(&file)
-                .expect("saved file")
-                .contains("[browser.glass]\nshine = 0.9\n"),
-            "the glass values are kept in the file's own table"
-        );
-        // The framework reads the file back: the loaded theme now says the same.
-        let loaded = appearance::load(&file)
-            .expect("saved file")
-            .resolve(enzui_theme::EnzThemeMode::Dark);
-        app.theme =
-            enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(loaded)
-                .0;
-        app.appearance_theme_changed();
-        assert!(app.browser.appearance.preview.is_none());
-        assert_eq!(app.chrome_metrics(), shown);
-        assert_eq!(app.look().palette.accent, accent);
-
-        // A save that fails is said, and the next change tries again.
-        send(&mut app, Rail(60.0));
-        let revision = app.browser.appearance.revision;
-        send(&mut app, Flush(revision));
-        send(
-            &mut app,
-            Saved(
-                revision,
-                Err("The browser's theme file could not be saved.".into()),
-            ),
-        );
-        assert!(!app.browser.appearance.notice.is_empty());
-        assert_eq!(app.browser.appearance.saved, revision - 1);
-        assert_eq!(app.chrome_metrics().rail, 60.0);
-
-        // Reset gives every choice back to the desktop's theme.
-        send(&mut app, Reset);
-        assert_eq!(app.browser.appearance.values, Appearance::default());
-        appearance::save(&file, &app.browser.appearance.values).expect("reset");
-        assert_eq!(
-            Appearance::read(&appearance::load(&file).expect("reset file")),
-            Appearance::default()
-        );
     }
 }

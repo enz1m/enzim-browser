@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Enzim extension lab</title>
+<style>
+ body { font: 16px/1.5 sans-serif; max-width:32rem; margin:4rem auto }
+ pre { overflow:auto; background:#eee; padding:1rem }
+ a { text-decoration:none }
+</style>
+<h1>Extension lab</h1>
+<p>Disposable local fixture. Never use real credentials.</p>
+<pre>Long_code_should_wrap_on_narrow_screens_when_this_extension_is_enabled_and_the_fixture_has_been_reloaded.</pre>
+<a href="#form">Underlined only with the extension</a>
+<p>Image: <img alt="not loaded" src="mark.svg"></p>
+<video autoplay hidden></video>
+<p id="report"></p>
+<form action="/" method="post" id="form">
+<label>Test account <input autocomplete="username"></label>
+<label>Test password <input type="password" autocomplete="current-password"></label>
+<button type="submit">Test only</button>
+</form>
+<script>
+ document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+ window.addEventListener('load', () => setTimeout(() => {
+    document.getElementById('report').textContent =
+      'Wrapping: ' + getComputedStyle(document.querySelector('pre')).whiteSpace +
+      '; autoplay muted: ' + document.querySelector('video').muted +
+      '; image received: ' + (document.querySelector('img').naturalWidth > 0);
+ }, 100));
+</script>
+</html>

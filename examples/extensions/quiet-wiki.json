@@ -1,0 +1,12 @@
+{
+  "enzim_manifest_version": 1,
+  "id": "quiet-wiki",
+  "name": "Quiet Wiki",
+  "version": "1.0",
+  "permissions": ["page", "declarativeNetRequest"],
+  "host_permissions": ["https://en.wikipedia.org/*"],
+  "page": ["muteAutoplay"],
+  "block": [
+    {"request_host": "upload.wikimedia.org", "resource_types": ["image", "media"]}
+  ]
+}

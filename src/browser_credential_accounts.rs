@@ -92,6 +92,7 @@ impl App {
                     "browser" => settings.browser_store = false,
                     "system" => {
                         settings.system_store = false;
+                        settings.web_logins = false;
                         settings.storage = LocalStorage::Browser;
                     }
                     _ => settings.accounts.retain(|account| account.id != id),
@@ -137,6 +138,9 @@ impl App {
                     LocalStorage::Browser
                 };
                 settings.system_store = settings.storage == LocalStorage::System;
+                if !settings.system_store {
+                    settings.web_logins = false;
+                }
                 if settings.storage == LocalStorage::Browser {
                     settings.browser_store = true;
                 }
@@ -587,11 +591,7 @@ impl App {
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if source.id == default {
-                title = title.push(
-                    text("Default")
-                        .size(12)
-                        .color(self.look().palette.accent),
-                );
+                title = title.push(text("Default").size(12).color(self.look().palette.accent));
             }
             let mut controls = row![].spacing(6);
             let index = sources

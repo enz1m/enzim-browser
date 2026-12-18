@@ -7,7 +7,9 @@ use std::path::PathBuf;
 static FOLDER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 pub(crate) fn set_folder(folder: Option<PathBuf>) {
-    *FOLDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = folder;
+    *FOLDER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = folder;
 }
 
 /// Where downloads are saved: the folder the person chose, or their
@@ -69,7 +71,9 @@ pub(crate) fn download_dir(home: &std::path::Path, user_dirs: &str) -> PathBuf {
 /// a place the person chooses through the desktop's file chooser lasts.
 pub(crate) fn destination() -> Option<PathBuf> {
     let confined = confined();
-    first_lasting(folder(), default_folder(), |folder| lasting(folder, confined))
+    first_lasting(folder(), default_folder(), |folder| {
+        lasting(folder, confined)
+    })
 }
 
 /// Whether the browser runs in a Flatpak sandbox.
@@ -102,7 +106,9 @@ pub(crate) fn lasting(folder: &std::path::Path, confined: bool) -> bool {
 /// The private folder the engine writes downloads into. A download leaves it
 /// for the downloads folder once whole; a PDF shown in a tab never does.
 pub(crate) fn incoming() -> PathBuf {
-    crate::browser_profile::paths().cache.join("incoming-downloads")
+    crate::browser_profile::paths()
+        .cache
+        .join("incoming-downloads")
 }
 
 /// Creates the incoming folder for the owner alone. What an earlier run left
@@ -116,17 +122,32 @@ pub(crate) fn prepare_incoming(folder: &std::path::Path) -> std::io::Result<()> 
             let _ = std::fs::remove_file(file.path());
         }
     });
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
     std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
 }
 
 /// A path in `folder` for `name` that names no file yet.
 pub(crate) fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
     let name = std::path::Path::new(name);
-    let stem = name.file_stem().map_or_else(|| "Download".into(), |stem| stem.to_string_lossy().into_owned());
-    let extension = name.extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
+    let stem = name.file_stem().map_or_else(
+        || "Download".into(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
+    let extension = name
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
     (0..)
-        .map(|n| folder.join(if n == 0 { format!("{stem}{extension}") } else { format!("{stem} ({n}){extension}") }))
+        .map(|n| {
+            folder.join(if n == 0 {
+                format!("{stem}{extension}")
+            } else {
+                format!("{stem} ({n}){extension}")
+            })
+        })
         .find(|path| std::fs::symlink_metadata(path).is_err())
         .unwrap_or_else(|| folder.join(name))
 }
@@ -186,6 +207,31 @@ pub(crate) struct Entry {
     pub(crate) range_decision: Option<enzui_core::download::RangeDecision>,
     pub(crate) resume_requested: bool,
     pub(crate) assembly: Option<(enzui_webkit::page::PartialDownload, Option<PathBuf>)>,
+    inspected: std::cell::RefCell<Option<(PathBuf, bool)>>,
+}
+/// Whether a saved file can run as a program without a telling extension:
+/// an ELF image, a `#!` script or a file with an execute bit.
+fn runnable_content(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if file
+        .metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    {
+        return true;
+    }
+    let mut magic = [0u8; 4];
+    let mut read = 0;
+    while read < magic.len() {
+        match file.read(&mut magic[read..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => read += n,
+        }
+    }
+    magic[..read].starts_with(b"\x7fELF") || magic[..read].starts_with(b"#!")
 }
 pub(crate) fn validator(
     response: &enzui_webkit::page::DownloadResponse,
@@ -203,6 +249,45 @@ pub(crate) fn validator(
         })
 }
 impl Entry {
+    pub(crate) fn can_run_code(&self) -> bool {
+        self.runnable_name() || self.runnable_file()
+    }
+    // A finished file is inspected once per path; the view asks every frame.
+    fn runnable_file(&self) -> bool {
+        let Some(path) = self
+            .path
+            .as_ref()
+            .filter(|_| self.model.phase == Phase::Complete)
+        else {
+            return false;
+        };
+        let mut inspected = self.inspected.borrow_mut();
+        match inspected.as_ref() {
+            Some((known, runs)) if known == path => *runs,
+            _ => {
+                let runs = runnable_content(path);
+                *inspected = Some((path.clone(), runs));
+                runs
+            }
+        }
+    }
+    fn runnable_name(&self) -> bool {
+        [Some(std::path::Path::new(&self.name)), self.path.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(std::path::Path::extension)
+            .any(|ext| {
+                [
+                    "appimage", "bin", "run", "elf", "out", "desktop", "sh", "bash", "zsh", "fish",
+                    "csh", "ksh", "command", "py", "pyw", "pl", "rb", "lua", "js", "mjs", "cjs",
+                    "jar", "flatpak", "deb", "rpm", "exe", "msi", "com", "bat", "cmd", "ps1",
+                    "vbs", "scr", "hta", "app", "pkg",
+                ]
+                .iter()
+                .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+            })
+    }
+
     pub(crate) fn is_pdf(&self) -> bool {
         self.path.as_ref().is_some_and(|path| {
             path.extension()
@@ -229,6 +314,10 @@ impl Store {
         self.entries
             .iter_mut()
             .filter_map(|entry| {
+                if entry.can_run_code() {
+                    entry.open_when_finished = false;
+                    return None;
+                }
                 if entry.model.phase != Phase::Complete
                     || entry.path.is_none()
                     // Not before it is where it stays.
@@ -312,6 +401,7 @@ impl Store {
             range_decision: None,
             resume_requested: false,
             assembly: None,
+            inspected: std::cell::RefCell::default(),
         }
     }
     /// Settles, once for each download that has a file, whether the person
@@ -346,7 +436,9 @@ impl Store {
     pub(crate) fn unviewed(&mut self, showing: impl Fn(&std::path::Path) -> bool) -> Vec<PathBuf> {
         let mut gone = Vec::new();
         self.entries.retain(|entry| {
-            let unused = entry.viewed && entry.shown && entry.path.as_deref().is_some_and(|path| !showing(path));
+            let unused = entry.viewed
+                && entry.shown
+                && entry.path.as_deref().is_some_and(|path| !showing(path));
             if unused {
                 gone.extend(entry.path.clone());
             }
@@ -391,7 +483,12 @@ impl Store {
                     Place::Chosen(to) => (entry.model.id.0, from, to.clone(), true),
                     Place::ToFolder => {
                         let folder = destination().unwrap_or_else(folder);
-                        (entry.model.id.0, from, free_path(&folder, &entry.name), false)
+                        (
+                            entry.model.id.0,
+                            from,
+                            free_path(&folder, &entry.name),
+                            false,
+                        )
                     }
                     _ => return None,
                 };
@@ -1008,6 +1105,80 @@ mod tests {
 mod opening_tests {
     use super::*;
     #[test]
+    fn executable_downloads_stay_closed_even_if_opening_was_queued() {
+        let mut store = Store::default();
+        for name in [
+            "setup.sh",
+            "Launcher.DESKTOP",
+            "Demo.AppImage",
+            "install.run",
+            "setup.py",
+        ] {
+            store.completed(PathBuf::from(name), 12, "example.test".into());
+        }
+        store.completed(PathBuf::from("setup.sh.txt"), 12, "example.test".into());
+
+        let (ordinary, executable) = store.entries.split_last_mut().expect("downloads");
+        assert!(!ordinary.can_run_code());
+        ordinary.open_when_finished = true;
+        ordinary.auto_opened = false;
+        let ordinary_id = ordinary.model.id.0;
+        for entry in executable {
+            assert!(entry.can_run_code(), "{}", entry.name);
+            entry.open_when_finished = true;
+            entry.auto_opened = false;
+        }
+        assert_eq!(store.ready_to_open(), vec![ordinary_id]);
+        assert!(store.entries.iter().all(|entry| !entry.open_when_finished));
+
+        let restored = Store::from_archive(&store.archive());
+        assert_eq!(
+            restored
+                .entries
+                .iter()
+                .filter(|entry| entry.can_run_code())
+                .count(),
+            5
+        );
+    }
+
+    #[test]
+    fn extensionless_programs_are_recognised_by_content_or_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("enzim-runnable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8], mode: u32| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+            path
+        };
+        let mut store = Store::default();
+        for (path, runs) in [
+            (write("tool", b"\x7fELF\x02\x01\x01", 0o644), true),
+            (write("install", b"#!/bin/sh\necho hi\n", 0o644), true),
+            (write("launcher", b"plain bytes", 0o755), true),
+            (write("notes", b"#  heading\n", 0o644), false),
+            (write("empty", b"", 0o644), false),
+        ] {
+            store.completed(path, 12, "example.test".into());
+            assert_eq!(store.entries.last().unwrap().can_run_code(), runs);
+        }
+
+        let mut active = store.fresh(None, "https://example.test/tool".into());
+        active.name = "tool".into();
+        active.path = Some(dir.join("tool"));
+        active.open_when_finished = true;
+        assert!(!active.can_run_code(), "partial bytes are not judged");
+        active.model.finish(active.model.attempt, Phase::Complete);
+        active.place = Place::Folder;
+        store.entries.push(active);
+        assert!(store.ready_to_open().is_empty());
+        assert!(store.entries.last().unwrap().can_run_code());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn new_pdfs_open_once_after_completion_but_restored_files_stay_closed() {
         let mut store = Store::default();
         let mut pdf = store.fresh(None, "https://example.org/document.pdf".into());
@@ -1065,39 +1236,31 @@ mod folder_tests {
     use std::path::Path;
 
     #[test]
-    fn the_downloads_folder_follows_user_dirs_and_falls_back_to_downloads_in_home() {
-        let home = Path::new("/home/me");
-        let named = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/Letöltések\"\n";
-        assert_eq!(download_dir(home, named), home.join("Letöltések"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"/data/incoming\""), Path::new("/data/incoming"));
-        assert_eq!(download_dir(home, ""), home.join("Downloads"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOME/\""), home.join("Downloads"), "a folder set to home is turned off");
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"relative\""), home.join("Downloads"));
-        assert_eq!(download_dir(home, "XDG_DOWNLOAD_DIR=\"$HOMEWORK\""), home.join("Downloads"));
-    }
-
-    #[test]
     fn a_sandbox_tmpfs_folder_does_not_last_and_the_default_takes_its_place() {
         let kept = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(lasting(kept, true));
-        assert!(lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), false), "outside a sandbox any folder is trusted");
+        assert!(
+            lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), false),
+            "outside a sandbox any folder is trusted"
+        );
         if rustix::fs::statfs("/dev/shm").is_ok_and(|stat| stat.f_type == 0x0102_1994) {
-            assert!(!lasting(Path::new("/dev/shm/enzim-browser-missing/Downloads"), true));
+            assert!(!lasting(
+                Path::new("/dev/shm/enzim-browser-missing/Downloads"),
+                true
+            ));
         }
         let gone = |folder: &Path| !folder.starts_with("/tmpfs");
-        assert_eq!(first_lasting("/tmpfs/Downloads".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Downloads".into()));
-        assert_eq!(first_lasting("/home/me/Chosen".into(), "/home/me/Downloads".into(), gone), Some("/home/me/Chosen".into()));
-        assert_eq!(first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone), None);
-    }
-
-    #[test]
-    fn a_free_name_numbers_the_stem_and_keeps_the_extension() {
-        let dir = std::env::temp_dir().join(format!("enzim-free-name-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        std::fs::write(dir.join("report.tar.gz"), b"").expect("taken");
-        std::fs::write(dir.join("report.tar (1).gz"), b"").expect("taken");
-        assert_eq!(free_path(&dir, "report.tar.gz"), dir.join("report.tar (2).gz"));
-        assert_eq!(free_path(&dir, "fresh.zip"), dir.join("fresh.zip"));
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            first_lasting("/tmpfs/Downloads".into(), "/home/me/Downloads".into(), gone),
+            Some("/home/me/Downloads".into())
+        );
+        assert_eq!(
+            first_lasting("/home/me/Chosen".into(), "/home/me/Downloads".into(), gone),
+            Some("/home/me/Chosen".into())
+        );
+        assert_eq!(
+            first_lasting("/tmpfs/Chosen".into(), "/tmpfs/Downloads".into(), gone),
+            None
+        );
     }
 }

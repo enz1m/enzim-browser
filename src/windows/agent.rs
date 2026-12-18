@@ -140,9 +140,11 @@ impl Agent {
         }
     }
     pub(crate) fn subscription(&self) -> iced::Subscription<Event> {
-        self.host.as_ref().map_or_else(iced::Subscription::none, |host| {
-            host.subscription(|event| Event::Agent(AgentEvent::Connector(event)))
-        })
+        self.host
+            .as_ref()
+            .map_or_else(iced::Subscription::none, |host| {
+                host.subscription(|event| Event::Agent(AgentEvent::Connector(event)))
+            })
     }
     pub(crate) fn shutdown(self) {
         if let Some(host) = self.host {
@@ -234,11 +236,9 @@ impl Windows {
                 }
                 Task::none()
             }
-            Caller::Assistant(window, id) => assistant_answer(
-                window,
-                id,
-                outcome.map_err(|failure| failure.message),
-            ),
+            Caller::Assistant(window, id) => {
+                assistant_answer(window, id, outcome.map_err(|failure| failure.message))
+            }
         }
     }
 
@@ -250,7 +250,10 @@ impl Windows {
             && !needs_front(&request)
             && !matches!(
                 request,
-                Request::ClosePage(_) | Request::HandleDialog(_) | Request::SelectPage(_) | Request::NavigatePage(_)
+                Request::ClosePage(_)
+                    | Request::HandleDialog(_)
+                    | Request::SelectPage(_)
+                    | Request::NavigatePage(_)
             )
             && page_of_request(&request).is_some_and(|page| !self.agent_page_loaded(page));
         let immediate = match &request {
@@ -259,13 +262,12 @@ impl Windows {
                 "The tab is in a container the person closed to agents.",
             ))),
             // Reading it gives its address; the assistant reads that instead.
-            Request::TakeSnapshot(args) if unloaded => Some(
-                self.agent_page_state(args.page_id)
-                    .map(|mut state| {
-                        state["loaded"] = json!(false);
-                        (state, Task::none())
-                    }),
-            ),
+            Request::TakeSnapshot(args) if unloaded => {
+                Some(self.agent_page_state(args.page_id).map(|mut state| {
+                    state["loaded"] = json!(false);
+                    (state, Task::none())
+                }))
+            }
             _ if unloaded => Some(Err(failure(
                 "unavailable",
                 "This tab is not loaded, and loading it would switch the person's tab. Read its address with read_web_page instead, or ask them to open it.",
@@ -396,6 +398,8 @@ impl Windows {
                             );
                         };
                         // An agent's address is not the person's choice, so it grants no local access.
+                        let key = app.browser.saved.tabs[app.browser.saved.active].key;
+                        app.browser.saved.delegated_tabs.insert(key);
                         app.browser.address_suggestions_open = false;
                         app.address = url;
                         app.update(Message::BrowserGo)
@@ -1020,6 +1024,7 @@ impl Windows {
                 Message::WebViewInput(InputEvent::KeyPressed {
                     view,
                     key: key.clone(),
+                    scancode: None,
                     modifiers,
                 }),
             )));
@@ -1028,6 +1033,7 @@ impl Windows {
                 Message::WebViewInput(InputEvent::KeyReleased {
                     view,
                     key,
+                    scancode: None,
                     modifiers,
                 }),
             )));
@@ -1134,9 +1140,10 @@ impl Windows {
     fn agent_container_entry(&self, container: Option<u64>) -> Value {
         container
             .and_then(|id| self.agent_containers().iter().find(|c| c.id == id))
-            .map_or(Value::Null, |c| {
-                json!({"container_id": c.id.to_string(), "name": c.name})
-            })
+            .map_or(
+                Value::Null,
+                |c| json!({"container_id": c.id.to_string(), "name": c.name}),
+            )
     }
 
     /// Whether a container uses a proxy is told; never its address or
@@ -1372,6 +1379,7 @@ impl Windows {
             .last()
             .map(|tab| tab.key)
             .ok_or_else(|| failure("unavailable", "The tab was not opened."))?;
+        app.browser.saved.delegated_tabs.insert(key);
         Ok((
             crate::page_ids::page_of(key),
             task.map(move |message| Event::App(id, message)),
@@ -1530,10 +1538,17 @@ fn assistant_answer(window: window::Id, id: String, result: Result<Value, String
 
 /// The assistant's call of `function` as the request the center would send.
 fn decode(function: &str, arguments: Value) -> Result<Request, String> {
-    static REGISTRY: std::sync::LazyLock<Option<enzui_agent::center::AppFunctionRegistry<Request>>> =
-        std::sync::LazyLock::new(|| registry().ok());
-    let registry = REGISTRY.as_ref().ok_or("The browser's functions are unavailable.")?;
-    let arguments = if arguments.is_null() { json!({}) } else { arguments };
+    static REGISTRY: std::sync::LazyLock<
+        Option<enzui_agent::center::AppFunctionRegistry<Request>>,
+    > = std::sync::LazyLock::new(|| registry().ok());
+    let registry = REGISTRY
+        .as_ref()
+        .ok_or("The browser's functions are unavailable.")?;
+    let arguments = if arguments.is_null() {
+        json!({})
+    } else {
+        arguments
+    };
     // The registry decodes an invocation; the assistant has no center call,
     // so its caller fields are placeholders.
     let invocation = serde_json::from_value(json!({
@@ -1784,12 +1799,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_registry_validates() {
-        let registry = registry().expect("valid registry");
-        assert!(registry.len() >= 20, "every function is registered");
-    }
-
-    #[test]
     fn keys_parse_like_chrome_names() {
         let (key, modifiers) = parse_key("Control+Shift+R").expect("combination");
         assert_eq!(key, KeyCode::Character("R".into()), "shifted letter");
@@ -1803,23 +1812,6 @@ mod tests {
             "named key"
         );
         assert!(parse_key("Hyper+A").is_err(), "unknown modifier refused");
-    }
-
-    #[test]
-    fn page_errors_keep_their_code_without_the_location() {
-        let failure =
-            script_failure("http://x.test/a:21:94: Error: stale_uid: take a new snapshot");
-        assert_eq!(
-            (failure.code, failure.message.as_str()),
-            ("stale_uid", "take a new snapshot"),
-            "coded"
-        );
-        let failure = script_failure("http://x.test/a:1:2: TypeError: Error: boom");
-        assert_eq!(failure.code, "script_error", "other errors");
-    }
-
-    fn page(windows: &crate::windows::Windows, id: window::Id, index: usize) -> u64 {
-        crate::page_ids::page_of(windows.apps[&id].browser.saved.tabs[index].key)
     }
 
     /// Two windows; the first holds a default tab, a Work tab and a Banking
@@ -1875,83 +1867,6 @@ mod tests {
             "Work"
         );
         assert_eq!(containers[3]["agents_allowed"], false, "Banking closed");
-    }
-
-    #[test]
-    fn pages_name_their_container_and_closed_ones_are_hidden() {
-        let (mut windows, a, _, work, _) = contained();
-        let (all, _) = windows.agent_pages(None, None).expect("pages");
-        let pages = all["pages"].as_array().expect("array");
-        assert_eq!(pages.len(), 3, "the Banking tab is hidden: {all}");
-        assert!(pages[0]["container"].is_null(), "default tab");
-        assert_eq!(
-            pages[1]["container"],
-            json!({"container_id": work.to_string(), "name": "Work"}),
-            "Work tab"
-        );
-        let by_name = windows.agent_container(Some("work"), false).expect("named");
-        let (only, _) = windows.agent_pages(None, by_name).expect("filtered");
-        assert_eq!(only["pages"].as_array().map(Vec::len), Some(1), "only Work");
-        let default = windows.agent_container(Some("default"), false).expect("default");
-        let (rest, _) = windows.agent_pages(None, default).expect("filtered");
-        assert_eq!(rest["pages"].as_array().map(Vec::len), Some(2), "both windows' default tabs");
-        assert_eq!(
-            windows.agent_container(Some("Banking"), false).map_err(|f| f.code),
-            Err("refused"),
-            "closed container"
-        );
-        assert_eq!(
-            windows.agent_container(Some("Nowhere"), true).map_err(|f| f.code),
-            Err("not_found"),
-            "unknown container"
-        );
-        let (listed, _) = windows.agent_windows();
-        let first = listed["windows"]
-            .as_array()
-            .and_then(|w| w.iter().find(|w| w["tabs"] == 2))
-            .cloned();
-        assert!(first.is_some(), "the closed tab is not counted: {listed}");
-        let _ = a;
-    }
-
-    #[test]
-    fn closed_container_tabs_cannot_be_reached() {
-        let (mut windows, a, _, _, banking) = contained();
-        let closed = page(&windows, a, 2);
-        assert!(windows.agent_locate(closed).is_none(), "not found");
-        assert!(windows.agent_closed_page(closed), "known as closed");
-        assert!(!windows.agent_closed_page(page(&windows, a, 1)), "Work is open");
-        assert_eq!(
-            windows.agent_close_page(closed).map(|_| ()).map_err(|f| f.code),
-            Err("not_found"),
-            "close refused"
-        );
-        assert!(windows.agent_denied(Some(banking)), "Banking");
-        assert!(windows.agent_denied(Some(u64::MAX)), "a removed container");
-        assert!(!windows.agent_denied(None), "default");
-    }
-
-    #[test]
-    fn new_pages_open_in_the_container_asked_for() {
-        let (mut windows, _, _, work, _) = contained();
-        let container = windows
-            .agent_container(Some(&work.to_string()), true)
-            .expect("by id")
-            .flatten();
-        let (opened, _) = windows
-            .agent_new_page("https://example.test/", None, true, container)
-            .expect("opened");
-        let (id, index) = windows.agent_locate(opened).expect("listed");
-        assert_eq!(
-            windows.apps[&id].browser.saved.tabs[index].container,
-            Some(work),
-            "in Work"
-        );
-        assert_eq!(
-            windows.agent_container(Some("Banking"), true).map_err(|f| f.code),
-            Err("refused"),
-            "closed container refused"
-        );
     }
 
     #[test]

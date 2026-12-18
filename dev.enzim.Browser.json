@@ -1,5 +1,5 @@
 {
-  "id": "org.enzim.Browser",
+  "id": "dev.enzim.Browser",
   "runtime": "dev.enzim.WebKit.Platform",
   "runtime-version": "26.08-1",
   "sdk": "dev.enzim.WebKit.Sdk",
@@ -8,10 +8,12 @@
   "finish-args": [
     "--share=network",
     "--socket=wayland",
+    "--talk-name=org.a11y.Bus",
     "--socket=pulseaudio",
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
-    "--talk-name=org.enzimos.AI1",
+    "--filesystem=xdg-run/enzimos-web-logins:create",
+    "--talk-name=dev.enzim.AI1",
     "--filesystem=xdg-download:create",
     "--filesystem=xdg-run/enzui-activity:ro"
   ],
@@ -33,16 +35,16 @@
       "name": "browser",
       "buildsystem": "simple",
       "build-commands": [
-        "cargo build --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
+        "cargo build --release --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
         "python3 packaging/flatpak/install-app.py --cargo-messages cargo-messages.jsonl --target enzim-browser",
         "python3 tools/prepare_bitwarden.py --offline --bundle-dir packaging/flatpak/bitwarden --install-prefix /app",
-        "sed 's/enzim-browser-launch/enzim-browser/g' resources/org.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/org.enzim.Browser.desktop",
-        "install -Dm644 resources/org.enzim.Browser.svg /app/share/icons/hicolor/scalable/apps/org.enzim.Browser.svg",
-        "install -Dm644 packaging/flatpak/org.enzim.Browser.metainfo.xml /app/share/metainfo/org.enzim.Browser.metainfo.xml"
+        "sed 's/enzim-browser-launch/enzim-browser/g' resources/dev.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/dev.enzim.Browser.desktop",
+        "install -Dm644 resources/dev.enzim.Browser.svg /app/share/icons/hicolor/scalable/apps/dev.enzim.Browser.svg",
+        "install -Dm644 packaging/flatpak/dev.enzim.Browser.metainfo.xml /app/share/metainfo/dev.enzim.Browser.metainfo.xml"
       ],
       "sources": [
         {"type": "dir", "path": ".", "skip": [".git", ".flatpak-builder", "target", "work"]},
-        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.13/enzim-browser-offline-inputs-0.1.13.tar.xz", "sha256": "2ef07748dd42e9a8e07138bf4e1f3e2ccf60e140d5309cfabde558118d121635", "strip-components": 0},
+        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.46/enzim-browser-offline-inputs-0.1.46.tar.xz", "sha256": "73bc72469e8156da55437415ba6c74129474f55c9717161dc3b527c838a64db8", "strip-components": 0},
         {
           "type": "file",
           "url": "https://raw.githubusercontent.com/enz1m/enzim-winit/405e1caca89357f6da20eafe7ed8abc686567092/wayland-protocols/xdg-session-management-v1.xml",

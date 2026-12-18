@@ -77,11 +77,7 @@ impl App {
             Message::Theme(event) => {
                 task = self.theme.update(event).map(Message::Theme);
                 self.appearance_theme_changed();
-                task = Task::batch([
-                    task,
-                    self.appearance_backdrop(),
-                    self.appearance_corners(),
-                ]);
+                task = Task::batch([task, self.appearance_backdrop(), self.appearance_corners()]);
                 self.browser.container_menu_model =
                     crate::browser::containers::container_menu_model(
                         &self.browser.saved.containers,
@@ -185,6 +181,18 @@ impl App {
                     iced::advanced::widget::operation::focusable::unfocus(),
                 )
                 .chain(task);
+            }
+        }
+        if self.browser_mode {
+            self.end_loopback_answer();
+            // A refused local destination is judged once, as it arrives: by
+            // the next update the address bar may hold what the person types.
+            let failure = self.webview.borrow().failure_serial;
+            if std::mem::replace(&mut self.browser.failure_checked, failure) != failure {
+                task = Task::batch([task, self.open_loopback_navigation()]);
+                if self.browser.saved.local_without_asking {
+                    task = Task::batch([task, self.open_local_without_asking()]);
+                }
             }
         }
         task = Task::batch(std::iter::once(task).chain(std::mem::take(&mut self.pending_tasks)));

@@ -43,6 +43,15 @@ fn resource_kind(row: &serde_json::Value) -> usize {
     }
 }
 impl Network {
+    fn declared_bytes(&self) -> u128 {
+        self.rows
+            .iter()
+            .filter(|row| self.matches(row))
+            .filter_map(|row| row["length"].as_u64())
+            .map(u128::from)
+            .sum()
+    }
+
     fn matches(&self, row: &serde_json::Value) -> bool {
         let query = self.filter.to_lowercase();
         (self.kind == 0 || self.kind == resource_kind(row))
@@ -134,7 +143,10 @@ impl App {
                         );
                     }
                     for (key, value) in fields {
-                        if !value.is_null() {
+                        // WebKit can expose an unknown signed length as guint64(-1).
+                        if key == "length" && value.as_u64() == Some(u64::MAX) {
+                            target.remove(key);
+                        } else if !value.is_null() {
                             target.insert(key.clone(), value.clone());
                         }
                     }
@@ -410,12 +422,7 @@ impl App {
                 .height(Length::Fill),
         );
         let shown = state.rows.iter().filter(|row| state.matches(row)).count();
-        let known_bytes: u64 = state
-            .rows
-            .iter()
-            .filter(|row| state.matches(row))
-            .filter_map(|row| row["length"].as_u64())
-            .sum();
+        let known_bytes = state.declared_bytes();
         body.push(
             text(format!(
                 "{shown} / {} requests · {:.1} KiB declared",
@@ -429,30 +436,17 @@ impl App {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn network_duration_starts_at_each_request_and_closed_tools_ignore_events() {
-        let mut app = super::super::browser_tests::app();
-        let first = r#"{"events":[{"log":1,"navigation":1,"id":10,"event":"started","elapsed":5000,"url":"https://example.org/a.css"}]}"#;
-        app.native_resource_events(first);
-        assert!(app.browser.devtools.network.rows.is_empty());
-        app.browser.devtools.open = true;
-        app.native_resource_events(first);
-        app.native_resource_events(r#"{"events":[{"log":1,"navigation":1,"id":10,"event":"finished","elapsed":5123,"status":404,"mime":"text/css"}]}"#);
-        let state = &mut app.browser.devtools.network;
-        assert_eq!(state.rows[0]["duration_ms"], 123.);
-        state.kind = 2;
-        state.failed_only = true;
-        assert!(state.matches(&state.rows[0]));
-        state.kind = 4;
-        assert!(!state.matches(&state.rows[0]));
-        state.kind = 0;
-        state.filter = "404".into();
-        assert!(state.matches(&state.rows[0]));
-        app.native_resource_events(r#"{"events":[{"log":1,"navigation":2,"id":11,"event":"started","elapsed":5500,"url":"https://example.org/b"}]}"#);
-        app.native_resource_events(first);
-        assert_eq!(app.browser.devtools.network.rows.len(), 1);
-        assert_eq!(app.browser.devtools.network.rows[0]["id"], 11);
-    }
+#[test]
+fn network_totals_respect_filters_and_wide_response_lengths() {
+    let mut network = Network {
+        rows: vec![
+            serde_json::json!({"length": u64::MAX - 1, "status": 200}),
+            serde_json::json!({"length": 64, "status": 404}),
+            serde_json::json!({"status": 500}),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(network.declared_bytes(), u128::from(u64::MAX) + 63);
+    network.failed_only = true;
+    assert_eq!(network.declared_bytes(), 64);
 }

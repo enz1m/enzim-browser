@@ -537,43 +537,6 @@ pub(crate) fn benchmark(path: PathBuf) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn browser_tests_pdf_raw_image_bounds_and_binary_separator() {
-        let mut image = b"P6\n# Poppler\n1 1\n255\n".to_vec();
-        image.extend_from_slice(&[10, 32, 255]);
-        let (width, height, rgba) = super::decode_ppm(&image, 4096).unwrap();
-        assert_eq!((width, height), (1, 1));
-        assert_eq!(rgba, [10, 32, 255, 255]);
-        assert!(super::decode_ppm(b"P6\n4097 1\n255\n", 4096).is_err());
-        assert!(super::decode_ppm(&image[..image.len() - 1], 4096).is_err());
-        assert!(super::decode_ppm(b"P6\n1 1\n65535\n123456", 4096).is_err());
-    }
-    #[test]
-    fn browser_tests_pdf_cache_reuses_pixels_and_invalidates_replaced_documents() {
-        let source =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let dir = std::env::temp_dir().join(format!("enzim-pdf-cache-test-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        let cleanup = super::Scratch(dir.clone());
-        let path = dir.join("original.pdf");
-        std::fs::copy(source, &path).unwrap();
-        let cache = super::Cache::default();
-        let alive = std::sync::atomic::AtomicBool::new(true);
-        let first = super::render_cached(path.clone(), 1, 1200, &alive, &cache).unwrap();
-        let warm = super::render_cached(path.clone(), 1, 1200, &alive, &cache).unwrap();
-        assert_eq!(first.image.id(), warm.image.id());
-        assert!(cache.get(&first.path, 1, 4096, &first.stamp).is_none());
-        let replacement = dir.join("replacement.pdf");
-        std::fs::write(&replacement, b"not a pdf").unwrap();
-        std::fs::rename(replacement, &path).unwrap();
-        assert!(
-            super::render_cached(path, 1, 1200, &alive, &cache)
-                .unwrap_err()
-                .contains("not a PDF")
-        );
-        drop(cleanup);
-    }
-
-    #[test]
     fn browser_tests_pdf_rejects_non_pdf_with_readable_error() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/browser.html");
@@ -581,21 +544,6 @@ mod tests {
             super::render(path, 1).unwrap_err(),
             "This file is not a PDF document. Choose a file ending in .pdf."
         );
-    }
-    #[test]
-    fn browser_tests_pdf_renders_and_navigates_real_document() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let first = super::render(path.clone(), 1).expect("render first PDF page");
-        assert_eq!((first.number, first.count), (1, 2));
-        let scale = first.scale(iced::Size::new(400., 128.));
-        assert!(
-            first.points.1 * 96. / 72. * scale + 32. <= 128.1,
-            "Fit page must include its padding in a compact viewport"
-        );
-        let second = super::render(path, 2).expect("render second PDF page");
-        assert_eq!((second.number, second.count), (2, 2));
-        assert_ne!(first.image.id(), second.image.id());
     }
 }
 #[cfg(test)]

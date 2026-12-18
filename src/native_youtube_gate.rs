@@ -33,42 +33,27 @@ pub(super) fn run_youtube_gate(scratch: PathBuf) -> Result<serde_json::Value, St
         MediaGeneration::FIRST,
         WebProfile::ephemeral(),
     )?;
-    let default_agent = worker.default_user_agent.clone();
+    crate::privacy::Privacy::default().apply(&worker.session);
+    let default_agent = worker.session.user_agent();
+    if !default_agent.contains(concat!("EnzimBrowser/", env!("CARGO_PKG_VERSION"))) {
+        return Err("Missing Browser application identity".into());
+    }
     let policy = crate::privacy::Privacy::default();
-    policy.apply_for_site(
-        &worker.session,
-        "https://www.youtube.com/",
-        false,
-        &default_agent,
-    );
-    let compatible_agent = worker.session.user_agent();
-    if !compatible_agent.contains("Macintosh; Intel Mac OS X 10_15_7")
-        || compatible_agent.split_once(')').map(|(_, engine)| engine)
-            != default_agent.split_once(')').map(|(_, engine)| engine)
-    {
-        return Err("YouTube compatibility did not preserve the native engine identity".into());
+    policy.apply_for_site(&worker.session, "https://www.youtube.com/", false);
+    if worker.session.user_agent() != default_agent {
+        return Err("YouTube changed the native user agent".into());
     }
     let custom = crate::privacy::Privacy {
         user_agent: "Enzim explicit agent".into(),
         ..Default::default()
     };
-    custom.apply_for_site(
-        &worker.session,
-        "https://www.youtube.com/",
-        false,
-        &default_agent,
-    );
+    custom.apply_for_site(&worker.session, "https://www.youtube.com/", false);
     if worker.session.user_agent() != custom.user_agent {
-        return Err("YouTube compatibility replaced an explicit user agent".into());
+        return Err("YouTube replaced an explicit user agent".into());
     }
-    policy.apply_for_site(
-        &worker.session,
-        "https://example.org/",
-        false,
-        &default_agent,
-    );
+    policy.apply_for_site(&worker.session, "https://example.org/", false);
     if worker.session.user_agent() != default_agent {
-        return Err("YouTube compatibility escaped its site scope".into());
+        return Err("The default user agent was not restored".into());
     }
     worker.session.disable_gpu_presentation();
     worker.gpu_enabled = false;

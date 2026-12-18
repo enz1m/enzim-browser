@@ -20,8 +20,8 @@ listening.
 With the center running (`enzui-center run`, or its user service on enzimOS):
 
 ```sh
-enzui-center enroll app --id org.enzim.Browser --name "enzim Browser" \
-  --output ~/.local/state/enzui/apps/org.enzim.Browser.credential.json
+enzui-center enroll app --id dev.enzim.Browser --name "enzim Browser" \
+  --output ~/.local/state/enzui/apps/dev.enzim.Browser.credential.json
 ```
 
 Restart the browser. It finds the credential there, or wherever

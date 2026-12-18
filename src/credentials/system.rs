@@ -1,7 +1,9 @@
 use super::{
     Credential, Result, Site,
     provider::{CredentialProvider, Summary},
+    shared,
     store::Document,
+    web_logins::{Change, Scope},
 };
 use enzui_core::state_authority::{CustodySnapshot, StateAuthority};
 use std::{
@@ -18,6 +20,10 @@ pub(crate) struct System {
     authority: Option<StateAuthority>,
     revision: Option<StateAuthority>,
     revision_path: PathBuf,
+    web: Option<(Scope, enzui_core::state_authority::StateIdentity)>,
+    vault_path: PathBuf,
+    #[cfg(test)]
+    pub(super) fixture: Option<Scope>,
     open: bool,
     epoch: u64,
     touched: Instant,
@@ -40,6 +46,10 @@ impl System {
             settings_path,
             authority: None,
             revision: None,
+            web: None,
+            vault_path,
+            #[cfg(test)]
+            fixture: None,
             open: false,
             epoch: 0,
             touched: Instant::now(),
@@ -49,7 +59,22 @@ impl System {
     pub(super) fn use_desktop_context(&mut self, context: super::desktop::DesktopContext) {
         self.keyring.use_context(context);
     }
+    fn profile(&self) -> Option<Scope> {
+        #[cfg(test)]
+        if let Some(profile) = &self.fixture {
+            return Some(profile.clone());
+        }
+        shared::profile(&self.vault_path, &self.settings_path)
+    }
+    pub(super) fn shared_binding(
+        &self,
+    ) -> Option<(PathBuf, enzui_core::state_authority::StateIdentity)> {
+        self.web.as_ref().map(|(s, v)| (s.marker(), *v))
+    }
     fn current(&self) -> bool {
+        self.custody() && self.web.as_ref().is_none_or(|(s, v)| s.valid(*v))
+    }
+    fn custody(&self) -> bool {
         [&self.revision, &self.authority].iter().all(|authority| {
             authority.as_ref().is_some_and(|authority| {
                 StateAuthority::open_existing(authority.path())
@@ -63,6 +88,38 @@ impl System {
         }
         self.touched = Instant::now();
         Ok(())
+    }
+    fn websites(&mut self, change: Change) -> Result<Vec<Credential>> {
+        self.require_open()?;
+        let (scope, version) = self
+            .web
+            .clone()
+            .ok_or("Shared logins are off. Reopen the password manager.")?;
+        let result = shared::access(&scope, change, Some(version), || {
+            self.open && self.custody() && self.touched.elapsed() < self.timeout
+        });
+        let Ok(snap) = result else {
+            self.lock();
+            return Err(result
+                .err()
+                .unwrap_or_else(|| "Website logins unavailable.".into()));
+        };
+        self.web = Some((scope, snap.version));
+        snap.rows.iter().map(shared::from_row).collect()
+    }
+    pub(super) fn publish_website(&mut self, id: &str) -> Result<()> {
+        self.require_open()?;
+        if self.web.is_none() || id.starts_with(shared::PREFIX) {
+            return Err("Choose a profile-only website login.".into());
+        }
+        let legacy = self
+            .read_document()?
+            .entries
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or("Reopen the saved login.")?;
+        let record = shared::row(&legacy, false)?;
+        self.websites(Change::Write(record)).map(|_| ())
     }
     fn read_document(&mut self) -> Result<Document> {
         let Some(secret) = self.keyring.retrieve_required()? else {
@@ -115,7 +172,7 @@ impl System {
         Ok(result)
     }
     #[cfg(test)]
-    fn with_store(
+    pub(super) fn with_store(
         vault_path: PathBuf,
         settings_path: PathBuf,
         store: std::sync::Arc<dyn enzui_services::credential_store::CredentialStore>,
@@ -171,6 +228,16 @@ impl CredentialProvider for System {
             .map_err(|_| "Could not authorize the system password store.".to_owned())?;
         if super::config::load(&self.settings_path)? != settings {
             return Err("Password settings changed while unlocking.".into());
+        }
+        if settings.web_logins {
+            let scope = self
+                .profile()
+                .ok_or("Website sharing requires the default enzimOS profile.")?;
+            let first = shared::access(&scope, Change::Read, None, || {
+                StateAuthority::open_existing(&self.settings_path)
+                    .is_ok_and(|s| s.identity() == authority.identity())
+            })?;
+            self.web = Some((scope, first.version));
         }
         self.read_document()?;
         let parent = self
@@ -238,6 +305,7 @@ impl CredentialProvider for System {
             self.epoch = self.epoch.wrapping_add(1);
         }
         self.open = false;
+        self.web = None;
         self.authority = None;
         self.revision = None;
     }
@@ -252,8 +320,11 @@ impl CredentialProvider for System {
     }
     fn list(&mut self, site: Option<&Site>) -> Result<Vec<Summary>> {
         self.require_open()?;
-        Ok(self
-            .read_document()?
+        let mut document = self.read_document()?;
+        if self.web.is_some() && site.is_none_or(|s| s.container.is_none()) {
+            document.entries.extend(self.websites(Change::Read)?);
+        }
+        Ok(document
             .entries
             .iter()
             .filter(|entry| site.is_none_or(|site| site.matches(&entry.site)))
@@ -262,6 +333,16 @@ impl CredentialProvider for System {
     }
     fn read(&mut self, id: &str, site: Option<&Site>) -> Result<Credential> {
         self.require_open()?;
+        if id.starts_with(shared::PREFIX) {
+            if site.is_some_and(|s| s.container.is_some()) {
+                return Err("This login is not in that container.".into());
+            }
+            return self
+                .websites(Change::Read)?
+                .into_iter()
+                .find(|c| c.id == id && site.is_none_or(|s| s.matches(&c.site)))
+                .ok_or_else(|| "This website login changed or does not match this origin.".into());
+        }
         self.read_document()?
             .entries
             .into_iter()
@@ -272,6 +353,20 @@ impl CredentialProvider for System {
     }
     fn save(&mut self, credential: Credential) -> Result<()> {
         credential.validate()?;
+        self.require_open()?;
+        let editing = credential.id.starts_with(shared::PREFIX);
+        if editing
+            || (self.web.is_some()
+                && shared::eligible(&credential)
+                && !self
+                    .read_document()?
+                    .entries
+                    .iter()
+                    .any(|c| c.id == credential.id))
+        {
+            let row = shared::row(&credential, editing)?;
+            return self.websites(Change::Write(row)).map(|_| ());
+        }
         self.change(move |document| {
             if let Some(entry) = document
                 .entries
@@ -286,6 +381,9 @@ impl CredentialProvider for System {
         })
     }
     fn delete(&mut self, id: &str) -> Result<()> {
+        if let Some(id) = id.strip_prefix(shared::PREFIX) {
+            return self.websites(Change::Remove(id.into())).map(|_| ());
+        }
         self.change(|document| {
             let before = document.entries.len();
             document.entries.retain(|entry| entry.id != id);
@@ -506,5 +604,133 @@ mod tests {
             .keyring
             .forget()
             .expect("remove fixture keyring document");
+    }
+
+    fn paired_system(enabled: bool) -> (Scratch, System, Scope) {
+        let scratch = Scratch::new();
+        let config = settings(&scratch);
+        let mut s = super::super::config::load(&config).unwrap();
+        s.web_logins = enabled;
+        super::super::config::save(&config, &s).unwrap();
+        let mut browser = System::with_store(
+            scratch.path(),
+            config,
+            Arc::new(MemoryCredentialStore::new()),
+        );
+        let profile = Scope::synthetic();
+        browser.fixture = Some(profile.clone());
+        browser.open("", false).unwrap();
+        (scratch, browser, profile)
+    }
+    #[test]
+    fn paired_default_system_save_and_passwords_edit_round_trip() {
+        let (_scratch, mut browser, scope) = paired_system(true);
+        let original = entry("https://journal.example.org:443/login", None);
+        let site = original.site.clone();
+        browser.save(original).unwrap();
+        let snap = shared::access(&scope, Change::Read, None, || true).unwrap();
+        assert_eq!(snap.rows.len(), 1);
+        assert!(snap.rows[0].origin == "https://journal.example.org");
+        let first = browser.list(Some(&site)).unwrap();
+        assert_eq!(first.len(), 1);
+        let id = first[0].id.clone();
+        let (_, stamp) = browser.shared_binding().unwrap();
+        assert!(browser.read(&id, Some(&site)).is_ok());
+        assert!(shared::shared_ref(&super::super::router::reference(
+            "system", &id
+        )));
+        for other in [
+            Site::parse("https://elsewhere.example.org", None).unwrap(),
+            Site::parse("https://journal.example.org:444", None).unwrap(),
+            Site::parse("https://journal.example.org", Some(3)).unwrap(),
+        ] {
+            assert!(browser.list(Some(&other)).unwrap().is_empty());
+            assert!(browser.read(&id, Some(&other)).is_err());
+        }
+        let mut edit = snap.rows[0].clone();
+        edit.username = "revised".into();
+        let edited =
+            shared::access(&scope, Change::Write(edit), Some(snap.version), || true).unwrap();
+        assert!(!scope.valid(stamp));
+        assert!(!browser.unlocked());
+        assert!(browser.read(&id, None).is_err());
+        browser.open("", false).unwrap();
+        assert!(browser.read(&id, Some(&site)).is_err());
+        let fresh = browser.list(Some(&site)).unwrap();
+        let mut revised = browser.read(&fresh[0].id, Some(&site)).unwrap();
+        assert!(revised.username.expose() == "revised");
+        revised.name = super::super::Secret::new("New title".into());
+        browser.save(revised).unwrap();
+        assert!(!scope.valid(edited.version));
+        let r = shared::access(&scope, Change::Read, None, || true).unwrap();
+        assert!(r.rows.len() == 1 && r.rows[0].title == "New title");
+        let mut new = r.rows[0].clone();
+        new.id.clear();
+        new.origin = "https://store.example.org".into();
+        shared::access(&scope, Change::Write(new), Some(r.version), || true).unwrap();
+        browser.open("", false).unwrap();
+        let shop = Site::parse("https://store.example.org/cart", None).unwrap();
+        let s = browser.list(Some(&shop)).unwrap();
+        assert_eq!(s.len(), 1);
+        assert!(browser.read(&s[0].id, Some(&shop)).is_ok());
+        browser.delete(&s[0].id).unwrap();
+        let r = shared::access(&scope, Change::Read, None, || true).unwrap();
+        assert_eq!(r.rows.len(), 1);
+        shared::access(
+            &scope,
+            Change::Remove(r.rows[0].id.clone()),
+            Some(r.version),
+            || true,
+        )
+        .unwrap();
+        browser.open("", false).unwrap();
+        assert!(browser.list(None).unwrap().is_empty());
+        assert!(browser.read_document().unwrap().entries.is_empty());
+    }
+    #[test]
+    fn paired_legacy_copy_is_separate_explicit_and_never_overwrites() {
+        let (_scratch, mut browser, scope) = paired_system(false);
+        let old = entry("https://journal.example.org", None);
+        let id = old.id.clone();
+        browser.save(old).unwrap();
+        let mut c = entry("https://notes.example.org", None);
+        c.notes = super::super::Secret::new("private fixture".into());
+        let notes_id = c.id.clone();
+        browser.save(c).unwrap();
+        let c = entry("https://journal.example.org", Some(1));
+        let container = c.id.clone();
+        browser.save(c).unwrap();
+        assert!(browser.publish_website(&id).is_err());
+        let mut s = super::super::config::load(&browser.settings_path).unwrap();
+        s.web_logins = true;
+        super::super::config::save(&browser.settings_path, &s).unwrap();
+        assert!(!browser.unlocked());
+        browser.open("", false).unwrap();
+        assert_eq!(browser.list(None).unwrap().len(), 3);
+        assert!(
+            shared::access(&scope, Change::Read, None, || true)
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        assert!(browser.publish_website(&notes_id).is_err());
+        assert!(browser.publish_website(&container).is_err());
+        browser.publish_website(&id).unwrap();
+        assert_eq!(browser.list(None).unwrap().len(), 4);
+        assert!(browser.publish_website(&id).is_err());
+        browser.open("", false).unwrap();
+        assert!(browser.read(&id, None).is_ok());
+        assert_eq!(browser.read_document().unwrap().entries.len(), 3);
+        assert_eq!(
+            shared::access(&scope, Change::Read, None, || true)
+                .unwrap()
+                .rows
+                .len(),
+            1
+        );
+        browser.lock();
+        browser.fixture = None;
+        assert!(browser.open("", false).is_err());
+        assert!(!browser.unlocked());
     }
 }

@@ -339,7 +339,7 @@ class Enzim(Browser):
                     None, None)
                 names = self.bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
                                            'ListNames', None, None, 0, 2000, None).unpack()[0]
-                self.destination = next((n for n in names if n.startswith('org.enzim.Browser')), None)
+                self.destination = next((n for n in names if n.startswith('dev.enzim.Browser')), None)
             except Exception:  # noqa: BLE001 - the bus is still starting
                 continue
         if not self.destination:
@@ -416,7 +416,7 @@ class Enzim(Browser):
         names = []
 
         def visit(node):
-            if node.get('app_id') == 'org.enzim.Browser':
+            if node.get('app_id') == 'dev.enzim.Browser':
                 names.append(node.get('name') or '')
             for child in node.get('nodes', []) + node.get('floating_nodes', []):
                 visit(child)

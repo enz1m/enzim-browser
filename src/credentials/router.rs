@@ -1,3 +1,4 @@
+use super::shared::shared_ref as shared_login;
 use super::{
     Credential, Result, Secret, Site,
     accounts::{Authentication, Connection, Storage},
@@ -31,7 +32,12 @@ pub(crate) fn destinations(settings: &super::Settings, vault_exists: bool) -> Ve
     if settings.storage == Storage::System || settings.system_store {
         sources.push(Destination {
             id: "system".into(),
-            name: "System keyring".into(),
+            name: if settings.web_logins {
+                "Passwords + system keyring"
+            } else {
+                "System keyring"
+            }
+            .into(),
             writable: true,
         });
     }
@@ -335,7 +341,12 @@ impl Router {
         };
         for entry in &mut entries {
             entry.id = reference(source, &entry.id);
-            entry.source = label.into();
+            entry.source = if shared_login(&entry.id) {
+                "Passwords · shared"
+            } else {
+                label
+            }
+            .into();
         }
         entries
     }
@@ -443,6 +454,11 @@ impl CredentialProvider for Router {
             .zip(self.identity())
             .into_iter()
             .collect();
+        if self.last_source == "system"
+            && let Some(web) = self.system.shared_binding()
+        {
+            bindings.push(web);
+        }
         if let Some(authority) = &self.authority
             && let Some(identity) = authority.identity()
         {
@@ -633,6 +649,16 @@ impl CredentialProvider for Router {
         self.save_raw_to(source, entry)
     }
 
+    fn publish_website(&mut self, id: &str) -> Result<()> {
+        self.refresh()?;
+        let (source, item) = split_reference(id)?;
+        if source != "system" {
+            return Err("Select an existing system login.".into());
+        }
+        self.require_source(&source)?;
+        let result = self.system.publish_website(&item);
+        self.finish_source(&source, result)
+    }
     fn delete(&mut self, id: &str) -> Result<()> {
         self.refresh()?;
         let (source, item) = split_reference(id)?;
@@ -997,5 +1023,64 @@ mod tests {
                 .identity()
                 != Some(*identity)
         }));
+    }
+
+    #[test]
+    fn paired_system_router_matches_and_binds_the_shared_generation() {
+        let scratch = super::super::tests::Scratch::new();
+        let conf = scratch.path().with_file_name("settings.json");
+        let mut s = super::super::Settings::default();
+        super::super::shared::fresh(&mut s, true, true);
+        s.enabled = true;
+        super::super::config::save(&conf, &s).unwrap();
+        let scope = super::super::web_logins::Scope::synthetic();
+        let mut router = Router::new(
+            scratch.path(),
+            conf.clone(),
+            Default::default(),
+            Default::default(),
+        );
+        router.system = super::super::system::System::with_store(
+            scratch.path(),
+            conf.clone(),
+            std::sync::Arc::new(enzui_services::credential_store::MemoryCredentialStore::new()),
+        );
+        router.system.fixture = Some(scope.clone());
+        router.open("", false).unwrap();
+        let site = Site::parse("https://journal.example.org/start", None).unwrap();
+        let mut login = Credential::new(site.clone()).unwrap();
+        login.username = Secret::new("reader".into());
+        login.password = Secret::new("synthetic password".into());
+        router.save_to("system", login).unwrap();
+        let suggestions = router.list(Some(&site)).unwrap();
+        assert_eq!(suggestions.len(), 1);
+        let choice = &suggestions[0];
+        assert_eq!(choice.source, "Passwords · shared");
+        assert!(shared_login(&choice.id));
+        let record = router.read(&choice.id, Some(&site)).unwrap();
+        assert!(record.username.expose() == "reader");
+        let bindings = router.authorization_bindings();
+        let marker = scope.marker();
+        let old = bindings.iter().find(|(p, _)| *p == marker).unwrap().1;
+        assert!(scope.valid(old));
+        assert!(bindings.iter().any(|(p, _)| *p == conf));
+        let snap = super::super::shared::access(
+            &scope,
+            super::super::web_logins::Change::Read,
+            None,
+            || true,
+        )
+        .unwrap();
+        super::super::shared::access(
+            &scope,
+            super::super::web_logins::Change::Remove(snap.rows[0].id.clone()),
+            Some(snap.version),
+            || true,
+        )
+        .unwrap();
+        assert!(!scope.valid(old));
+        assert!(!router.unlocked());
+        assert!(router.read(&choice.id, Some(&site)).is_err());
+        assert!(!scratch.path().exists());
     }
 }

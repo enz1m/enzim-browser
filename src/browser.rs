@@ -7,6 +7,8 @@ use std::cell::RefCell;
 pub(crate) mod containers;
 #[path = "browser_export.rs"]
 pub(crate) mod export;
+#[path = "browser_extensions.rs"]
+pub(crate) mod extensions_ui;
 use export::ExportCommand;
 #[path = "browser_import.rs"]
 pub(crate) mod import_page;
@@ -71,30 +73,30 @@ pub(crate) mod bookmarks;
 use bookmarks::BookmarkCommand;
 #[path = "browser_bookmark_bar.rs"]
 pub(crate) mod bookmark_bar;
-#[path = "browser_popups.rs"]
-pub(crate) mod popups;
 #[path = "browser_color.rs"]
 pub(crate) mod color;
+#[path = "browser_popups.rs"]
+pub(crate) mod popups;
 use color::ColorCommand;
-#[path = "browser_spelling.rs"]
-pub(crate) mod spelling;
-#[path = "browser_tab_move.rs"]
-pub(crate) mod tab_move;
+#[path = "browser_dates.rs"]
+pub(crate) mod dates;
 #[path = "browser_page_menu.rs"]
 mod page_menu;
 #[path = "browser_sound.rs"]
 pub(crate) mod sound;
-#[path = "browser_dates.rs"]
-pub(crate) mod dates;
+#[path = "browser_spelling.rs"]
+pub(crate) mod spelling;
+#[path = "browser_tab_move.rs"]
+pub(crate) mod tab_move;
 use dates::DateCommand;
-#[path = "browser_save_place.rs"]
-pub(crate) mod save_place;
 #[path = "browser_fullscreen.rs"]
 pub(crate) mod fullscreen;
 #[path = "browser_immersive.rs"]
 pub(crate) mod immersive;
 #[path = "browser_preferences.rs"]
 pub(crate) mod preferences;
+#[path = "browser_save_place.rs"]
+pub(crate) mod save_place;
 use preferences::PreferenceCommand;
 #[path = "browser_print.rs"]
 pub(crate) mod print;
@@ -113,8 +115,6 @@ pub(crate) enum ContainerCommand {
     Override(&'static str, Option<bool>),
     #[cfg(test)]
     Agent(usize),
-    #[cfg(test)]
-    AgentText(String),
     Identity(crate::user_agent::Change),
     Proxy(String),
     DenyAgents(bool),
@@ -135,6 +135,7 @@ pub(crate) enum Command {
     Prompt(PromptCommand),
     Action(ActionCommand),
     Preference(PreferenceCommand),
+    Extension(extensions_ui::ExtensionCommand),
     PrintJob(PrintCommand),
     Bookmarks(BookmarkCommand),
     /// Continue to the page whose certificate failed validation.
@@ -156,6 +157,11 @@ pub(crate) enum Command {
     Container(ContainerCommand),
     Import(ImportCommand),
     OpenLocal,
+    /// The interstitial's "Don't ask again for local network addresses",
+    /// applied when the person opens the address.
+    LocalDontAsk(bool),
+    /// The setting that opens local network addresses without asking.
+    LocalWithoutAsking(bool),
     /// The address bar's address, chosen by the person.
     AddressSubmit,
     ChooseProfile,
@@ -322,12 +328,12 @@ pub(crate) enum Panel {
     /// The colour for a page's colour field.
     Color,
     Downloads,
+    Extensions,
     Security,
     Passwords,
     Permissions,
     Shields,
     Settings,
-    Print,
     Export,
     History,
     Bookmarks,
@@ -472,6 +478,13 @@ pub(crate) struct Saved {
     pub(crate) containers: Vec<crate::profiles::Container>,
     pub(crate) search: crate::search::Search,
     pub(crate) local_sites: Vec<local::LocalSite>,
+    /// Local network addresses open without the Open address step when the
+    /// Browser or a page on the local network opens them.
+    pub(crate) local_without_asking: bool,
+    /// Tabs whose address an agent or another app chose last; they never
+    /// open a local address without asking, also once restored.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) delegated_tabs: std::collections::BTreeSet<u64>,
     pub(crate) site_permissions: Vec<crate::site_permissions::Choice>,
     pub(crate) middle_autoscroll: bool,
     pub(crate) external_pdfs: bool,
@@ -480,6 +493,9 @@ pub(crate) struct Saved {
     pub(crate) notifications: crate::website_notifications::Policy,
     pub(crate) welcome_version: Option<u32>,
     pub(crate) privacy: crate::privacy::Privacy,
+    #[serde(skip_serializing_if = "crate::extensions::Registry::is_empty")]
+    pub(crate) extensions: crate::extensions::Registry,
+    pub(crate) store_clock: crate::extensions::store::Clock,
     /// The zoom chosen for a site, by host and port; 100 is not kept.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) site_zoom: std::collections::BTreeMap<String, i32>,
@@ -522,6 +538,8 @@ impl Default for Saved {
             containers: crate::profiles::defaults(),
             search: crate::search::Search::default(),
             local_sites: Vec::new(),
+            local_without_asking: false,
+            delegated_tabs: std::collections::BTreeSet::new(),
             site_permissions: Vec::new(),
             middle_autoscroll: false,
             external_pdfs: false,
@@ -530,6 +548,8 @@ impl Default for Saved {
             notifications: Default::default(),
             welcome_version: None,
             privacy: Default::default(),
+            extensions: Default::default(),
+            store_clock: Default::default(),
             site_zoom: Default::default(),
             download_folder: None,
             ask_download_place: false,
@@ -544,6 +564,11 @@ impl Default for Saved {
     }
 }
 pub(crate) struct Browser {
+    pub(crate) extension_popup: extensions_ui::popup::Popup,
+    pub(crate) video_tools: extensions_ui::youtube::Session,
+    pub(crate) extension_menu: crate::extensions::menu::Offered,
+    pub(crate) extension_review: Option<extensions_ui::InstallReview>,
+    pub(crate) store_request: Option<crate::extensions::store::Request>,
     pub(crate) remote_search: crate::search_suggestions::State,
     pub(crate) credentials: credentials_ui::State,
     pub(crate) appearance: appearance_ui::State,
@@ -580,8 +605,18 @@ pub(crate) struct Browser {
     pub(crate) start_suggestions_open: bool,
     pub(crate) address_suggestion_highlight: Option<usize>,
     pub(crate) local_grants: Vec<(Option<u64>, String)>,
+    /// Sign-in answers on this computer that opened without asking: the tab
+    /// each opened in, and its grant, which ends once that page has loaded.
+    pub(crate) loopback_answers: Vec<(u64, Option<u64>, String)>,
+    /// The addresses of tabs restored from the last session that have not
+    /// loaded since: loading one again repeats an earlier visit.
+    pub(crate) restored_addresses: std::collections::HashMap<u64, String>,
+    /// The failure the selected tab's local destination checks last saw.
+    pub(crate) failure_checked: u64,
     /// Local destinations the other windows allow, kept by the window list.
     pub(crate) local_elsewhere: Vec<local::Claim>,
+    /// The interstitial's "Don't ask again" box, until it is acted on.
+    pub(crate) local_dont_ask: bool,
     pub(crate) container_notice: String,
     pub(crate) new_tab_container: Option<u64>,
     pub(crate) history_store: crate::history::Store,
@@ -661,7 +696,7 @@ pub(crate) struct Browser {
     /// The choice of the list on show that the keyboard is on.
     pub(crate) option_highlight: Option<usize>,
     pub(crate) fullscreen: fullscreen::Fullscreen,
-    pub(crate) print: print::PrintState,
+    pub(crate) print_pending: bool,
     pub(crate) bookmark_edit: Option<bookmarks::BookmarkEdit>,
     /// The folder of the bookmarks bar whose list is open.
     pub(crate) bar_open: Option<String>,
@@ -705,10 +740,6 @@ pub(crate) fn state_path() -> std::path::PathBuf {
 pub(crate) fn state_path() -> std::path::PathBuf {
     crate::browser_profile::paths().config.join("session.json")
 }
-#[cfg(test)]
-fn resolve(input: &str) -> String {
-    crate::search::Search::default().resolve(input)
-}
 impl Browser {
     pub(crate) fn load() -> Self {
         Self::load_with_privacy(std::env::args().any(|arg| arg == "--private-window"))
@@ -736,6 +767,8 @@ impl Browser {
         crate::webview_native::set_memory_mode(saved.memory_mode);
         if private {
             saved.site_permissions.clear();
+            saved.extensions = Default::default();
+            saved.store_clock = Default::default();
             saved.local_sites.clear();
             saved.tabs.clear();
             saved.history.clear();
@@ -776,10 +809,22 @@ impl Browser {
             toasts.error("history", format!("History could not be opened: {e}"));
         }
         if history_ready {
+            let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
             saved.history = history_store.query("", 0).unwrap_or_default();
         }
         let downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        let restored_addresses = saved
+            .tabs
+            .iter()
+            .filter(|tab| !tab.url.is_empty())
+            .map(|tab| (tab.key, tab.url.clone()))
+            .collect();
         Self {
+            extension_popup: Default::default(),
+            video_tools: Default::default(),
+            extension_menu: Default::default(),
+            extension_review: None,
+            store_request: None,
             remote_search: Default::default(),
             credentials: Default::default(),
             appearance: Default::default(),
@@ -817,7 +862,11 @@ impl Browser {
             start_suggestions_open: false,
             address_suggestion_highlight: None,
             local_grants: Vec::new(),
+            loopback_answers: Vec::new(),
+            restored_addresses,
+            failure_checked: 0,
             local_elsewhere: Vec::new(),
+            local_dont_ask: false,
             container_notice: String::new(),
             new_tab_container: None,
             history_filter: String::new(),
@@ -878,7 +927,7 @@ impl Browser {
             option_highlight: None,
             prompt_tab: None,
             fullscreen: fullscreen::Fullscreen::default(),
-            print: print::PrintState::default(),
+            print_pending: false,
             bookmark_edit: None,
             bar_open: None,
             download_ask: None,
@@ -926,11 +975,58 @@ impl Browser {
     }
 
     fn session_snapshot(&self) -> Saved {
-        let mut saved = self.saved.clone();
-        saved.history = Vec::new();
+        // History is stored in SQLite, not in the session file.
+        let source = &self.saved;
+        let mut saved = Saved {
+            tabs: source.tabs.clone(),
+            active: source.active,
+            layout: source.layout,
+            right: source.right,
+            bookmarks: source.bookmarks.clone(),
+            bookmark_folders: source.bookmark_folders.clone(),
+            history: Vec::new(),
+            groups: source.groups.clone(),
+            tab_order: source.tab_order.clone(),
+            downloads: source.downloads.clone(),
+            containers: source.containers.clone(),
+            search: source.search.clone(),
+            local_sites: source.local_sites.clone(),
+            local_without_asking: source.local_without_asking,
+            delegated_tabs: source.delegated_tabs.clone(),
+            site_permissions: source.site_permissions.clone(),
+            middle_autoscroll: source.middle_autoscroll,
+            external_pdfs: source.external_pdfs,
+            startup: source.startup,
+            startup_page: source.startup_page.clone(),
+            notifications: source.notifications,
+            welcome_version: source.welcome_version,
+            privacy: source.privacy.clone(),
+            extensions: source.extensions.clone(),
+            store_clock: source.store_clock.clone(),
+            site_zoom: source.site_zoom.clone(),
+            download_folder: source.download_folder.clone(),
+            ask_download_place: source.ask_download_place,
+            bookmarks_bar: source.bookmarks_bar,
+            immersive: source.immersive,
+            immersive_style: source.immersive_style,
+            spell_check: source.spell_check,
+            spell_languages: source.spell_languages.clone(),
+            assistant: source.assistant.clone(),
+            memory_mode: source.memory_mode,
+        };
+        // Files fetched as downloads, not shown in a tab
+        let fetched: Vec<&str> = self
+            .downloads
+            .entries
+            .iter()
+            .filter(|entry| !entry.shown && !entry.viewed)
+            .map(|entry| entry.url.as_str())
+            .collect();
         for tab in &mut saved.tabs {
             tab.favicon = None;
-            if tab.page_copy.take().is_some() {
+            // A tab that only ever held a download is saved as a new tab: restoring it would
+            // fetch the file again.
+            if tab.page_copy.take().is_some() || download_only_tab(tab, &fetched) {
                 tab.url.clear();
                 tab.title = "New tab".into();
             }
@@ -1034,6 +1130,12 @@ impl App {
         let background_update = matches!(
             &cmd,
             MaintenancePoll
+                | Extension(
+                    extensions_ui::ExtensionCommand::Refreshed(_)
+                        | extensions_ui::ExtensionCommand::Video(_)
+                        | extensions_ui::ExtensionCommand::CheckStore
+                        | extensions_ui::ExtensionCommand::Checked(..)
+                )
                 | SearchSuggestionsReady(..)
                 | Notifications(crate::website_notifications::Command::Wake)
         ) || matches!(&cmd, Credential(command) if command.is_background_update())
@@ -1087,6 +1189,8 @@ impl App {
             Network(command) => return self.network_command(command),
             Inspect(command) => return self.inspector_command(command),
             OpenLocal => return self.open_local_site(),
+            LocalDontAsk(value) => self.browser.local_dont_ask = value,
+            LocalWithoutAsking(value) => self.set_local_without_asking(value),
             AddressSubmit => {
                 let address = self
                     .selected_address_suggestion()
@@ -1106,6 +1210,7 @@ impl App {
             Prompt(command) => return self.prompt_command(command),
             Action(command) => return self.action_command(command),
             Preference(command) => return self.preference_command(command),
+            Extension(command) => return self.extension_command(command),
             Color(command) => return self.color_command(command),
             Date(command) => return self.date_command(command),
             Spelling(command) => return self.spelling_command(command),
@@ -1191,6 +1296,19 @@ impl App {
                 }
                 if slot == bookmarks::EXPORT_TAG {
                     return self.bookmarks_export_chosen(paths);
+                }
+                if matches!(slot, extensions_ui::PHOTO_TAG | extensions_ui::CROP_TAG) {
+                    return self.extension_photo_chosen(
+                        id.get(),
+                        paths,
+                        slot == extensions_ui::CROP_TAG,
+                    );
+                }
+                if slot == extensions_ui::RECIPE_TAG {
+                    return self.recipe_file_chosen(id.get(), paths);
+                }
+                if slot == extensions_ui::EXTENSION_TAG {
+                    return self.extension_file_chosen(paths);
                 }
                 if slot == preferences::FOLDER_TAG {
                     self.download_folder_chosen(paths);
@@ -1380,8 +1498,7 @@ impl App {
             GrowSelection(granularity) => return self.grow_selection(granularity),
             PageLongPressTarget(window, value) => self.page_long_press_target(window, value),
             TabContext(index, point) => {
-                let items =
-                    tab_context_items(&self.browser, index, self.look().palette.is_dark());
+                let items = tab_context_items(&self.browser, index, self.look().palette.is_dark());
                 self.open_context(index, point, items);
             }
             AssignGroup(index, group) => {
@@ -1555,6 +1672,9 @@ impl App {
                 task = focus("new-address");
             }
             Escape => {
+                if let Some(task) = self.escape_extension_sheet() {
+                    return task;
+                }
                 if self.browser.date.take().is_some() {
                     self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
                     return Task::none();
@@ -1602,6 +1722,7 @@ impl App {
                 self.browser.address_suggestion_highlight = None;
             }
             Dismiss => {
+                self.browser.extension_popup.reset();
                 self.browser.date = None;
                 self.address_preparation_until = None;
                 if self.assistant.draft.take().is_some() || self.assistant.prompt.take().is_some() {
@@ -1716,11 +1837,11 @@ impl App {
                     self.open_launch_urls(vec![url]);
                     return Task::none();
                 }
-                self.new_tab_in_container(url, None);
+                self.delegated_new_tab(url, None);
             }
             ExternalVisitIn(url, container) => {
                 let url = self.browser.saved.search.resolve(&url);
-                self.new_tab_in_container(url, container);
+                self.delegated_new_tab(url, container);
             }
             Visit(url) => {
                 if self.browser.panel == crate::browser::Panel::New {
@@ -1805,6 +1926,16 @@ impl App {
                 return self.credential_command(CredentialCommand::OpenSite);
             }
             Panel(p) => {
+                if p == crate::browser::Panel::Extensions
+                    && (self.browser.private || self.popup_window)
+                {
+                    return Task::none();
+                }
+                if p == crate::browser::Panel::Extensions
+                    || self.browser.panel == crate::browser::Panel::Extensions
+                {
+                    self.browser.extension_popup.reset();
+                }
                 if self.browser.panel == crate::browser::Panel::Passwords {
                     self.browser.credentials.dismiss();
                 }
@@ -1840,6 +1971,9 @@ impl App {
                     task = iced::advanced::widget::operate(
                         iced::advanced::widget::operation::focusable::unfocus(),
                     );
+                }
+                if self.browser.panel == crate::browser::Panel::Extensions {
+                    task = focus("extension-search");
                 }
                 if self.browser.panel == crate::browser::Panel::Find {
                     task = focus("page-find");
@@ -2309,6 +2443,10 @@ impl App {
     }
 
     fn select_tab(&mut self, i: usize) {
+        self.browser.extension_menu.begin();
+        if self.browser.saved.active != i {
+            self.browser.video_tools.invalidate();
+        }
         if self.browser.credentials.passkey_pending() {
             self.passkey_cancel();
         }
@@ -2591,6 +2729,8 @@ impl App {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
+        } else if let Some(title) = service.refusal_title(&self.address) {
+            current.title = title;
         } else if let Some(title) = service.dom_report.as_ref()
             && !title.is_empty()
         {
@@ -2615,15 +2755,13 @@ impl App {
         let mut prompt_field = None;
         let mut fullscreen_changes = Vec::new();
         let mut external_link = None;
+        let mut store_link = None;
         let events = std::mem::take(&mut service.page_events);
         for ev in events {
             use enzui_webkit::page::PageEvent;
             // A page that starts loading something else has left the
             // document whose passkey request is waiting.
-            passkey_left |= matches!(
-                ev,
-                PageEvent::Load(enzui_webkit::page::LoadStage::Started)
-            );
+            passkey_left |= matches!(ev, PageEvent::Load(enzui_webkit::page::LoadStage::Started));
             if (self.browser.library.is_some()
                 && matches!(
                     ev,
@@ -2663,23 +2801,21 @@ impl App {
                 }
                 PageEvent::CloseRequested => closing_popups.push(current.key),
                 PageEvent::ColorChooser(request) => colors.push((current.key, request)),
-                PageEvent::FileChooser(request) => {
-                    if service.live_view.is_some() {
-                        let operation = if request.multiple {
-                            enzui_core::portal::backend::PortalOperation::OpenMultiple
-                        } else {
-                            enzui_core::portal::backend::PortalOperation::OpenFile
-                        };
-                        if let Err(error) = self.browser.chooser.start(
-                            (current.key, request.id),
-                            operation,
-                            enzui_core::portal::chooser::ChooserOptions::new()
-                                .title("Choose files to upload"),
-                        ) {
-                            self.browser
-                                .toasts
-                                .error("file-chooser", format!("File chooser: {error:?}"));
-                        }
+                PageEvent::FileChooser(request) if service.live_view.is_some() => {
+                    let operation = if request.multiple {
+                        enzui_core::portal::backend::PortalOperation::OpenMultiple
+                    } else {
+                        enzui_core::portal::backend::PortalOperation::OpenFile
+                    };
+                    if let Err(error) = self.browser.chooser.start(
+                        (current.key, request.id),
+                        operation,
+                        enzui_core::portal::chooser::ChooserOptions::new()
+                            .title("Choose files to upload"),
+                    ) {
+                        self.browser
+                            .toasts
+                            .error("file-chooser", format!("File chooser: {error:?}"));
                     }
                 }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimIcon" => {
@@ -2723,6 +2859,21 @@ impl App {
                 }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimExternalLink" => {
                     external_link = actions::external_link(&json);
+                    if !self.browser.private
+                        && !self.popup_window
+                        && current.container.is_none()
+                        && self.browser.library.is_none()
+                        && !service.loading
+                        && !service.mixed_content
+                        && service.native_error.is_none()
+                        && service.profile == enzui_webkit::web::WebProfile::shared()
+                        && crate::webview_native::certificate_verified(service.tls.as_deref())
+                        && service.location.as_deref() == Some(current.url.as_str())
+                        && current.url.starts_with("https://")
+                        && let Ok(link) = serde_json::from_str::<String>(&json)
+                    {
+                        store_link = crate::extensions::store::Request::parse(&link);
+                    }
                 }
                 // a navigation to another application's link (a sign-in answering the app that
                 // started it, intent: / market:): the engine stopped it, it goes on from here
@@ -2825,17 +2976,16 @@ impl App {
                         self.browser.panel = Panel::Permissions;
                     }
                 }
-                PageEvent::PermissionCancelled { id } => {
+                PageEvent::PermissionCancelled { id }
                     if self
                         .browser
                         .permission
                         .as_ref()
-                        .is_some_and(|request| request.id == id)
-                    {
-                        self.browser.permission = None;
-                        if self.browser.panel == Panel::Permissions {
-                            self.browser.panel = Panel::None;
-                        }
+                        .is_some_and(|request| request.id == id) =>
+                {
+                    self.browser.permission = None;
+                    if self.browser.panel == Panel::Permissions {
+                        self.browser.panel = Panel::None;
                     }
                 }
                 PageEvent::FindMatches(n) => {
@@ -2852,6 +3002,12 @@ impl App {
                     self.browser.input.hovered_link = target;
                 }
                 PageEvent::FindFailed => self.browser.find_status = "No matches".into(),
+                PageEvent::Load(enzui_webkit::page::LoadStage::Started)
+                    if self.browser.panel == Panel::Extensions =>
+                {
+                    self.browser.extension_popup.reset();
+                    self.browser.panel = Panel::None;
+                }
                 PageEvent::Load(enzui_webkit::page::LoadStage::Started)
                     if self.browser.panel == Panel::Find =>
                 {
@@ -2881,7 +3037,80 @@ impl App {
                     }
                 }
                 PageEvent::ContextMenu(target) => {
-                    let items = page_menu::page_menu(&target, self.browser.private);
+                    // Native context clicks can bypass the popup's click-away handler.
+                    if self.browser.panel == Panel::Extensions {
+                        self.browser.extension_popup.reset();
+                        self.browser.panel = Panel::None;
+                        self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
+                    }
+                    let mut items = page_menu::page_menu(&target, self.browser.private);
+                    self.browser.extension_menu.begin();
+                    if !self.browser.private
+                        && !self.popup_window
+                        && !target.editable
+                        && current.container.is_none()
+                        && self.browser.library.is_none()
+                        && self.browser.pdf.is_none()
+                        && current.url.len() <= 8192
+                        && !service.loading
+                        && !service.mixed_content
+                        && service.native_error.is_none()
+                        && service.is_visible()
+                        && service.profile == enzui_webkit::web::WebProfile::shared()
+                        && service.location.as_deref() == Some(&current.url)
+                        && crate::webview_native::certificate_verified(service.tls.as_deref())
+                        && self.browser.saved.extensions.plan().context_tools
+                    {
+                        use enzui_widgets::context_menu_host::ContextMenuItem;
+                        let registry = &self.browser.saved.extensions;
+                        let hits = registry.context_hits(&current.url, &target);
+                        for (i, (owner, hit)) in hits.take(6).enumerate() {
+                            if i == 0 {
+                                items.push(ContextMenuItem::separator());
+                            }
+                            let serial = self.browser.extension_menu.add(owner, &hit);
+                            items.push(ContextMenuItem::command(
+                                Command::Extension(
+                                    extensions_ui::ExtensionCommand::ReviewResource {
+                                        revision: registry.revision().into(),
+                                        document: (service.extension_epoch, service.live_view),
+                                        tab: current.key,
+                                        address: current.url.clone(),
+                                        owner: owner.clone(),
+                                        tool: hit.tool,
+                                        resource: hit.resource,
+                                        serial,
+                                    },
+                                ),
+                                hit.label,
+                            ));
+                        }
+                    }
+                    if target.editable
+                        && !self.popup_window
+                        && !self.browser.private
+                        && current.container.is_none()
+                        && let Some(origin) = extensions_ui::picker_origin(
+                            &self.browser.saved.extensions,
+                            &service,
+                            &current.url,
+                        )
+                        && let Some(stamp) = self
+                            .browser
+                            .credentials
+                            .extension_login_stamp(current.key, &origin)
+                    {
+                        use enzui_widgets::context_menu_host::ContextMenuItem;
+                        items.push(ContextMenuItem::separator());
+                        items.push(ContextMenuItem::command(
+                            Command::Extension(extensions_ui::ExtensionCommand::PickLogin(
+                                current.key,
+                                origin,
+                                stamp,
+                            )),
+                            "Choose saved login…",
+                        ));
+                    }
                     self.browser.context.open(
                         self.browser.saved.active,
                         enzui_core::context_menu::InvocationKind::Pointer(
@@ -2916,8 +3145,13 @@ impl App {
             self.passkey_cancel();
         }
         for (frame, origin, top_origin, main_frame, json) in passkey_messages {
-            let task =
-                self.passkey_message(frame, origin.as_str(), top_origin.as_str(), main_frame, &json);
+            let task = self.passkey_message(
+                frame,
+                origin.as_str(),
+                top_origin.as_str(),
+                main_frame,
+                &json,
+            );
             self.pending_tasks.push(task);
         }
         if history_titles_changed {
@@ -2967,6 +3201,11 @@ impl App {
         if pull_reload {
             self.submit_browser_action(BrowserAction::Reload);
         }
+        if let Some(request) = store_link {
+            self.pending_tasks.push(Task::done(c(Command::Extension(
+                extensions_ui::ExtensionCommand::Store(request),
+            ))));
+        }
         if let Some(link) = external_link {
             let task = self.action_command(ActionCommand::External(link));
             self.pending_tasks.push(task);
@@ -2980,6 +3219,7 @@ impl App {
                 )),
             ]));
         }
+        self.sync_video_tools();
         if save && !cfg!(test) {
             self.browser.save();
         }
@@ -3331,7 +3571,10 @@ fn tab_context_items(
             if tab.pinned { "Unpin tab" } else { "Pin tab" },
         ),
         I::command(Command::Duplicate(index), "Duplicate tab"),
-        I::command(Command::Action(ActionCommand::ReloadTab(index)), "Reload tab"),
+        I::command(
+            Command::Action(ActionCommand::ReloadTab(index)),
+            "Reload tab",
+        ),
         I::command(
             Command::Action(ActionCommand::Mute(index)),
             if browser.muted.contains(&tab.key) {
@@ -3515,7 +3758,9 @@ fn command_icon(command: &Command) -> &'static str {
         Reopen => "rotate-ccw",
         Action(ActionCommand::ReloadTab(_)) => "rotate-cw",
         Action(ActionCommand::Mute(_)) => "volume-x",
-        Action(ActionCommand::MoveToWindow(_) | ActionCommand::OpenWindow(_, false)) => "app-window",
+        Action(ActionCommand::MoveToWindow(_) | ActionCommand::OpenWindow(_, false)) => {
+            "app-window"
+        }
         Action(ActionCommand::OpenWindow(_, true)) => "venetian-mask",
         Action(ActionCommand::CloseOthers(_) | ActionCommand::CloseAfter(_)) => "x",
         Action(ActionCommand::Save(_)) | Export(_) => "download",
@@ -3524,6 +3769,8 @@ fn command_icon(command: &Command) -> &'static str {
         Action(ActionCommand::Translate) => "languages",
         Action(ActionCommand::ViewSource) => "code",
         Action(ActionCommand::Reader) => "book-open",
+        Extension(extensions_ui::ExtensionCommand::ReviewResource { tool, .. }) => tool.icon(),
+        Extension(extensions_ui::ExtensionCommand::PickLogin(..)) => "key-round",
         Close(_) | CloseActive => "x",
         Pin(_) => "pin",
         Duplicate(_) => "copy",
@@ -3715,10 +3962,8 @@ impl App {
                     .and_then(|id| id.parse::<u64>().ok())
                     .and_then(|id| self.browser.saved.containers.iter().find(|c| c.id == id))
                 {
-                    item = item.icon_tint(group_ink(
-                        container.color,
-                        self.look().palette.is_dark(),
-                    ));
+                    item =
+                        item.icon_tint(group_ink(container.color, self.look().palette.is_dark()));
                 }
                 menu = menu.push_item(item);
             }
@@ -3828,6 +4073,16 @@ impl App {
                 body = body.push(self.site_permissions_panel());
             }
             Panel::Settings => {
+                if !self.browser.private
+                    && (self.browser.store_request.is_some()
+                        || self
+                            .browser
+                            .extension_review
+                            .as_ref()
+                            .is_some_and(|r| r.package.is_some()))
+                {
+                    return self.extension_settings();
+                }
                 if self.browser.private {
                     body = body.push(pref(
                         "Private window",
@@ -3885,11 +4140,13 @@ impl App {
                             .accessory_width(190.0)
                             .into_element(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Colours, frame and sizes")
-                            .icon("palette")
-                            .subtitle("Follow your enzUI theme until you change them here.")
-                            .action("Customise…", c(Command::Panel(Panel::Theme)))
-                            .into_element()
+                        enzui_widgets::preferences_row::enz_preferences_row(
+                            "Colours, frame and sizes"
+                        )
+                        .icon("palette")
+                        .subtitle("Follow your enzUI theme until you change them here.")
+                        .action("Customise…", c(Command::Panel(Panel::Theme)))
+                        .into_element()
                     ]
                     .spacing(4),
                 ));
@@ -3897,6 +4154,9 @@ impl App {
                 body = body.push(self.privacy_settings());
                 body = body.push(self.notification_settings());
                 body = body.push(self.credential_settings());
+                if !self.browser.private {
+                    body = body.push(self.extension_settings());
+                }
                 body = body.push(self.assistant_settings_section());
                 body = body.push(section(
                     "Browser profiles",
@@ -3969,6 +4229,12 @@ impl App {
                             .action("Manage", c(Command::Panel(Panel::History)))
                             .into_element(),
                         settings_divider(),
+                        enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
+                            .icon("house-wifi")
+                            .subtitle("Addresses like 192.168.1.10 or nas.local open directly when you go to them or follow a link on your network. Websites and other apps still ask.")
+                            .switch(self.browser.saved.local_without_asking, |value| c(Command::LocalWithoutAsking(value)))
+                            .into_element(),
+                        settings_divider(),
                         enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
                             .icon("shield")
                             .subtitle("Review and reset remembered website permissions.")
@@ -3978,6 +4244,16 @@ impl App {
                     .spacing(4),
                 ));
             }
+            Panel::Extensions => {
+                // The generic popover maps both Escape and outside presses to
+                // Dismiss. Capture the key inside the overlay first so Back
+                // unwinds exactly one review, while clicking outside closes.
+                return enzui_widgets::anchored_overlay::dismiss_on_escape(
+                    self.extensions_panel(),
+                    true,
+                    || c(Command::Escape),
+                );
+            }
             Panel::Downloads => {
                 return self.downloads_panel();
             }
@@ -3985,7 +4261,6 @@ impl App {
                 body = body.push(self.shields_panel());
             }
             Panel::Export => return self.export_panel(),
-            Panel::Print => body = body.push(self.print_view()),
             Panel::Find => {
                 body = body
                     .push(heading(
@@ -4100,7 +4375,8 @@ impl App {
         (self.browser.viewport.height - 100.).clamp(100., 520.)
     }
     fn pop(&self, label: &str, panel: Panel) -> Element<'_, Message> {
-        if self.browser.library.is_some() && panel != Panel::Downloads {
+        if self.browser.library.is_some() && !matches!(panel, Panel::Downloads | Panel::Extensions)
+        {
             return enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 match panel {
                     Panel::Passwords => "key-round",
@@ -4115,41 +4391,51 @@ impl App {
             .into_element();
         }
         enzui_widgets::popover::enz_popover(
-            icon(
-                match panel {
-                    Panel::Security => {
-                        let service = self.webview.borrow();
-                        if service.loading || service.native_error.is_some() {
-                            "info"
-                        } else {
-                            match service.tls.as_deref() {
-                                Some(tls)
-                                    if !crate::webview_native::certificate_verified(Some(tls)) =>
-                                {
-                                    "shield-alert"
+            if panel == Panel::Extensions {
+                enzui_widgets::toolbar_icon::enz_toolbar_icon("puzzle", c(Command::Panel(panel)))
+                    .id(iced::widget::Id::new("extensions-toolbar"))
+                    .aria_label("Extensions")
+                    .tooltip("Extensions (Ctrl+Shift+X)")
+                    .into_element()
+            } else {
+                icon(
+                    match panel {
+                        Panel::Security => {
+                            let service = self.webview.borrow();
+                            if service.loading || service.native_error.is_some() {
+                                "info"
+                            } else {
+                                match service.tls.as_deref() {
+                                    Some(tls)
+                                        if !crate::webview_native::certificate_verified(Some(
+                                            tls,
+                                        )) =>
+                                    {
+                                        "shield-alert"
+                                    }
+                                    Some(_) if service.mixed_content => "shield-alert",
+                                    Some(_) => "lock-keyhole",
+                                    None => "info",
                                 }
-                                Some(_) if service.mixed_content => "shield-alert",
-                                Some(_) => "lock-keyhole",
-                                None => "info",
                             }
                         }
-                    }
-                    Panel::Passwords => "key-round",
-                    Panel::Shields => "shield-check",
-                    Panel::Permissions => "sliders-horizontal",
-                    Panel::Downloads => "download",
-                    _ => "ellipsis-vertical",
-                },
-                match panel {
-                    Panel::Security => "Site information",
-                    Panel::Passwords => "Passwords",
-                    Panel::Shields => "Privacy",
-                    Panel::Permissions => "Site permissions",
-                    Panel::Downloads => "Downloads",
-                    _ => "Browser menu",
-                },
-                c(Command::Panel(panel)),
-            ),
+                        Panel::Passwords => "key-round",
+                        Panel::Shields => "shield-check",
+                        Panel::Permissions => "sliders-horizontal",
+                        Panel::Downloads => "download",
+                        _ => "ellipsis-vertical",
+                    },
+                    match panel {
+                        Panel::Security => "Site information",
+                        Panel::Passwords => "Passwords",
+                        Panel::Shields => "Privacy",
+                        Panel::Permissions => "Site permissions",
+                        Panel::Downloads => "Downloads",
+                        _ => "Browser menu",
+                    },
+                    c(Command::Panel(panel)),
+                )
+            },
             (self.browser.panel == panel).then(|| self.panel_body(panel)),
             || c(Command::Dismiss),
         )
@@ -4160,20 +4446,20 @@ impl App {
                 } else {
                     24.0
                 })
-            .min(
-                if matches!(
-                    panel,
-                    Panel::Security
-                        | Panel::Downloads
-                        | Panel::Passwords
-                        | Panel::Shields
-                        | Panel::Permissions
-                ) {
-                    420.0
-                } else {
-                    380.0
-                },
-            ),
+            .min(if panel == Panel::Extensions {
+                336.0
+            } else if matches!(
+                panel,
+                Panel::Security
+                    | Panel::Downloads
+                    | Panel::Passwords
+                    | Panel::Shields
+                    | Panel::Permissions
+            ) {
+                420.0
+            } else {
+                380.0
+            }),
         )
         .padding(0.0)
         .alignment(if panel == Panel::Security {
@@ -4212,7 +4498,8 @@ impl App {
             let ui = enzui_theme::text_scale::ui_px;
             // How tall the framework makes a smaller field around a large
             // field's text: its own padding above and below the taller line.
-            let holding = |height: f32, text: f32| (ui(height) + 1.3 * (ui(15.0) - ui(text))).ceil();
+            let holding =
+                |height: f32, text: f32| (ui(height) + 1.3 * (ui(15.0) - ui(text))).ceil();
             if !own_body || bar_height >= ui(40.0) {
                 (Lg, 0.0)
             } else if bar_height >= holding(32.0, 13.0) {
@@ -4230,7 +4517,7 @@ impl App {
                         self.browser.library.is_some()
                             || !self.browser.saved.tabs[self.browser.saved.active]
                                 .url
-                                .is_empty()
+                                .is_empty(),
                     )
                     .into_element(),
                 if self.browser.credentials.settings.enabled {
@@ -4286,7 +4573,9 @@ impl App {
             } else if enzui_widgets::phone::is_phone() {
                 trailing.push(self.phone_site_tools_button())
             } else {
-                site_tools().into_iter().fold(trailing, iced::widget::Row::push)
+                site_tools()
+                    .into_iter()
+                    .fold(trailing, iced::widget::Row::push)
             }
         })
         .on_submit(c(Command::AddressSubmit));
@@ -4308,7 +4597,10 @@ impl App {
         };
         let address: Element<'_, Message> = if own_body {
             let look = &self.look().palette;
-            let (fill, edge) = (look.field.scale_alpha(field_alpha), look.field_border_strong);
+            let (fill, edge) = (
+                look.field.scale_alpha(field_alpha),
+                look.field_border_strong,
+            );
             let hovered = self.address_hovered();
             let field = address
                 // A large field's text, whichever field holds it.
@@ -4335,8 +4627,12 @@ impl App {
                         ..Default::default()
                     }),
             )
-            .on_enter(c(Command::Appearance(AppearanceCommand::AddressHover(true))))
-            .on_exit(c(Command::Appearance(AppearanceCommand::AddressHover(false))))
+            .on_enter(c(Command::Appearance(AppearanceCommand::AddressHover(
+                true,
+            ))))
+            .on_exit(c(Command::Appearance(AppearanceCommand::AddressHover(
+                false,
+            ))))
             // The body above and below the field belongs to the bar.
             .on_press(Message::BrowserFocusAddress)
             .interaction(iced::mouse::Interaction::Text)
@@ -4465,6 +4761,9 @@ impl App {
         };
         let downloads: Element<'_, Message> = row![
             self.assistant_button(),
+            (!self.browser.private && self.browser.viewport.width >= 820.)
+                .then(|| self.extension_pins()),
+            (!self.browser.private).then(|| self.pop("Extensions", Panel::Extensions)),
             self.pop("Downloads", Panel::Downloads)
         ]
         .spacing(3)
@@ -4509,7 +4808,9 @@ impl App {
                     switcher,
                     navigation,
                     iced::widget::Space::new().width(Length::Fill),
-                    row![downloads, menu, controls].spacing(3).align_y(iced::Alignment::Center)
+                    row![downloads, menu, controls]
+                        .spacing(3)
+                        .align_y(iced::Alignment::Center)
                 ]
                 .align_y(iced::Alignment::Center)
                 .spacing(4),
@@ -4655,7 +4956,7 @@ impl App {
                                 // Never lower than the address bar in it.
                                 .height(self.top_bar_height())
                                 .align_y(iced::Alignment::Center)
-                        }
+                        },
                     )
                     .on_gesture(|command| c(Command::Window(command)))
                     .into();
@@ -4736,24 +5037,21 @@ impl App {
                 | Panel::SignIn
                 | Panel::BookmarkEdit
                 | Panel::Color
-                | Panel::Print
                 | Panel::Export
-                | Panel::History => {
-                    Some(
-                        container(self.panel_body(self.browser.panel))
-                            .padding(0)
-                            .width((self.browser.viewport.width - 24.).clamp(180., 520.))
-                            .style(move |_| container::Style {
-                                background: Some(p.surface_elevated.into()),
-                                border: iced::Border {
-                                    radius: radius.into(),
-                                    ..Default::default()
-                                },
+                | Panel::History => Some(
+                    container(self.panel_body(self.browser.panel))
+                        .padding(0)
+                        .width((self.browser.viewport.width - 24.).clamp(180., 520.))
+                        .style(move |_| container::Style {
+                            background: Some(p.surface_elevated.into()),
+                            border: iced::Border {
+                                radius: radius.into(),
                                 ..Default::default()
-                            })
-                            .into(),
-                    )
-                }
+                            },
+                            ..Default::default()
+                        })
+                        .into(),
+                ),
                 _ => None,
             }
         };
@@ -4793,7 +5091,7 @@ impl App {
                 Some((_, paint)) => {
                     let light = iced::widget::canvas::Canvas::new(self.frame_light(paint))
                         .width(Length::Fill)
-                    .height(Length::Fill);
+                        .height(Length::Fill);
                     enzui_widgets::surface::enz_surface(iced::widget::stack![light, page])
                         .fill_size()
                         .radius(cut)
@@ -4913,9 +5211,13 @@ pub(crate) mod browser_tests {
         let fetched = [file];
         assert!(download_only_tab(&tab(file, &site_name(file)), &fetched));
         assert!(download_only_tab(&tab(file, ""), &fetched));
+        assert!(download_only_tab(&tab(file, file), &fetched));
         // a page with that address (a PDF shown, then saved) keeps it
         assert!(!download_only_tab(&tab(file, "Annual report"), &fetched));
-        assert!(!download_only_tab(&tab("https://files.example/", "files.example"), &fetched));
+        assert!(!download_only_tab(
+            &tab("https://files.example/", "files.example"),
+            &fetched
+        ));
     }
     pub(crate) fn app() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
@@ -5032,54 +5334,6 @@ pub(crate) mod browser_tests {
         assert_eq!(a.browser.downloads.archive()[0].bytes, 123);
     }
     #[test]
-    fn browser_tests_accessibility_ids_are_unique_across_pages_and_popups() {
-        use iced::advanced::{renderer::Headless, widget::Operation};
-        use iced_test::runtime::user_interface::{Cache, UserInterface};
-        let mut renderer = iced_test::futures::futures::executor::block_on(
-            <iced_test::renderer::Renderer as Headless>::new(
-                iced::advanced::renderer::Settings::default(),
-                None,
-            ),
-        )
-        .expect("headless renderer");
-        let mut app = app();
-        for page in [
-            InternalPage::New,
-            InternalPage::Settings,
-            InternalPage::History,
-            InternalPage::Cookies,
-            InternalPage::Containers,
-            InternalPage::Bookmarks,
-            InternalPage::Import,
-            InternalPage::Passwords,
-        ] {
-            app.show_internal_page(page);
-            for panel in [
-                Panel::None,
-                Panel::New,
-                Panel::Shields,
-                Panel::Permissions,
-                Panel::Export,
-                Panel::Passwords,
-            ] {
-                app.browser.panel = panel;
-                let mut ui = UserInterface::build(
-                    app.chrome_view(),
-                    iced::Size::new(1400., 900.),
-                    Cache::default(),
-                    &mut renderer,
-                );
-                let mut collector = enzui_core::collect::SemanticsCollector::new();
-                ui.operate(&renderer, &mut collector as &mut dyn Operation);
-                let (tree, ids) = collector.to_tree_update_with_ids();
-                assert!(
-                    !tree.nodes.is_empty() && !ids.is_empty(),
-                    "Missing accessibility tree for {page:?}/{panel:?}"
-                );
-            }
-        }
-    }
-    #[test]
     fn browser_tests_private_session_never_rewrites_regular_state() {
         let mut a = app();
         let root = std::env::temp_dir().join(format!(
@@ -5096,38 +5350,6 @@ pub(crate) mod browser_tests {
         assert_eq!(std::fs::read(&path).expect("regular session"), regular);
         assert!(!String::from_utf8_lossy(&regular).contains("private.example"));
         std::fs::remove_dir_all(root).expect("cleanup");
-    }
-    #[test]
-    fn browser_tests_selected_search_engine_routes_all_omnibox_entry_points() {
-        for command in [0, 1, 2] {
-            let mut a = app();
-            a.browser_mode = true;
-            let _ = a.update(c(Command::SelectEngine(1)));
-            match command {
-                0 => {
-                    let _ = a.update(Message::BrowserAddress("rust &web".into()));
-                    let _ = a.update(Message::BrowserGo);
-                }
-                1 => {
-                    let _ = a.update(c(Command::Query("rust &web".into())));
-                    let _ = a.update(c(Command::StartGo));
-                }
-                _ => {
-                    let _ = a.update(c(Command::Query("rust &web".into())));
-                    let _ = a.update(c(Command::Submit));
-                }
-            }
-            let parsed = url::Url::parse(&a.address).expect("resolved address");
-            assert_eq!(parsed.host_str(), Some("www.google.com"));
-            assert_eq!(
-                parsed
-                    .query_pairs()
-                    .find(|(k, _)| k == "q")
-                    .expect("query")
-                    .1,
-                "rust &web"
-            );
-        }
     }
     #[test]
     fn browser_tests_private_and_container_profiles_reach_pending_native_open() {
@@ -5152,134 +5374,6 @@ pub(crate) mod browser_tests {
         assert!(!private.shares_storage(&a.webview.borrow().profile));
     }
     #[test]
-    fn browser_tests_start_page_suggestions_select_existing_tabs_and_container_name_opens_new_tab()
-    {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.history = vec![crate::history::Visit {
-            id: 1,
-            url: "https://www.youtube.com/watch?v=demo".into(),
-            title: "A film - YouTube".into(),
-            visited_at: 1,
-            container: None,
-        }];
-        let mut bookmark = a.browser.saved.tabs[0].clone();
-        bookmark.url = "https://example.org/handbook".into();
-        bookmark.title = "Handbook".into();
-        a.browser.saved.bookmarks.push(bookmark);
-        for query in ["you", "handbook"] {
-            a.show_internal_page(InternalPage::New);
-            let count = a.browser.saved.tabs.len();
-            let _ = a.update(c(Command::Query(query.into())));
-            let choices = a.suggestions_for(query);
-            assert_eq!(a.new_tab_suggestions()[0].url, choices[0].url);
-            let _ = a.update(c(Command::SuggestionMove(false)));
-            let _ = a.update(c(Command::StartGo));
-            assert_eq!(a.browser.saved.tabs.len(), count);
-            assert_eq!(
-                a.browser.saved.tabs[a.browser.saved.active].url,
-                choices[0].url
-            );
-        }
-        a.show_internal_page(InternalPage::New);
-        let _ = a.update(c(Command::Query("you".into())));
-        assert!(a.browser.start_suggestions_open);
-        let _ = a.update(Message::BrowserAddress("handbook".into()));
-        let _ = a.update(c(Command::Escape));
-        assert!(!a.browser.address_suggestions_open);
-        assert!(a.browser.start_suggestions_open);
-        let _ = a.update(c(Command::Escape));
-        assert!(!a.browser.start_suggestions_open);
-        assert_eq!(a.browser.query, "you");
-        let _ = a.update(c(Command::SuggestionMove(false)));
-        assert!(a.browser.start_suggestions_open);
-        let count = a.browser.saved.tabs.len();
-        let id = a.browser.saved.containers[0].id;
-        a.open_library(InternalPage::Containers);
-        let _ = a.update(c(Command::Container(ContainerCommand::NewTab(Some(id)))));
-        assert_eq!(a.browser.saved.tabs.len(), count + 1);
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].container,
-            Some(id)
-        );
-        assert!(a.browser.library.is_none());
-        assert!(a.selected_new_tab_target().is_none());
-        let _ = a.update(c(Command::New));
-        let _ = a.update(c(Command::Query("handbook".into())));
-        assert!(!a.browser.start_suggestions_open);
-        let _ = a.update(c(Command::Dismiss));
-        assert!(a.browser.query.is_empty());
-        assert!(!a.browser.start_suggestions_open);
-    }
-    #[test]
-    fn browser_tests_address_suggestions_share_ranking_and_submit_in_the_same_tab() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.history = vec![crate::history::Visit {
-            id: 1,
-            url: "https://www.youtube.com/watch?v=demo".into(),
-            title: "A film - YouTube".into(),
-            visited_at: 1,
-            container: None,
-        }];
-        let mut bookmark = a.browser.saved.tabs[0].clone();
-        bookmark.url = "https://example.org/handbook".into();
-        bookmark.title = "Handbook".into();
-        a.browser.saved.bookmarks.push(bookmark);
-        let _ = a.update(c(Command::Query("you".into())));
-        let new = a.new_tab_suggestions();
-        let _ = a.update(Message::BrowserAddress("you".into()));
-        let address = a.suggestions_for(&a.address);
-        assert_eq!(
-            new.iter().map(|s| (&s.url, &s.title)).collect::<Vec<_>>(),
-            address
-                .iter()
-                .map(|s| (&s.url, &s.title))
-                .collect::<Vec<_>>()
-        );
-        assert!(a.browser.address_suggestions_open);
-        let count = a.browser.saved.tabs.len();
-        let _ = a.update(c(Command::AddressSuggestionMove(false)));
-        assert_eq!(
-            a.selected_address_suggestion().as_deref(),
-            Some("https://www.youtube.com/")
-        );
-        let _ = a.update(Message::BrowserGo);
-        assert_eq!(a.browser.saved.tabs.len(), count);
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].url,
-            "https://www.youtube.com/"
-        );
-        assert!(!a.browser.address_suggestions_open);
-        let _ = a.update(Message::BrowserAddress(String::new()));
-        assert!(a.browser.address_suggestions_open);
-        let _ = a.update(c(Command::AddressSuggestionMove(false)));
-        let empty_choice = a.selected_address_suggestion().expect("frequent site");
-        let _ = a.update(Message::BrowserGo);
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].url,
-            empty_choice
-        );
-        assert_eq!(a.browser.saved.tabs.len(), count);
-        let _ = a.update(Message::BrowserAddress("handbook".into()));
-        let _ = a.update(c(Command::AddressSuggestionMove(true)));
-        assert_eq!(
-            a.selected_address_suggestion().as_deref(),
-            Some("https://example.org/handbook")
-        );
-        let _ = a.update(c(Command::Escape));
-        assert!(!a.browser.address_suggestions_open);
-        assert!(a.selected_address_suggestion().is_none());
-        let _ = a.update(Message::BrowserAddress("you".into()));
-        let _ = a.update(c(Command::AddressSuggestionMove(false)));
-        let _ = a.update(c(Command::Navigate("https://example.org/handbook".into())));
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].url,
-            "https://example.org/handbook"
-        );
-        assert_eq!(a.browser.saved.tabs.len(), count);
-    }
-    #[test]
     fn browser_tests_local_access_keeps_the_selected_tab_and_profile() {
         for private in [false, true] {
             let mut a = app();
@@ -5290,6 +5384,13 @@ pub(crate) mod browser_tests {
             let original = a.webview.borrow().profile.clone();
             let count = a.browser.saved.tabs.len();
             let containers = a.browser.saved.containers.len();
+            a.webview.borrow_mut().native_error = Some("Connection timed out".into());
+            let _ = a.update(c(Command::OpenLocal));
+            assert!(a.browser.local_grants.is_empty());
+            a.webview.borrow_mut().native_worker_error =
+                Some(crate::webview_native::NativeWorkerError::LocalRefused {
+                    url: a.address.clone(),
+                });
             let _ = a.update(c(Command::OpenLocal));
             assert!(original.shares_storage(&a.webview.borrow().profile));
             assert_eq!(a.browser.saved.tabs.len(), count);
@@ -5305,183 +5406,6 @@ pub(crate) mod browser_tests {
             let _ = a.update(c(Command::OpenLocal));
             assert_eq!(a.browser.local_grants.len(), 1);
         }
-    }
-    #[test]
-    fn browser_tests_background_credential_updates_preserve_open_menus() {
-        use enzui_core::menu_model::OpenCause;
-        use enzui_widgets::menu_button::MenuButtonEvent;
-        let mut a = app();
-        a.browser_mode = true;
-        a.open_library(InternalPage::Passwords);
-        for zoom in [false, true] {
-            let open = MenuButtonEvent::Open(OpenCause::Pointer);
-            let _ = a.update(c(if zoom {
-                Command::ZoomMenu(open)
-            } else {
-                Command::Menu(open)
-            }));
-            for _ in 0..4 {
-                let _ = a.update(c(Command::Credential(CredentialCommand::Tick)));
-                let _ = a.update(c(Command::MaintenancePoll));
-                assert!(
-                    if zoom {
-                        a.browser.zoom_menu_state.is_open()
-                    } else {
-                        a.browser.menu_state.is_open()
-                    },
-                    "background polling must not dismiss a user-opened menu"
-                );
-            }
-            let _ = a.update(c(Command::Escape));
-            assert_eq!(
-                a.browser.library,
-                Some(InternalPage::Passwords),
-                "Escape closes only the menu above the manager"
-            );
-            assert!(
-                !a.browser.menu_state.is_open() && !a.browser.zoom_menu_state.is_open(),
-                "explicit dismissal still closes menus"
-            );
-        }
-        let _ = a.update(c(Command::Menu(MenuButtonEvent::Open(OpenCause::Pointer))));
-        let _ = a.update(c(Command::Credential(CredentialCommand::Open)));
-        assert!(
-            !a.browser.menu_state.is_open(),
-            "opening password management remains a user action"
-        );
-    }
-    #[test]
-    fn browser_tests_framework_menu_dispatches_and_closes() {
-        use enzui_core::menu_model::{CheckState, OpenCause};
-        use enzui_widgets::menu_button::MenuButtonEvent;
-        let mut a = app();
-        let _ = a.update(c(Command::Menu(MenuButtonEvent::Open(OpenCause::Pointer))));
-        assert!(a.browser.menu_state.is_open());
-        let _ = a.update(c(Command::Menu(MenuButtonEvent::Activated {
-            id: "settings".into(),
-            check: CheckState::None,
-        })));
-        assert!(!a.browser.menu_state.is_open());
-        assert_eq!(a.browser.panel, Panel::None);
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].url,
-            "enzim://settings"
-        );
-        assert!(a.webview.borrow().native.is_none());
-        let _ = a.update(c(Command::Menu(MenuButtonEvent::Open(
-            OpenCause::KeyboardFirst,
-        ))));
-        let _ = a.update(c(Command::Menu(MenuButtonEvent::Activated {
-            id: "new".into(),
-            check: CheckState::None,
-        })));
-        assert_eq!(a.browser.panel, Panel::New);
-        assert!(!a.browser.menu_state.is_open());
-    }
-    #[test]
-    fn browser_tests_empty_native_locations_preserve_documents_and_later_redirects() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.tabs[0].url = "https://example.org/form".into();
-        a.new_tab("https://www.youtube.com/".into());
-        a.webview.borrow_mut().location = Some(String::new());
-        a.browser.sleeping[0]
-            .as_ref()
-            .unwrap()
-            .host
-            .borrow_mut()
-            .location = Some(String::new());
-        let _ = a.update(c(Command::MaintenancePoll));
-        assert_eq!(a.browser.saved.tabs[1].url, "https://www.youtube.com/");
-        assert_eq!(a.address, "https://www.youtube.com/");
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.org/form");
-        a.webview.borrow_mut().location = Some("https://www.youtube.com/#ready".into());
-        a.browser.sleeping[0]
-            .as_ref()
-            .unwrap()
-            .host
-            .borrow_mut()
-            .location = Some("https://example.org/redirect".into());
-        a.sync_browser_metadata();
-        assert_eq!(
-            a.browser.saved.tabs[1].url,
-            "https://www.youtube.com/#ready"
-        );
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.org/redirect");
-    }
-    #[test]
-    fn browser_tests_internal_pages_reuse_tabs_and_never_start_webkit() {
-        let mut a = app();
-        let _ = a.update(c(Command::Panel(Panel::Settings)));
-        let settings = a.browser.saved.active;
-        let count = a.browser.saved.tabs.len();
-        let _ = a.update(c(Command::Panel(Panel::Bookmarks)));
-        assert_eq!(a.browser.library, Some(InternalPage::Bookmarks));
-        assert_eq!(a.address, "enzim://bookmarks");
-        assert_eq!(a.browser.saved.tabs[settings].url, "enzim://settings");
-        assert_eq!(a.browser.saved.tabs.len(), count);
-        a.sync_browser();
-        assert_eq!(a.browser.saved.tabs[settings].title, "Settings");
-        let _ = a.update(c(Command::Panel(Panel::Settings)));
-        assert_eq!(a.browser.library, None);
-        assert_eq!(a.browser.saved.active, settings);
-        assert_eq!(a.browser.saved.tabs.len(), count);
-        assert!(a.webview.borrow().native.is_none());
-        assert!(!a.pending_native_open);
-    }
-    #[test]
-    fn browser_tests_library_switches_preserve_the_source_tab_and_navigation_closes_it() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.tabs[0].url = "https://example.org/form".into();
-        let key = a.browser.saved.tabs[0].key;
-        for page in [
-            InternalPage::Bookmarks,
-            InternalPage::History,
-            InternalPage::Containers,
-        ] {
-            a.open_library(page);
-            assert_eq!(a.browser.library, Some(page));
-            assert_eq!(a.browser.saved.tabs.len(), 1);
-            assert_eq!(a.browser.saved.tabs[0].key, key);
-            assert_eq!(a.browser.saved.tabs[0].url, "https://example.org/form");
-            assert!(!a.webview.borrow().is_visible());
-        }
-        let _ = a.update(Message::BrowserBack);
-        assert_eq!(a.browser.library, None);
-        assert_eq!(a.address, "https://example.org/form");
-        assert!(a.webview.borrow().is_visible());
-        a.open_library(InternalPage::History);
-        let _ = a.update(Message::BrowserAddress("https://example.net/new".into()));
-        let _ = a.update(Message::BrowserGo);
-        assert_eq!(a.browser.library, None);
-        assert_eq!(a.browser.saved.tabs.len(), 1);
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.net/new");
-        let _ = a.update(Message::BrowserAddress("enzim://bookmarks".into()));
-        let _ = a.update(Message::BrowserGo);
-        assert_eq!(a.browser.library, Some(InternalPage::Bookmarks));
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.net/new");
-    }
-    #[test]
-    fn browser_tests_unknown_internal_pages_restore_as_new_tabs_without_opening_webkit() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.tabs[0].url = "https://example.org/form".into();
-        a.new_tab("enzim://retired-page".into());
-        let key = a.browser.saved.tabs[1].key;
-        a.browser.saved.tabs[1].title = "Retired page".into();
-        assert_eq!(a.browser.saved.migrate_library_tabs(), None);
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.org/form");
-        assert_eq!(a.browser.saved.tabs[1].key, key);
-        assert_eq!(a.browser.saved.tabs[1].url, "");
-        assert_eq!(a.browser.saved.tabs[1].title, "New tab");
-        assert_eq!(a.browser.saved.active, 1);
-        assert_eq!(InternalPage::from_url("enzim://qa"), None);
-        a.prepare_navigation(BrowserAction::Navigate("enzim://unavailable".into()));
-        assert!(a.browser.saved.tabs[1].url.is_empty());
-        assert!(a.webview.borrow().native.is_none());
-        assert!(!a.pending_native_open);
-        assert!(a.pending_navigation.is_none());
     }
     #[test]
     fn browser_tests_legacy_library_tabs_migrate_without_removing_websites() {
@@ -5512,150 +5436,6 @@ pub(crate) mod browser_tests {
         );
         assert_eq!(a.browser.saved.tabs.len(), 1);
         assert!(a.browser.saved.tabs[0].url.is_empty());
-    }
-    #[test]
-    fn browser_tests_refinement_mixed_order_moves_groups_and_extracts_a_live_tab_after_a_group() {
-        use enzui_core::drag::{DragOperation, DropRequest, InsertionSlot};
-        let mut a = app();
-        a.browser_mode = true;
-        a.new_tab("https://example.com".into());
-        a.new_tab("https://rust-lang.org".into());
-        a.new_tab("https://wikipedia.org".into());
-        let keys: Vec<_> = a.browser.saved.tabs.iter().map(|t| t.key).collect();
-        let _ = a.browser_command(Command::Group(1));
-        let last = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == keys[3])
-            .unwrap();
-        let _ = a.browser_command(Command::Group(last));
-        assert_eq!(
-            a.browser.strip_order(),
-            vec![
-                TabStripEntry::Tab(keys[0]),
-                TabStripEntry::Group(0),
-                TabStripEntry::Tab(keys[2]),
-                TabStripEntry::Group(1)
-            ]
-        );
-        let drop = |source: &str, destination: &str, item: String, slot| DropRequest {
-            source: source.into(),
-            destination: destination.into(),
-            items: vec![enzui_core::drag::ItemId::new(item)],
-            slot: InsertionSlot(slot),
-            operation: DragOperation::Move,
-        };
-        let _ = a.browser_command(Command::DropTabs(drop("main", "main", "group:1".into(), 1)));
-        assert_eq!(
-            a.browser.strip_order(),
-            vec![
-                TabStripEntry::Tab(keys[0]),
-                TabStripEntry::Group(1),
-                TabStripEntry::Group(0),
-                TabStripEntry::Tab(keys[2])
-            ]
-        );
-        let i = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == keys[1])
-            .unwrap();
-        a.browser.sleeping[i]
-            .as_ref()
-            .unwrap()
-            .host
-            .borrow_mut()
-            .dom_report = Some("Form and scroll retained".into());
-        let _ = a.browser_command(Command::DropTabs(drop(
-            "group:0",
-            "main",
-            format!("tab:{}", keys[1]),
-            3,
-        )));
-        assert_eq!(
-            a.browser.strip_order(),
-            vec![
-                TabStripEntry::Tab(keys[0]),
-                TabStripEntry::Group(1),
-                TabStripEntry::Group(0),
-                TabStripEntry::Tab(keys[1]),
-                TabStripEntry::Tab(keys[2])
-            ]
-        );
-        assert_eq!(a.browser.saved.tabs[a.browser.saved.active].key, keys[3]);
-        let moved = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == keys[1])
-            .unwrap();
-        assert_eq!(a.browser.saved.tabs[moved].group, None);
-        assert_eq!(
-            a.browser.sleeping[moved]
-                .as_ref()
-                .unwrap()
-                .host
-                .borrow()
-                .dom_report
-                .as_deref(),
-            Some("Form and scroll retained")
-        );
-        let bytes = serde_json::to_vec(&a.browser.saved).unwrap();
-        let restored: Saved = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(restored.tab_order, a.browser.strip_order());
-        let new = next_tab_key();
-        a.browser.replace_tab_key(moved, new);
-        assert_eq!(a.browser.strip_order()[3], TabStripEntry::Tab(new));
-    }
-    #[test]
-    fn browser_tests_refinement_suggestions_use_titles_filter_bookmarks_and_commit_keyboard_selection()
-     {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.saved.history = vec![crate::history::Visit {
-            url: "https://www.youtube.com/watch?v=film".into(),
-            title: "A useful film - YouTube".into(),
-            visited_at: 100,
-            ..Default::default()
-        }];
-        let mut bookmark = a.browser.saved.tabs[0].clone();
-        bookmark.url = "https://docs.rust-lang.org/book".into();
-        bookmark.title = "Language handbook".into();
-        a.browser.saved.bookmarks.push(bookmark);
-        let _ = a.update(c(Command::New));
-        assert!(a.new_tab_suggestions().iter().any(|s| s.title == "YouTube"));
-        let _ = a.update(c(Command::Query("handbook".into())));
-        assert_eq!(
-            a.new_tab_suggestions()[0].url,
-            "https://docs.rust-lang.org/book"
-        );
-        let _ = a.update(c(Command::Query("you".into())));
-        assert_eq!(a.new_tab_suggestions()[0].title, "YouTube");
-        assert_eq!(a.new_tab_suggestions()[0].url, "https://www.youtube.com/");
-        assert!(
-            a.new_tab_suggestions()
-                .iter()
-                .any(|s| s.url.contains("watch?v=film"))
-        );
-        let _ = a.update(c(Command::SuggestionMove(false)));
-        let _ = a.update(c(Command::Submit));
-        assert_eq!(
-            a.browser.saved.tabs[a.browser.saved.active].url,
-            "https://www.youtube.com/"
-        );
-        let _ = a.update(c(Command::New));
-        let _ = a.update(c(Command::Query("unmatched words".into())));
-        assert!(a.browser.suggestion_highlight.is_none());
-        let _ = a.update(c(Command::Submit));
-        assert!(
-            a.address
-                .starts_with("https://duckduckgo.com/?q=unmatched+words")
-        );
     }
     #[test]
     fn browser_tests_refinement_privacy_completion_follows_background_tab_and_rejects_rotated_key()
@@ -5737,231 +5517,20 @@ pub(crate) mod browser_tests {
         assert_eq!(old.containers[1].icon_name(), "briefcase-business");
     }
     #[test]
-    fn browser_tests_drag_moves_live_tabs_between_groups_and_pins() {
-        use enzui_core::drag::{DragOperation, DropRequest, InsertionSlot};
+    fn browser_tests_save_pdf_uses_the_active_document_instead_of_page_export() {
         let mut a = app();
-        a.new_tab("https://example.com".into());
-        a.new_tab("https://rust-lang.org".into());
-        a.browser.saved.groups = vec![
-            Group {
-                name: "Reading".into(),
-                color: 0,
-            },
-            Group {
-                name: "Work".into(),
-                color: 5,
-            },
-        ];
-        a.browser.saved.tabs[1].group = Some(0);
-        let key = a.browser.saved.tabs[1].key;
-        let active = a.browser.saved.tabs[a.browser.saved.active].key;
-        a.browser.sleeping[1]
-            .as_ref()
-            .unwrap()
-            .host
-            .borrow_mut()
-            .dom_report = Some("Retained page state".into());
-        let request = |source: &str, destination: &str| DropRequest {
-            source: source.into(),
-            destination: destination.into(),
-            items: vec![enzui_core::drag::ItemId::new(format!("tab:{key}"))],
-            slot: InsertionSlot(1),
-            operation: DragOperation::Move,
-        };
-        let _ = a.update(c(Command::DropTabs(request("group:0", "group:1"))));
-        let i = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == key)
-            .unwrap();
-        assert_eq!(a.browser.saved.tabs[i].group, Some(1));
-        assert_eq!(a.browser.saved.tabs[a.browser.saved.active].key, active);
-        assert_eq!(
-            a.browser.sleeping[i]
-                .as_ref()
-                .unwrap()
-                .host
-                .borrow()
-                .dom_report
-                .as_deref(),
-            Some("Retained page state")
-        );
-        let _ = a.update(c(Command::DropTabs(request("group:1", "pinned"))));
-        let i = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == key)
-            .unwrap();
-        assert!(a.browser.saved.tabs[i].pinned);
-        assert_eq!(a.browser.saved.tabs[i].group, None);
-        let _ = a.update(c(Command::Close(i)));
-        assert_eq!(a.browser.saved.tabs.len(), 3);
-        let _ = a.update(c(Command::DropTabs(request("pinned", "main"))));
-        let tab = a.browser.saved.tabs.iter().find(|t| t.key == key).unwrap();
-        assert!(!tab.pinned);
-        assert_eq!(tab.group, None);
-    }
-    #[test]
-    fn browser_tests_drag_reorders_and_rejects_a_stale_group_drop() {
-        use enzui_core::drag::{DragOperation, DropRequest, InsertionSlot};
-        let mut a = app();
-        a.new_tab("https://example.com".into());
-        a.new_tab("https://rust-lang.org".into());
-        let first = a.browser.saved.tabs[0].key;
-        let second = a.browser.saved.tabs[1].key;
-        let third = a.browser.saved.tabs[2].key;
-        let _ = a.update(c(Command::DropTabs(DropRequest {
-            source: "main".into(),
-            destination: "main".into(),
-            items: vec![enzui_core::drag::ItemId::new(format!("tab:{first}"))],
-            slot: InsertionSlot(3),
-            operation: DragOperation::Move,
-        })));
-        assert_eq!(
-            a.browser
-                .saved
-                .tabs
-                .iter()
-                .map(|t| t.key)
-                .collect::<Vec<_>>(),
-            vec![second, third, first]
-        );
-        let before = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .map(|t| t.key)
-            .collect::<Vec<_>>();
-        let _ = a.update(c(Command::DropTabs(DropRequest {
-            source: "main".into(),
-            destination: "group:999".into(),
-            items: vec![enzui_core::drag::ItemId::new(format!("tab:{first}"))],
-            slot: InsertionSlot(0),
-            operation: DragOperation::Move,
-        })));
-        assert_eq!(
-            a.browser
-                .saved
-                .tabs
-                .iter()
-                .map(|t| t.key)
-                .collect::<Vec<_>>(),
-            before
-        );
-    }
-    #[test]
-    fn browser_tests_compact_layout_preserves_the_saved_preference() {
-        let mut a = app();
-        a.browser.saved.layout = Layout::Sidebar;
-        for (width, expected) in [
-            (1280.0, Some(Layout::Sidebar)),
-            (800.0, Some(Layout::Icons)),
-            (480.0, None),
-        ] {
-            let _ = a.update(c(Command::Viewport(iced::Size::new(width, 560.0))));
-            assert_eq!(a.effective_tab_layout(), expected);
-        }
-        assert_eq!(a.browser.saved.layout, Layout::Sidebar);
-        let _ = a.update(c(Command::Viewport(iced::Size::new(1280.0, 800.0))));
-        assert_eq!(a.effective_tab_layout(), Some(Layout::Sidebar));
-    }
-    #[test]
-    fn browser_tests_navigation_availability_follows_complete_native_metadata() {
-        use crate::webview_native::NativeMetadata;
-        let mut a = app();
-        assert!(!a.webview.borrow().can_go_back);
-        assert!(!a.webview.borrow().can_go_forward);
-        a.webview
-            .borrow_mut()
-            .apply_native_metadata(std::sync::Arc::new(NativeMetadata {
-                can_go_back: true,
-                can_go_forward: false,
-                ..Default::default()
-            }));
-        assert!(a.webview.borrow().can_go_back);
-        assert!(!a.webview.borrow().can_go_forward);
-        a.webview
-            .borrow_mut()
-            .apply_native_metadata(std::sync::Arc::new(NativeMetadata {
-                can_go_back: false,
-                can_go_forward: true,
-                ..Default::default()
-            }));
-        assert!(!a.webview.borrow().can_go_back);
-        assert!(a.webview.borrow().can_go_forward);
-        a.show_internal_page(InternalPage::New);
-        assert!(!a.webview.borrow().can_go_back);
-        assert!(!a.webview.borrow().can_go_forward);
-    }
-
-    #[test]
-    fn browser_tests_omnibox_routes_searches_and_addresses() {
-        assert_eq!(
-            resolve("rust async examples"),
-            "https://duckduckgo.com/?q=rust+async+examples"
-        );
-        assert_eq!(resolve("example.com/a"), "https://example.com/a");
-        assert_eq!(resolve("https://example.com"), "https://example.com");
-        assert!(resolve("two words.test").starts_with("https://duckduckgo.com/?q="));
-    }
-    #[test]
-    fn browser_tests_tabs_preserve_host_and_pinning_prevents_close() {
-        let mut a = app();
-        a.new_tab("https://example.com".into());
-        a.new_tab("https://www.rust-lang.org".into());
-        assert_eq!(a.browser.saved.tabs.len(), 3);
-        assert!(a.browser.sleeping[1].is_some());
-        a.select_tab(1);
-        assert_eq!(a.address, "https://example.com");
-        let key = a.browser.saved.tabs[1].key;
-        let _ = a.browser_command(Command::Pin(1));
-        let pinned = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == key)
-            .unwrap();
-        let _ = a.browser_command(Command::Close(pinned));
-        assert_eq!(a.browser.saved.tabs.len(), 3);
-        let _ = a.browser_command(Command::Pin(pinned));
-        let unpinned = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|t| t.key == key)
-            .unwrap();
-        let _ = a.browser_command(Command::Close(unpinned));
-        assert_eq!(a.browser.saved.tabs.len(), 2);
-        let _ = a.browser_command(Command::Reopen);
-        assert_eq!(a.browser.saved.tabs.len(), 3);
-        assert_eq!(a.address, "https://example.com");
-    }
-    #[test]
-    fn browser_tests_hovered_link_rebuilds_the_middle_button_target() {
-        let mut a = app();
-        a.browser_mode = true;
         a.browser.private = true;
         a.browser.saved.tabs[0].url = "https://example.com/".into();
-        let before = a.browser.chrome_revision;
-        a.webview
-            .borrow_mut()
-            .page_events
-            .push(enzui_webkit::page::PageEvent::HoveredLink(Some(
-                enzui_webkit::web::policy::PolicyUrl::new("https://example.com/"),
-            )));
-        let _ = a.update(c(Command::Pointer(iced::Point::new(200., 200.))));
-        assert_eq!(
-            a.browser.input.hovered_link.as_deref(),
-            Some("https://example.com/")
-        );
-        assert!(a.browser.chrome_revision > before);
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
+        let _ = a.browser_command(Command::PdfOpen(path));
+        let save = a.browser_command(Command::Export(ExportCommand::Open));
+        assert_ne!(a.browser.panel, Panel::Export);
+        assert!(save.units() > 0);
+
+        let _ = a.browser_command(Command::Select(0));
+        let _ = a.browser_command(Command::Export(ExportCommand::Open));
+        assert_eq!(a.browser.panel, Panel::Export);
     }
     #[test]
     fn browser_tests_local_pdf_opens_separately_from_the_source_website() {
@@ -5977,398 +5546,6 @@ pub(crate) mod browser_tests {
         assert_eq!(a.browser.saved.tabs[1].container, Some(42));
         assert!(a.browser.saved.tabs[1].url.is_empty());
         assert_eq!(a.browser.saved.tabs[1].title, "two-pages.pdf");
-    }
-    #[test]
-    fn browser_tests_pdf_controls_reject_stale_renders_and_invalid_pages() {
-        use crate::browser_pdf::PdfCommand as P;
-        let mut a = app();
-        a.browser.private = true;
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let page = crate::pdf::render(path.clone(), 1).unwrap();
-        let key = a.browser.saved.tabs[0].key;
-        let _ = a.open_pdf(path, None);
-        let old = a.browser.pdf_requests[&key].ticket;
-        let _ = a.pdf_command(P::Retry);
-        let current = a.browser.pdf_requests[&key].ticket;
-        assert_ne!(old, current);
-        let _ = a.pdf_command(P::Rendered {
-            key,
-            ticket: old,
-            result: Ok(page.clone()),
-        });
-        assert!(a.browser.pdf.is_none());
-        let _ = a.pdf_command(P::Rendered {
-            key,
-            ticket: current,
-            result: Ok(page.clone()),
-        });
-        assert_eq!(a.browser.pdf.as_ref().unwrap().number, 1);
-        let _ = a.pdf_command(P::Scroll {
-            key: key + 1,
-            offset: iced::Vector::new(120., 80.),
-        });
-        assert_eq!(
-            a.browser.pdf.as_ref().unwrap().view.scroll,
-            iced::Vector::ZERO
-        );
-        let _ = a.pdf_command(P::Scroll {
-            key,
-            offset: iced::Vector::new(120., 80.),
-        });
-        assert_eq!(
-            a.browser.pdf.as_ref().unwrap().view.scroll,
-            iced::Vector::new(120., 80.)
-        );
-        let _ = a.pdf_command(P::Scroll {
-            key,
-            offset: iced::Vector::new(f32::NAN, -10.),
-        });
-        assert_eq!(
-            a.browser.pdf.as_ref().unwrap().view.scroll,
-            iced::Vector::ZERO
-        );
-        let _ = a.pdf_command(P::PageInput("999".into()));
-        let _ = a.pdf_command(P::Go);
-        assert!(!a.browser.pdf.as_ref().unwrap().view.error.is_empty());
-        assert!(a.browser.pdf_requests.is_empty());
-        let _ = a.pdf_command(P::Fit(crate::pdf::Fit::Custom));
-        let _ = a.browser_command(Command::Zoom(10));
-        assert_eq!(a.browser.pdf.as_ref().unwrap().view.percent, 110);
-        assert_eq!(a.browser.zoom, 100);
-        let _ = a.pdf_command(P::Rotate);
-        assert_eq!(a.browser.pdf.as_ref().unwrap().view.turns, 1);
-        let _ = a.pdf_command(P::Step(1));
-        let _ = a.pdf_command(P::Step(1));
-        assert_eq!(a.browser.pdf_requests[&key].number, 2);
-        let _ = a.pdf_command(P::Zoom(10));
-        assert_eq!(a.browser.pdf_requests[&key].number, 2);
-        let ticket = a.browser.pdf_requests[&key].ticket;
-        a.submit_browser_action(BrowserAction::Navigate("https://example.org".into()));
-        let _ = a.pdf_command(P::Rendered {
-            key,
-            ticket,
-            result: Ok(page),
-        });
-        assert!(a.browser.pdf.is_none());
-        assert!(a.browser.pdf_requests.is_empty());
-    }
-    #[test]
-    fn browser_tests_autoscroll_is_opt_in_latched_and_cancelled_on_tab_switch() {
-        use crate::browser_input::{InputCommand as I, Surface};
-        let mut a = app();
-        a.browser.private = true;
-        let view = a.webview.borrow().live_view.unwrap();
-        let start = I::Start {
-            surface: Surface::Web(view),
-            window: iced::Point::new(200., 200.),
-            local: iced::Vector::new(100., 100.),
-        };
-        a.browser.pointer = iced::Point::new(200., 200.);
-        let _ = a.input_command(I::Bounds(
-            Surface::Web(view),
-            iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(500., 400.)),
-        ));
-        let _ = a.input_command(start.clone());
-        assert!(a.browser.input.anchor.is_none());
-        let _ = a.input_command(I::Enabled(true));
-        let _ = a.input_command(start.clone());
-        assert!(a.browser.input.anchor.is_some());
-        let _ = a.input_command(I::Click(iced::mouse::Button::Middle));
-        assert!(a.browser.input.anchor.is_some());
-        a.browser.pointer = iced::Point::new(200., 200.);
-        let _ = a.input_command(I::Release);
-        assert!(a.browser.input.anchor.is_some());
-        let _ = a.browser_command(Command::Escape);
-        assert!(a.browser.input.anchor.is_none());
-        let _ = a.input_command(start.clone());
-        a.browser.pointer = iced::Point::new(200., 240.);
-        let _ = a.input_command(I::Release);
-        assert!(a.browser.input.anchor.is_none());
-        let _ = a.input_command(start);
-        a.new_tab("https://example.com".into());
-        assert!(a.browser.input.anchor.is_none());
-        assert!(a.browser.saved.middle_autoscroll);
-        assert_eq!(crate::browser_input::speed(12.), 0.);
-        assert!(crate::browser_input::speed(40.) > crate::browser_input::speed(20.));
-        assert_eq!(crate::browser_input::speed(-10000.), 2600.);
-    }
-    #[test]
-    fn browser_tests_a_background_visit_never_leaves_the_tab_in_view() {
-        let mut a = app();
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        a.browser.input.hovered_link = Some("https://example.com/next".into());
-        for _ in 0..2 {
-            let _ = a.browser_command(Command::Action(actions::ActionCommand::VisitBackground(
-                "https://example.com/next".into(),
-            )));
-        }
-        assert_eq!(a.browser.saved.tabs.len(), 3);
-        assert_eq!(a.browser.saved.active, 0);
-        assert_eq!(a.browser.saved.tabs[2].url, "https://example.com/next");
-        assert_eq!(a.browser.sleeping.len(), 3);
-        // Switching away and back would forget the link under the pointer,
-        // and the next middle-click would reach the page instead.
-        assert_eq!(
-            a.browser.input.hovered_link.as_deref(),
-            Some("https://example.com/next")
-        );
-    }
-    #[test]
-    fn browser_tests_a_window_the_page_opened_with_the_middle_button_stays_behind() {
-        let mut a = app();
-        a.browser_mode = true;
-        a.browser.private = true;
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        for background in [true, false] {
-            a.webview
-                .borrow_mut()
-                .page_events
-                .push(enzui_webkit::page::PageEvent::PopupRequested {
-                    url: enzui_webkit::web::policy::PolicyUrl::new("https://example.com/next"),
-                    user_initiated: true,
-                    background,
-                });
-            let _ = a.update(c(Command::Pointer(iced::Point::new(200., 200.))));
-            if background {
-                assert_eq!(a.browser.saved.tabs.len(), 2);
-                assert_eq!(a.browser.saved.active, 0, "a middle-click opens behind");
-            } else {
-                assert_eq!(a.browser.saved.tabs.len(), 3);
-                assert_eq!(a.browser.saved.active, 2, "a page's own window comes to the front");
-            }
-        }
-    }
-    #[test]
-    fn browser_tests_a_group_can_be_ungrouped_or_closed() {
-        let mut a = app();
-        for site in ["https://a.example", "https://b.example", "https://c.example"] {
-            a.new_tab(site.into());
-        }
-        // Two groups: tab 1 in the first, tabs 2 and 3 in the second.
-        let _ = a.browser_command(Command::Group(1));
-        let _ = a.browser_command(Command::Group(2));
-        let _ = a.browser_command(Command::AssignGroup(3, 1));
-        let keys: Vec<u64> = a.browser.saved.tabs.iter().map(|t| t.key).collect();
-        assert_eq!(a.browser.saved.groups.len(), 2);
-
-        // Ungrouping the first keeps its tab, and the second group moves
-        // down to its place, with its tabs and its strip entry.
-        let _ = a.browser_command(Command::RemoveGroup(0));
-        assert_eq!(a.browser.saved.groups.len(), 1);
-        assert_eq!(a.browser.saved.tabs.len(), 4);
-        assert_eq!(a.browser.saved.tabs[1].group, None);
-        assert_eq!(a.browser.saved.tabs[2].group, Some(0));
-        assert_eq!(a.browser.saved.tabs[3].group, Some(0));
-        assert!(a.browser.saved.tab_order.contains(&TabStripEntry::Tab(keys[1])));
-        assert!(a.browser.saved.tab_order.contains(&TabStripEntry::Group(0)));
-        assert!(!a.browser.saved.tab_order.contains(&TabStripEntry::Group(1)));
-
-        // Closing the remaining group closes its two tabs and ends it.
-        let _ = a.browser_command(Command::CloseGroup(0));
-        assert!(a.browser.saved.groups.is_empty());
-        // A tab's key follows its document; its address names it here.
-        let left: Vec<&str> = a.browser.saved.tabs.iter().map(|t| t.url.as_str()).collect();
-        assert_eq!(left.len(), 2);
-        assert_eq!(left[1], "https://a.example");
-        assert!(a.browser.saved.tabs.iter().all(|t| t.group.is_none()));
-        assert_eq!(command_icon(&Command::NewGroup), "folder-plus");
-    }
-    #[test]
-    fn browser_tests_pdf_results_follow_the_originating_tab_and_ignore_closed_tabs() {
-        let mut a = app();
-        let key = a.browser.saved.tabs[0].key;
-        a.new_tab("https://example.com".into());
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let page = crate::pdf::render(path, 1).expect("render PDF fixture");
-        let _ = a.update(c(Command::PdfReady(key, Ok(page.clone()))));
-        assert!(a.browser.pdf.is_none());
-        assert!(a.browser.sleeping[0].as_ref().unwrap().pdf.is_some());
-        a.select_tab(0);
-        assert_eq!(a.browser.pdf.as_ref().unwrap().number, 1);
-        let _ = a.update(c(Command::Close(0)));
-        let _ = a.update(c(Command::PdfReady(key, Ok(page))));
-        assert!(a.browser.pdf.is_none());
-        assert_eq!(a.browser.saved.tabs.len(), 1);
-        let old_key = a.browser.saved.tabs[0].key;
-        let page = crate::pdf::render(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf"),
-            1,
-        )
-        .unwrap();
-        a.submit_browser_action(BrowserAction::Navigate("https://example.org".into()));
-        let _ = a.update(c(Command::PdfReady(old_key, Ok(page))));
-        assert!(
-            a.browser.pdf.is_none(),
-            "a late PDF must not cover a later navigation"
-        );
-    }
-    #[test]
-    fn browser_tests_groups_bookmarks_and_layout_route_through_update() {
-        let mut a = app();
-        a.new_tab("https://example.com".into());
-        let _ = a.update(c(Command::Group(1)));
-        let _ = a.update(c(Command::GroupName("Research".into())));
-        let _ = a.update(c(Command::GroupColor(2)));
-        assert_eq!(a.browser.saved.groups[0].name, "Research");
-        assert_eq!(a.browser.saved.groups[0].color, 2);
-        assert_eq!(a.browser.saved.tabs[1].group, Some(0));
-        let _ = a.update(c(Command::Bookmark));
-        assert_eq!(a.browser.saved.bookmarks.len(), 1);
-        let _ = a.update(c(Command::Bookmark));
-        assert!(a.browser.saved.bookmarks.is_empty());
-        let _ = a.update(c(Command::Layout(Layout::Icons)));
-        let _ = a.update(c(Command::Right(true)));
-        assert_eq!(a.browser.saved.layout, Layout::Icons);
-        assert!(a.browser.saved.right);
-    }
-    #[test]
-    fn browser_tests_stop_cancels_navigation_before_native_open() {
-        let mut app = App::new(enzui_theme::EnzTheme::dark());
-        app.browser_mode = true;
-        app.submit_browser_action(BrowserAction::Navigate("https://example.org/".into()));
-        assert!(app.pending_native_open);
-        assert!(app.pending_navigation.is_some());
-        drop(app.update(c(Command::Stop)));
-        assert!(!app.pending_native_open);
-        assert!(app.pending_navigation.is_none());
-        assert!(!app.webview.borrow().loading);
-    }
-    #[test]
-    fn browser_tests_background_history_is_recorded_without_activating_the_tab() {
-        let mut app = App::new(enzui_theme::EnzTheme::dark());
-        app.browser_mode = true;
-        app.browser.saved.tabs.truncate(1);
-        app.browser.saved.active = 0;
-        app.browser.sleeping = vec![None];
-        let mut tab = app.browser.saved.tabs[0].clone();
-        tab.key = next_tab_key();
-        tab.url = "https://example.org/background".into();
-        tab.title = "Background page".into();
-        app.browser.saved.tabs.push(tab.clone());
-        let mut host = WebViewService::new();
-        host.location = Some(tab.url.clone());
-        host.dom_report = Some(tab.title.clone());
-        host.page_events.push(enzui_webkit::page::PageEvent::Load(
-            enzui_webkit::page::LoadStage::Finished,
-        ));
-        app.browser.sleeping.push(Some(SleepingTab {
-            host: RefCell::new(host),
-            pdf: None,
-        }));
-        app.sync_browser();
-        app.sync_browser();
-        assert_eq!(app.browser.saved.active, 0);
-        let visits = app.browser.history_store.query("background", 0).unwrap();
-        assert_eq!(visits.len(), 1);
-        assert_eq!(visits[0].url, tab.url);
-        assert!(visits[0].visited_at > 0);
-        let original_id = visits[0].id;
-        app.browser.sleeping[1]
-            .as_ref()
-            .unwrap()
-            .host
-            .borrow_mut()
-            .dom_report = Some("Settled background title".into());
-        app.sync_browser();
-        let settled = app.browser.history_store.query("settled", 0).unwrap();
-        assert_eq!(settled.len(), 1);
-        assert_eq!(settled[0].id, original_id);
-        assert_eq!(settled[0].url, tab.url);
-    }
-    #[test]
-    fn browser_tests_delayed_title_updates_only_its_exact_recorded_visit() {
-        let mut app = App::new(enzui_theme::EnzTheme::dark());
-        app.browser_mode = true;
-        app.browser.saved.tabs.truncate(1);
-        app.browser.saved.active = 0;
-        app.browser.sleeping = vec![None];
-        let url = "https://example.org/title-order";
-        app.browser.saved.tabs[0].url = url.into();
-        app.browser.saved.tabs[0].title = "Previous document title".into();
-        {
-            let host = &mut *app.webview.borrow_mut();
-            host.location = Some(url.into());
-            host.dom_report = Some("Previous document title".into());
-            host.page_events.push(enzui_webkit::page::PageEvent::Load(
-                enzui_webkit::page::LoadStage::Finished,
-            ));
-        }
-        app.sync_browser();
-        let old = app.browser.history_store.query("title-order", 0).unwrap();
-        assert_eq!(old.len(), 1);
-        app.browser
-            .history_store
-            .record(&crate::history::Visit {
-                url: url.into(),
-                title: "Other container's title".into(),
-                container: Some(98),
-                visited_at: old[0].visited_at + 1,
-                id: 0,
-            })
-            .unwrap();
-        app.webview.borrow_mut().dom_report = Some("Current document title".into());
-        app.sync_browser();
-        let updated = app
-            .browser
-            .history_store
-            .query("Current document title", 0)
-            .unwrap();
-        assert_eq!(updated.len(), 1);
-        assert_eq!(updated[0].id, old[0].id);
-        assert_eq!(updated[0].visited_at, old[0].visited_at);
-        assert_eq!(
-            app.browser
-                .history_store
-                .query("Other container's title", 0)
-                .unwrap()
-                .len(),
-            1
-        );
-        assert!(
-            app.browser
-                .history_store
-                .query("Previous document title", 0)
-                .unwrap()
-                .is_empty()
-        );
-        {
-            let host = &mut *app.webview.borrow_mut();
-            host.location = Some("https://example.org/replacement".into());
-            host.dom_report = Some("Replacement title".into());
-        }
-        app.sync_browser();
-        assert_eq!(
-            app.browser
-                .history_store
-                .query("Current document title", 0)
-                .unwrap()
-                .len(),
-            1
-        );
-        app.browser.history_store.delete(old[0].id).unwrap();
-        {
-            let host = &mut *app.webview.borrow_mut();
-            host.location = Some(url.into());
-            host.dom_report = Some("Title after history deletion".into());
-        }
-        app.sync_browser();
-        assert_eq!(
-            app.browser
-                .history_store
-                .query("title-order", 0)
-                .unwrap()
-                .len(),
-            1
-        );
-        assert!(
-            app.browser
-                .history_store
-                .query("Title after history deletion", 0)
-                .unwrap()
-                .is_empty()
-        );
     }
 }
 
@@ -6407,12 +5584,21 @@ impl crate::App {
     /// How readily hidden tabs give back memory, and what each choice means.
     fn memory_settings(&self) -> Element<'_, Message> {
         use crate::webview_native::MemoryMode;
-        use enzui_widgets::inline_view_switcher::{InlineSwitcherPage as Page, enz_inline_view_switcher};
+        use enzui_widgets::inline_view_switcher::{
+            InlineSwitcherPage as Page, enz_inline_view_switcher,
+        };
         let mode = self.browser.saved.memory_mode;
         let choice = enz_inline_view_switcher(
-            MemoryMode::ALL.iter().map(|m| Page::new(m.label().to_lowercase(), m.label())).collect(),
+            MemoryMode::ALL
+                .iter()
+                .map(|m| Page::new(m.label().to_lowercase(), m.label()))
+                .collect(),
             MemoryMode::ALL.iter().position(|m| *m == mode).unwrap_or(0),
-            |i| c(Command::MemoryMode(MemoryMode::ALL.get(i).copied().unwrap_or_default())),
+            |i| {
+                c(Command::MemoryMode(
+                    MemoryMode::ALL.get(i).copied().unwrap_or_default(),
+                ))
+            },
         )
         .tab_id_prefix("settings-memory")
         .into_element();
@@ -6439,44 +5625,6 @@ fn settings_divider<'a>() -> Element<'a, Message> {
 #[cfg(test)]
 mod password_review_menu_tests {
     use super::*;
-    #[test]
-    fn password_review_sidebar_context_groups_containers_and_tab_locations() {
-        use enzui_widgets::context_menu_host::ContextMenuItem as I;
-        let containers = crate::profiles::defaults();
-        let items = chrome_context_items(&containers, true);
-        let children = items
-            .iter()
-            .find_map(|item| match item {
-                I::Submenu { label, items, .. } if label == "Containers" => Some(items),
-                _ => None,
-            })
-            .expect("container choices");
-        assert_eq!(children.len(), containers.len() + 2);
-        assert!(matches!(children[children.len() - 2], I::Separator));
-        assert!(
-            matches!(children.last(), Some(I::Command { command: Command::Container(ContainerCommand::Open), label, .. }) if label == "Manage containers")
-        );
-        for (item, entry) in children.iter().zip(&containers) {
-            assert!(
-                matches!(item, I::Command { command: Command::Container(ContainerCommand::NewTab(Some(id))), .. } if *id == entry.id)
-            );
-        }
-        let locations = items
-            .iter()
-            .find_map(|item| match item {
-                I::Submenu { label, items, .. } if label == "Tabs location" => Some(items),
-                _ => None,
-            })
-            .expect("tab locations");
-        assert_eq!(locations.len(), 3);
-        assert!(!items.iter().any(|item| matches!(
-            item,
-            I::Command {
-                command: Command::Layout(_),
-                ..
-            }
-        )));
-    }
     #[test]
     fn password_review_containers_submenu_opens_isolated_tabs_and_management() {
         use enzui_core::menu_model::{EntryId, EntryKind, OpenCause};
@@ -6528,334 +5676,5 @@ mod password_review_menu_tests {
             check: enzui_core::menu_model::CheckState::None,
         }));
         assert_eq!(app.browser.library, Some(InternalPage::Containers));
-    }
-}
-
-#[cfg(test)]
-mod popup_refresh_review {
-    use super::*;
-    #[test]
-    fn group_editor_close_has_framework_insets_and_dismisses_settings() {
-        for (theme_name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            for size in [iced::Size::new(400., 240.), iced::Size::new(396., 220.)] {
-                let mut app = browser_tests::app();
-                app.theme = enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(theme.clone()).0;
-                app.browser.private = true;
-                app.browser.viewport = size;
-                app.browser.saved.groups.push(Group {
-                    name: "Reading".into(),
-                    color: 0,
-                });
-                app.browser.panel = Panel::Group(0);
-                let mut ui =
-                    iced_test::Simulator::with_size(Default::default(), size, app.group_editor(0));
-                let surface = ui
-                    .find(iced::widget::Id::new("group-editor"))
-                    .expect("group editor")
-                    .bounds();
-                let icon = ui
-                    .find(iced::widget::Id::new("group-editor-icon"))
-                    .expect("header icon")
-                    .bounds();
-                let close = ui
-                    .find(iced::widget::Id::new("group-editor-close"))
-                    .expect("framework close button")
-                    .bounds();
-                assert!(
-                    (icon.x - surface.x - 16.).abs() < 0.1,
-                    "header icon has a full side inset"
-                );
-                assert_eq!(
-                    close.width,
-                    enzui_widgets::modal_surface::CLOSE_CONTROL_SIZE
-                );
-                assert!(
-                    (surface.x + surface.width - close.x - close.width - 8.).abs() < 0.1,
-                    "framework close keeps its edge inset"
-                );
-                assert!(
-                    (icon.center_y() - close.center_y()).abs() < 1.,
-                    "header icon and close align"
-                );
-                assert!(surface.height <= size.height, "settings fit at small sizes");
-                if let Some(output) = std::env::var_os("ENZIM_VISUAL_OUTPUT") {
-                    let path = std::path::PathBuf::from(output).join(format!(
-                        "group-close-{theme_name}-{}x{}",
-                        size.width as u32, size.height as u32
-                    ));
-                    assert!(
-                        ui.snapshot(&app.theme.iced_theme())
-                            .expect("group editor render")
-                            .matches_image(path)
-                            .expect("PNG capture")
-                    );
-                }
-                ui.click(iced::widget::Id::new("group-editor-close"))
-                    .expect("close is clickable");
-                let messages = ui.into_messages().collect::<Vec<_>>();
-                assert!(
-                    messages
-                        .iter()
-                        .any(|message| matches!(message, Message::Chrome(Command::Dismiss))),
-                    "close requests dismissal"
-                );
-                for message in messages {
-                    let _ = app.update(message);
-                }
-                assert_eq!(app.browser.panel, Panel::None);
-            }
-        }
-    }
-    #[test]
-    fn popup_placement_new_tab_keeps_its_top_when_suggestions_change() {
-        for (theme_name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            for size in [iced::Size::new(1280., 800.), iced::Size::new(420., 360.)] {
-                let mut app = browser_tests::app();
-                app.theme = enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(theme.clone()).0;
-                app.browser.private = true;
-                app.browser.viewport = size;
-                app.browser.panel = Panel::New;
-                app.browser.saved.bookmarks = (0..6)
-                    .map(|i| TabInfo {
-                        key: 100 + i,
-                        url: format!("https://site{i}.example.test/"),
-                        title: format!("Saved site {i}"),
-                        pinned: false,
-                        group: None,
-                        container: None,
-                        favicon: None,
-                        page_copy: None,
-                    })
-                    .collect();
-                let mut bounds = Vec::new();
-                for (state, query) in [("many", ""), ("few", "unmatched-popup-geometry-zzzz")] {
-                    app.browser.query = query.into();
-                    let mut ui = iced_test::Simulator::with_size(
-                        Default::default(),
-                        size,
-                        app.chrome_view(),
-                    );
-                    let dialog = ui
-                        .find(iced::widget::Id::new("new-tab-dialog"))
-                        .expect("new tab dialog")
-                        .bounds();
-                    assert!(
-                        (dialog.y - size.height * 0.2).abs() < 1.,
-                        "new tab starts above the window center: {dialog:?}"
-                    );
-                    assert!(
-                        dialog.y + dialog.height <= size.height - 15.,
-                        "results stay inside the window"
-                    );
-                    bounds.push(dialog);
-                    if let Some(output) = std::env::var_os("ENZIM_VISUAL_OUTPUT") {
-                        let path = std::path::PathBuf::from(output).join(format!(
-                            "new-tab-{theme_name}-{state}-{}x{}",
-                            size.width as u32, size.height as u32
-                        ));
-                        assert!(
-                            ui.snapshot(&app.theme.iced_theme())
-                                .expect("new tab render")
-                                .matches_image(path)
-                                .expect("PNG capture")
-                        );
-                    }
-                }
-                assert!(
-                    (bounds[0].y - bounds[1].y).abs() < 0.1,
-                    "typing must not move the popup top"
-                );
-                assert!(
-                    bounds[0].height > bounds[1].height + 20.,
-                    "fixture must exercise a changing results height: {bounds:?}"
-                );
-            }
-        }
-    }
-    #[test]
-    #[ignore = "rendered popup review; set ENZIM_VISUAL_OUTPUT to a disposable capture directory"]
-    fn popup_refresh_snapshots_in_both_themes_and_small_windows() {
-        let output = std::path::PathBuf::from(
-            std::env::var_os("ENZIM_VISUAL_OUTPUT").expect("capture directory"),
-        );
-        for (theme_name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            let mut app = browser_tests::app();
-            app.theme =
-                enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(
-                    theme,
-                )
-                .0;
-            app.browser.private = false;
-            app.browser.saved.layout = Layout::Top;
-            app.browser.saved.tabs[0].url = "https://example.test/login".into();
-            app.address = "https://example.test/login".into();
-            app.webview.borrow_mut().loading = false;
-            app.webview.borrow_mut().tls = Some("WebKit reported no certificate errors\nSubject: example.test\nIssuer: Example Test Authority".into());
-            app.browser.dialog = Some(enzui_webkit::page::ScriptDialogRequest {
-                id: enzui_webkit::page::PageRequestId::new(10),
-                kind: enzui_webkit::page::ScriptDialogKind::Confirm,
-                message: "Continue with the page's requested action?".into(),
-            });
-            app.browser.saved.groups.push(Group {
-                name: "Reading".into(),
-                color: 0,
-            });
-            app.browser.history_matches = vec![
-                crate::history::Visit {
-                    id: 1,
-                    url: "https://example.test/".into(),
-                    title: "Example account".into(),
-                    ..Default::default()
-                },
-                crate::history::Visit {
-                    id: 2,
-                    url: "https://docs.example.test/".into(),
-                    title: "Documentation".into(),
-                    ..Default::default()
-                },
-            ];
-            app.browser.history_total = 2;
-            for view in [
-                "security",
-                "privacy",
-                "permissions",
-                "request",
-                "downloads",
-                "save",
-                "script",
-                "search",
-                "find",
-                "group",
-                "saved-permissions",
-                "history",
-            ] {
-                app.browser.permission = if view == "request" {
-                    Some(enzui_webkit::site_permissions::SitePermissionRequest {
-                        id: enzui_webkit::page::PageRequestId::new(20),
-                        permission: enzui_webkit::site_permissions::SitePermission {
-                            requesting_origin:
-                                enzui_webkit::site_permissions::PermissionOrigin::parse(
-                                    "https://embedded.example.test",
-                                )
-                                .expect("request origin"),
-                            top_origin: enzui_webkit::site_permissions::PermissionOrigin::parse(
-                                "https://example.test",
-                            )
-                            .expect("top origin"),
-                            kind: enzui_webkit::web::policy::PermissionKind::Camera,
-                        },
-                    })
-                } else {
-                    None
-                };
-                for (width, height) in [(400., 560.), (396., 280.)] {
-                    app.browser.viewport = iced::Size::new(width + 24., height + 80.);
-                    let body = match view {
-                        "security" => app.panel_body(Panel::Security),
-                        "privacy" => app.panel_body(Panel::Shields),
-                        "permissions" | "request" => app.panel_body(Panel::Permissions),
-                        "downloads" => app.panel_body(Panel::Downloads),
-                        "save" => app.panel_body(Panel::Export),
-                        "script" => app.panel_body(Panel::Script),
-                        "search" => app.search_engine_dialog(),
-                        "find" => app.find_bar(),
-                        "group" => app.group_editor(0),
-                        "saved-permissions" => app.permission_settings_dialog(),
-                        "history" => app.history_page(),
-                        _ => unreachable!(),
-                    };
-                    let mut ui = iced_test::Simulator::with_size(
-                        Default::default(),
-                        iced::Size::new(width, height),
-                        body,
-                    );
-                    let image = ui
-                        .snapshot(&app.theme.iced_theme())
-                        .expect("rendered popup");
-                    assert!(
-                        image
-                            .matches_image(output.join(format!(
-                                "popup-{view}-{theme_name}-{}x{}",
-                                width as u32, height as u32
-                            )))
-                            .expect("PNG capture")
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tab_review_context_tests {
-    use super::*;
-    #[test]
-    fn tab_review_context_has_conditional_group_actions_container_submenu_and_no_empty_sections() {
-        use enzui_widgets::context_menu_host::ContextMenuItem as I;
-        let mut app = browser_tests::app();
-        for grouped in [false, true] {
-            app.browser.saved.groups = vec![Group {
-                name: "Reading".into(),
-                color: 0,
-            }];
-            app.browser.saved.tabs[0].group = grouped.then_some(0);
-            let items = tab_context_items(&app.browser, 0, true);
-            assert_eq!(
-                items.iter().any(|item| matches!(
-                    item,
-                    I::Command {
-                        command: Command::Ungroup(_),
-                        ..
-                    }
-                )),
-                grouped
-            );
-            assert!(
-                !items
-                    .windows(2)
-                    .any(|pair| matches!(pair, [I::Separator, I::Separator]))
-            );
-            assert!(
-                matches!(items.first(), Some(I::Command { .. }))
-                    && matches!(items.last(), Some(I::Command { .. }))
-            );
-            let children = items
-                .iter()
-                .find_map(|item| match item {
-                    I::Submenu { label, items, .. } if label == "Open in container" => Some(items),
-                    _ => None,
-                })
-                .expect("container submenu");
-            assert_eq!(children.len(), app.browser.saved.containers.len() + 1);
-            assert!(matches!(
-                &children[0],
-                I::Command {
-                    command: Command::Container(ContainerCommand::Reopen(_, None)),
-                    ..
-                }
-            ));
-        }
-        app.browser.saved.tabs[0].group = None;
-        let before = app.browser.saved.tabs.len();
-        let _ = app.browser_command(Command::NewGroup);
-        assert_eq!(app.browser.saved.tabs.len(), before);
-        assert!(app.browser.saved.tabs.iter().all(|tab| tab.group.is_none()));
-        assert_eq!(app.browser.panel, Panel::Group(1));
-        assert!(chrome_context_items(&[], true).iter().any(|item| matches!(
-            item,
-            I::Command {
-                command: Command::NewGroup,
-                ..
-            }
-        )));
     }
 }

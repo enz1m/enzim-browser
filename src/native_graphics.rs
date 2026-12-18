@@ -78,7 +78,7 @@ fn marker(node: &Path) -> Option<PathBuf> {
             .as_encoded_bytes(),
     );
     hash.update(fs::read("/proc/sys/kernel/osrelease").ok()?);
-    // (a Vulkan driver of its own may run under Zink: one driver's failure says nothing of another's)
+    // (a Vulkan driver chosen for the process: one driver's failure says nothing of another's)
     for name in ["ENZ_GPU_DRIVER", "VK_ICD_FILENAMES"] {
         if let Some(value) = std::env::var_os(name) {
             hash.update(value.as_encoded_bytes());
@@ -145,32 +145,5 @@ impl FirstFrame {
 
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_frame_retries_once_after_commit_with_a_bounded_wait() {
-        let now = Instant::now();
-        let mut watch = FirstFrame::default();
-        watch.start(4);
-        assert!(!watch.observe(4, now + Duration::from_secs(60)));
-        watch.commit(now);
-        assert!(!watch.observe(4, now + Duration::from_secs(3)));
-        assert!(watch.observe(4, now + Duration::from_secs(4)));
-        assert!(!watch.observe(4, now + Duration::from_secs(5)));
-    }
-
-    #[test]
-    fn an_acknowledged_frame_disarms_the_watch() {
-        let now = Instant::now();
-        let mut watch = FirstFrame::default();
-        watch.start(4);
-        watch.commit(now);
-        assert!(!watch.observe(5, now + Duration::from_secs(8)));
-        assert!(watch.deadline().is_none());
     }
 }

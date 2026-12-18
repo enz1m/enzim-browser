@@ -140,7 +140,7 @@ pub(crate) fn run(root: PathBuf) -> Result<serde_json::Value, String> {
         "getComputedStyle(document.querySelector('.ad_banner')).display === 'none'",
     )?;
     let expected =
-        !std::env::var_os("ENZIM_BENCH_NATIVE_COSMETICS").is_some_and(|value| value == "0");
+        std::env::var_os("ENZIM_BENCH_NATIVE_COSMETICS").is_none_or(|value| value != "0");
     if hidden != expected {
         return Err(format!(
             "Native cosmetic control: expected {expected}, got {hidden}"

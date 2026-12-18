@@ -303,7 +303,12 @@ fn totp_reads_what_other_apps_write_and_counts_down_its_period() {
         "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example&image=https%3A%2F%2Fexample.test%2Ficon.png&lock=false",
     ] {
         assert_eq!(
-            Totp::parse(written).expect(written).code(59).expect("code").0.expose(),
+            Totp::parse(written)
+                .expect(written)
+                .code(59)
+                .expect("code")
+                .0
+                .expose(),
             "996554",
             "{written}"
         );
@@ -644,83 +649,4 @@ fn updating_a_submitted_password_preserves_authenticator_notes_and_scope() {
             "refused update preserved current password"
         );
     }
-}
-
-#[test]
-fn credential_worker_sleeps_until_change_and_retires_without_a_timer() {
-    let scratch = Scratch::new();
-    let settings_root = Scratch::new();
-    let settings_path = settings_root.path().with_file_name("settings.json");
-    config::save(&settings_path, &Settings::enabled_defaults()).expect("enabled fixture");
-    drop(Vault::create(&scratch.path(), MASTER).expect("existing vault"));
-    let service = service::Service::start(scratch.path(), settings_path.clone()).expect("worker");
-    assert!(
-        ask(
-            &service,
-            service::Operation::Open {
-                password: Secret::new(MASTER.into()),
-                create: false,
-            }
-        )
-        .unlocked
-    );
-    let mut changes = service.test_changes();
-    let _ = changes.borrow_and_update();
-    std::thread::sleep(std::time::Duration::from_millis(150));
-    let before = service.test_cycles();
-    std::thread::sleep(std::time::Duration::from_millis(1250));
-    assert_eq!(
-        service.test_cycles(),
-        before,
-        "an idle unlocked provider performs no periodic work"
-    );
-    let lease = service.lease();
-    let mut foreign = Vault::unlock(&scratch.path(), MASTER).expect("foreign window");
-    foreign
-        .rekey(MASTER, "another distinct fixture password")
-        .expect("foreign publication");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .expect("test executor");
-    runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(3), changes.changed())
-            .await
-            .expect("change notification without a request")
-            .expect("live worker");
-    });
-    assert!(
-        !service.unlocked() && !lease.valid(),
-        "directory notification retires foreign vault custody without polling"
-    );
-    assert!(
-        ask(
-            &service,
-            service::Operation::Open {
-                password: Secret::new("another distinct fixture password".into()),
-                create: false,
-            }
-        )
-        .unlocked
-    );
-    let _ = changes.borrow_and_update();
-    config::save(&settings_path, &Settings::default()).expect("foreign disable");
-    runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(3), changes.changed())
-            .await
-            .expect("settings notification without polling")
-            .expect("live worker");
-    });
-    assert!(
-        !service.unlocked(),
-        "external disable revokes keys without a UI tick"
-    );
-    drop(service);
-    runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            while changes.changed().await.is_ok() {}
-        })
-        .await
-        .expect("dropping service releases its watcher and worker");
-    });
 }

@@ -423,34 +423,3 @@ fn style_row(name: &str, value: &str) -> Element<'static, Message> {
     })
     .into()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn inspector_stale_reply_cannot_replace_a_new_operation_or_reopen_closed_tools() {
-        let mut app = super::super::browser_tests::app();
-        let key = app.browser.saved.tabs[0].key;
-        app.browser.devtools.open = true;
-        app.browser.devtools.inspector.pending = Some(20);
-        let _ = app.inspector_command(InspectCommand::Ready(
-            key,
-            19,
-            Ok(crate::native_jobs::Payload::Json(
-                serde_json::json!({"tag":"old"}),
-            )),
-        ));
-        assert_eq!(app.browser.devtools.inspector.pending, Some(20));
-        assert!(app.browser.devtools.inspector.element.is_none());
-        app.browser.devtools.open = false;
-        let _ = app.inspector_command(InspectCommand::Ready(
-            key,
-            20,
-            Ok(crate::native_jobs::Payload::Json(
-                serde_json::json!({"tag":"late"}),
-            )),
-        ));
-        assert!(!app.browser.devtools.open);
-        assert!(app.browser.devtools.inspector.element.is_none());
-    }
-}

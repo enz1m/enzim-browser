@@ -25,11 +25,11 @@ impl App {
                 "call",
                 "--session",
                 "--dest",
-                "org.enzim.Shell",
+                "dev.enzim.Shell1",
                 "--object-path",
-                "/org/enzim/Shell",
+                "/dev/enzim/Shell1",
                 "--method",
-                "org.enzim.Shell.Web.AddToHome",
+                "dev.enzim.Shell1.Web.AddToHome",
             ])
             .arg(quote(&title))
             .arg(quote(&url))

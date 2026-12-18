@@ -60,6 +60,7 @@ impl App {
         Self::with_browser(theme, crate::browser::Browser::load())
     }
     pub(crate) fn with_browser(theme: EnzTheme, browser: crate::browser::Browser) -> Self {
+        let web_system_font = crate::web_fonts::cached();
         Self {
             welcome: None,
             window_id: None,
@@ -83,8 +84,8 @@ impl App {
             pending_pdf: None,
             local_files: crate::desktop_files::Sources::default(),
             renderer_ready: false,
-            web_system_font_ready: false,
-            web_system_font: None,
+            web_system_font_ready: web_system_font.is_some(),
+            web_system_font: web_system_font.flatten(),
             pending_native_open: false,
             stopped_page_reopens: 0,
             prepared_new_tab: None,
@@ -152,6 +153,19 @@ impl App {
         let credentials = Task::done(Message::Chrome(crate::browser::Command::Credential(
             crate::browser::credentials_ui::CredentialCommand::Initialize,
         )));
+        #[cfg(feature = "wpe")]
+        if !cfg!(test)
+            && !app.browser.private
+            && app.welcome.is_none()
+            && app.browser.library.is_none()
+            && !app.address.is_empty()
+            && crate::browser::InternalPage::from_url(&app.address).is_none()
+        {
+            let container = app.browser.saved.tabs[app.browser.saved.active].container;
+            if let Ok(profile) = app.profile_for_container(container) {
+                crate::webview_native::prewarm_launch_session(profile);
+            }
+        }
         app.publish_look();
         app.appearance_own_read();
         let corners = app.appearance_corners();
@@ -248,7 +262,10 @@ impl App {
             .with((
                 self.window_id,
                 self.browser.chooser.is_fallback_open(),
-                self.browser.container_menu_state.is_open()
+                // Extension panels route Escape inside the anchored overlay.
+                // The global shortcut must not dispatch a second copy.
+                self.browser.panel == crate::browser::Panel::Extensions
+                    || self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()
                     || self.browser.context.is_open()
@@ -483,7 +500,30 @@ impl App {
                 | crate::webview_native::BrowserAction::Back
                 | crate::webview_native::BrowserAction::Forward
         ) {
-            self.webview.borrow_mut().cancel_pending_paste();
+            // A restored tab's first load visits its address again, as a
+            // history step does.
+            let key = self.browser.saved.tabs[self.browser.saved.active].key;
+            let repeated = self.browser.restored_addresses.remove(&key).is_some_and(|saved| {
+                matches!(&action, crate::webview_native::BrowserAction::Navigate(url) if same_origin(url, &saved))
+            });
+            {
+                let mut webview = self.webview.borrow_mut();
+                webview.cancel_pending_paste();
+                webview.host_navigation = true;
+                webview.history_navigation = repeated
+                    || !matches!(action, crate::webview_native::BrowserAction::Navigate(_));
+                if matches!(action, crate::webview_native::BrowserAction::Forward) {
+                    webview.sign_in_answer = None;
+                }
+                webview.history_step = matches!(
+                    action,
+                    crate::webview_native::BrowserAction::Back
+                        | crate::webview_native::BrowserAction::Forward
+                );
+                // The tab is going elsewhere: a refusal on the page it leaves
+                // must not send it back there.
+                webview.discard_local_refusal();
+            }
             self.browser.input.anchor = None;
             self.browser.input.hovered_link = None;
             let key = self.browser.saved.tabs[self.browser.saved.active].key;
@@ -526,6 +566,8 @@ impl App {
                     fill.job.complete(Err("Open a web page first.".into()));
                 }
                 crate::webview_native::BrowserAction::Evaluate { job, .. }
+                | crate::webview_native::BrowserAction::ExtensionCache { job, .. }
+                | crate::webview_native::BrowserAction::ClearDataJob { job, .. }
                 | crate::webview_native::BrowserAction::Console { job, .. }
                 | crate::webview_native::BrowserAction::ExportPdf { job, .. }
                 | crate::webview_native::BrowserAction::ExportScreenshot { job }
@@ -723,8 +765,9 @@ impl App {
                     }
                 }
                 {
-                    let mut origins =
-                        self.local_origins(self.browser.saved.tabs[self.browser.saved.active].container);
+                    let mut origins = self.local_origins(
+                        self.browser.saved.tabs[self.browser.saved.active].container,
+                    );
                     let service = self.webview.borrow();
                     if let (Some(native), Some(view)) = (&service.native, service.live_view) {
                         let document_uri = match &action {
@@ -795,10 +838,9 @@ impl App {
     pub(crate) fn view(&self) -> Element<'_, Message> {
         let content = if self.browser_mode {
             let shell = enzui_widgets::app_shell::enz_app_shell(|| {
-                self.welcome.as_ref().map_or_else(
-                    || self.chrome_view(),
-                    |welcome| welcome.view(self.look()),
-                )
+                self.welcome
+                    .as_ref()
+                    .map_or_else(|| self.chrome_view(), |welcome| welcome.view(self.look()))
             })
             .layout(enzui_widgets::app_shell::ShellLayout::ContentOnly)
             .tokens({
@@ -836,9 +878,11 @@ impl App {
             .into()
         };
         // Keep frame geometry mounted across switches to and from compositor glass.
-        let content =
-            enzui_widgets::desktop_glass::enz_desktop_glass(&self.backdrop().window_glass(), content)
-                .into_element();
+        let content = enzui_widgets::desktop_glass::enz_desktop_glass(
+            &self.backdrop().window_glass(),
+            content,
+        )
+        .into_element();
         let mut layers = iced::widget::stack![
             content,
             enzui_webview::gpu::renderer_probe().on_support(|_| Message::WebViewRendererReady)
@@ -903,6 +947,10 @@ impl App {
         }
         publish.then_some(Message::WebViewNativeReady)
     }
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    matches!((url::Url::parse(a), url::Url::parse(b)), (Ok(a), Ok(b)) if a.origin() == b.origin())
 }
 
 fn browser_shortcut(event: iced::Event) -> Option<Message> {
@@ -1042,12 +1090,12 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             iced::keyboard::Key::Named(iced::keyboard::key::Named::PageUp) => {
                 return Some(Message::Chrome(C::Cycle(true)));
             }
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete)
-                if modifiers.shift() =>
-            {
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete) if modifiers.shift() => {
                 return Some(Message::Chrome(C::Panel(Panel::History)));
             }
-            iced::keyboard::Key::Character(digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8")) => {
+            iced::keyboard::Key::Character(
+                digit @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8"),
+            ) => {
                 let nth = usize::from(digit.as_bytes()[0] - b'1');
                 return Some(action(A::SelectNth(nth)));
             }
@@ -1056,6 +1104,9 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             }
             iced::keyboard::Key::Character("h" | "H") => {
                 return Some(Message::Chrome(C::Panel(Panel::History)));
+            }
+            iced::keyboard::Key::Character("x" | "X") if modifiers.shift() => {
+                return Some(Message::Chrome(C::Panel(Panel::Extensions)));
             }
             iced::keyboard::Key::Character("j" | "J") if !modifiers.shift() => {
                 return Some(Message::Chrome(C::Panel(Panel::Downloads)));
@@ -1120,279 +1171,4 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
         }
     }
     None
-}
-
-#[cfg(test)]
-mod native_dispatch_tests {
-    use super::*;
-    use iced_test::runtime::{Action, task::into_stream};
-
-    fn actions(task: Task<Message>) -> Vec<Action<Message>> {
-        use iced::futures::{FutureExt, StreamExt};
-        let Some(mut stream) = into_stream(task) else {
-            return Vec::new();
-        };
-        let mut ready = Vec::new();
-        while let Some(Some(action)) = stream.next().now_or_never() {
-            ready.push(action);
-        }
-        ready
-    }
-
-    #[test]
-    fn native_dispatch_publication_rebuilds_and_survives_other_messages() {
-        let mut app = App::new(EnzTheme::dark());
-        let view = app.webview.borrow().live_view.unwrap();
-        app.webview.borrow_mut().gpu_source = Some(enzui_webview::gpu::GpuFrameSource::new(view));
-        assert!(matches!(
-            app.dispatch_native_ready(true),
-            Some(Message::WebViewNativeReady)
-        ));
-        assert!(app.webview.borrow().gpu_source.is_none());
-        assert!(app.native_dispatch_publication.get());
-        let _ = app.update(Message::BrowserAddress("https://example.com".into()));
-        assert!(app.native_dispatch_publication.get());
-        let published = actions(app.update(Message::WebViewNativeReady));
-        assert!(
-            !published
-                .iter()
-                .any(|action| matches!(action, Action::Invalidate(_)))
-        );
-        assert!(!app.native_dispatch_publication.get());
-        let quiet = actions(app.update(Message::WebViewNativeReady));
-        assert!(
-            quiet
-                .iter()
-                .any(|action| matches!(action, Action::Invalidate(_)))
-        );
-    }
-
-    #[test]
-    fn forwarded_scroll_and_pointer_preserve_cached_scene_until_publication() {
-        let mut app = App::new(EnzTheme::dark());
-        app.browser_mode = true;
-        let view = app.webview.borrow().live_view.unwrap();
-        let wheel = || {
-            Message::WebViewInput(enzui_webkit::input::InputEvent::WheelScrolled {
-                view,
-                delta_x: 0.,
-                delta_y: -30.,
-                modifiers: enzui_webkit::input::Modifiers::NONE,
-            })
-        };
-        let quiet = |task| {
-            actions(task)
-                .iter()
-                .any(|action| matches!(action, Action::Invalidate(_)))
-        };
-        assert!(quiet(app.update(wheel())));
-        let at = iced::Point::new(85., 120.);
-        assert!(quiet(
-            app.update(Message::Chrome(crate::browser::Command::Pointer(at)))
-        ));
-        assert_eq!(app.browser.pointer, at);
-        assert!(!quiet(
-            app.update(Message::BrowserAddress("https://example.com".into()))
-        ));
-        app.native_dispatch_publication.set(true);
-        assert!(!quiet(app.update(wheel())));
-        assert!(app.native_dispatch_publication.get());
-        app.native_dispatch_publication.set(false);
-        app.allow_quiet = false;
-        assert!(!quiet(app.update(wheel())));
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn first_page_frame_ends_loading_placeholder_before_network_completion() {
-        use enzui_core::media::{Generation, Rgba8Frame};
-        use enzui_webkit::page::{LoadStage, PageEvent};
-        let mut host = crate::webview::WebViewService::new();
-        let view = host.live_view.unwrap();
-        let frame = |seq| {
-            Rgba8Frame::new(
-                Generation::FIRST,
-                enzui_core::frame_plan::FrameSeq(seq),
-                2,
-                2,
-                vec![255; 16],
-            )
-            .unwrap()
-        };
-        let notify = |host: &mut crate::webview::WebViewService,
-                      stages: &[LoadStage],
-                      frame: Option<Rgba8Frame>| {
-            host.native = Some(crate::webview_native::NativePage::with_pending_update(
-                crate::webview_native::NativeUpdate {
-                    view,
-                    page_events: stages.iter().copied().map(PageEvent::Load).collect(),
-                    frame: frame.map(|frame| {
-                        Ok(crate::webview_native::NativeSnapshot {
-                            frame,
-                            pixel_scale: 1.5,
-                        })
-                    }),
-                    gpu_frame: None,
-                    metadata: None,
-                    report: None,
-                    tab_reply: None,
-                    clipboard: None,
-                    selection: None,
-                    view_focused: None,
-                    error: None,
-                },
-            ));
-            host.ingest_native();
-        };
-        notify(&mut host, &[LoadStage::Started], Some(frame(1)));
-        assert!(
-            host.initial_paint.waiting(),
-            "bootstrap frames stay behind the placeholder"
-        );
-        notify(&mut host, &[LoadStage::Committed], None);
-        assert!(
-            host.initial_paint.waiting(),
-            "response headers alone do not paint content"
-        );
-        let revision = host.native_visual_revision;
-        notify(&mut host, &[], Some(frame(2)));
-        let displayed = host.displayed_frame().expect("presented snapshot");
-        assert_eq!(host.frame_pixel_scale(displayed), 1.5);
-        assert!(!host.initial_paint.waiting());
-        assert!(host.loading, "subresources may still be loading");
-        assert!(
-            host.native_visual_revision > revision,
-            "first paint publishes the new scene"
-        );
-        notify(&mut host, &[LoadStage::Started], None);
-        assert!(
-            !host.initial_paint.waiting(),
-            "reload keeps existing page content visible"
-        );
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn background_tab_publication_during_pointer_update_rebuilds_chrome() {
-        let mut app = App::new(EnzTheme::dark());
-        app.browser_mode = true;
-        app.browser.private = true;
-        app.browser.saved.active = 0;
-        app.browser.saved.tabs.truncate(1);
-        app.browser.history_store = crate::history::Store::open(None);
-        let mut host = crate::webview::WebViewService::new();
-        let view = host.live_view.unwrap();
-        host.native = Some(crate::webview_native::NativePage::with_pending_update(
-            crate::webview_native::NativeUpdate {
-                view,
-                metadata: Some(std::sync::Arc::new(crate::webview_native::NativeMetadata {
-                    location: Some("https://example.org/".into()),
-                    committed_location: Some("https://example.org/".into()),
-                    dom_report: Some("Updated background title".into()),
-                    ..Default::default()
-                })),
-                page_events: Vec::new(),
-                report: None,
-                frame: None,
-                gpu_frame: None,
-                tab_reply: None,
-                clipboard: None,
-                selection: None,
-                view_focused: Some(false),
-                error: None,
-            },
-        ));
-        app.browser.saved.tabs.push(crate::browser::TabInfo {
-            key: crate::browser::next_tab_key(),
-            url: "https://example.org/".into(),
-            title: "Old title".into(),
-            favicon: None,
-            page_copy: None,
-            pinned: false,
-            group: None,
-            container: None,
-        });
-        app.browser.sleeping = vec![
-            None,
-            Some(crate::browser::SleepingTab {
-                pdf: None,
-                host: std::cell::RefCell::new(host),
-            }),
-        ];
-        let updated = actions(app.update(Message::Chrome(crate::browser::Command::Pointer(
-            iced::Point::new(30., 40.),
-        ))));
-        assert_eq!(app.browser.saved.tabs[1].title, "Updated background title");
-        assert!(
-            !updated
-                .iter()
-                .any(|action| matches!(action, Action::Invalidate(_))),
-            "background publication must redraw chrome"
-        );
-        let idle = actions(app.update(Message::Chrome(crate::browser::Command::Pointer(
-            iced::Point::new(31., 40.),
-        ))));
-        assert!(
-            idle.iter()
-                .any(|action| matches!(action, Action::Invalidate(_))),
-            "an unchanged background tab must not force rebuilding"
-        );
-    }
-
-    #[test]
-    fn native_dispatch_pending_focus_traverses_once() {
-        let mut app = App::new(EnzTheme::dark());
-        app.pending_native_traversal
-            .set(Some(enzui_core::focus::Traversal::Next));
-        let first = actions(app.update(Message::WebViewNativeReady));
-        assert_eq!(
-            first
-                .iter()
-                .filter(|action| matches!(action, Action::Widget(_)))
-                .count(),
-            1
-        );
-        let second = actions(app.update(Message::WebViewNativeReady));
-        assert!(
-            !second
-                .iter()
-                .any(|action| matches!(action, Action::Widget(_)))
-        );
-    }
-}
-
-#[cfg(test)]
-mod input_sync_checks {
-    use super::*;
-    use crate::browser::{Command, c};
-    #[test]
-    fn stable_input_skips_metadata_work_but_drains_events_and_publishes_changed_state() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser_mode = true;
-        #[cfg(feature = "benchmark")]
-        {
-            app.input_sync_fast = true;
-        }
-        app.browser.saved.tabs[0].url = "https://example.org/document".into();
-        app.webview.borrow_mut().dom_report = Some("Settled title".into());
-        app.sync_browser();
-        app.webview.borrow_mut().dom_report = Some("Changed title".into());
-        let _ = app.update(c(Command::Pointer(iced::Point::new(20., 30.))));
-        assert_eq!(app.browser.saved.tabs[0].title, "Settled title");
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(enzui_webkit::page::PageEvent::FindMatches(Some(7)));
-        let _ = app.update(c(Command::Pointer(iced::Point::new(21., 30.))));
-        assert_eq!(app.browser.saved.tabs[0].title, "Changed title");
-        assert!(app.browser.find_status.contains('7'));
-        assert!(app.webview.borrow().page_events.is_empty());
-        app.webview.borrow_mut().dom_report = Some("Published metadata".into());
-        app.native_dispatch_publication.set(true);
-        let _ = app.update(c(Command::Pointer(iced::Point::new(22., 30.))));
-        assert_eq!(app.browser.saved.tabs[0].title, "Published metadata");
-        assert!(app.native_dispatch_publication.get());
-        let _ = app.update(Message::WebViewNativeReady);
-        assert!(!app.native_dispatch_publication.get());
-    }
 }

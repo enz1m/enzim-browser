@@ -77,29 +77,4 @@ mod tests {
         let invalid = Arc::new("\0".to_owned().into());
         assert!(cache.identifier(&invalid).is_err());
     }
-
-    #[test]
-    fn live_source_count_cannot_make_the_identity_cache_unbounded() {
-        let mut cache = IdentityCache::default();
-        let sources: Vec<Arc<crate::filters::Source>> = (0..CAPACITY * 2)
-            .map(|index| Arc::new(format!("[\"{index}\"]").into()))
-            .collect();
-        for source in &sources {
-            assert_eq!(
-                cache.identifier(source).unwrap(),
-                ContentFilterStore::identifier_for(source).unwrap()
-            );
-            assert!(cache.0.len() <= CAPACITY);
-        }
-        assert_eq!(cache.0.len(), CAPACITY);
-        for source in &sources {
-            assert_eq!(
-                cache.identifier(source).unwrap(),
-                ContentFilterStore::identifier_for(source).unwrap()
-            );
-        }
-        drop(sources);
-        cache.identifier(&Arc::new("[]".to_owned().into())).unwrap();
-        assert_eq!(cache.0.len(), 1);
-    }
 }

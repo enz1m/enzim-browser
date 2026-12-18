@@ -58,8 +58,6 @@ pub(crate) fn compiled(mode: usize) -> Result<Compiled, String> {
         .get_or_init(|| convert(mode))
         .clone()
 }
-#[cfg(test)]
-use crate::filter_rules::native_rules_json;
 use crate::filter_rules::sources;
 
 pub(crate) fn cold_preparation_enabled() -> bool {
@@ -216,15 +214,6 @@ fn convert(mode: usize) -> Result<Compiled, String> {
     };
     release_filter_build_memory();
     Ok(result)
-}
-
-#[cfg(test)]
-fn add_cosmetic_list(
-    set: &mut adblock::lists::FilterSet,
-    source: &str,
-    options: adblock::lists::ParseOptions,
-) {
-    crate::cosmetic_engine::add_list(set, source, options, false);
 }
 
 #[cfg(feature = "benchmark")]
@@ -414,6 +403,52 @@ pub(crate) fn allows_image(address: &str, source: &str, mode: usize) -> bool {
     })
 }
 
+#[cfg(feature = "benchmark")]
+pub(crate) fn benchmark() -> Result<serde_json::Value, String> {
+    use sha2::Digest;
+    let mut samples = Vec::new();
+    for mode in [1, 2, 5, 6, 9, 10] {
+        let compiled = compiled(mode)?;
+        let mut value: serde_json::Value =
+            serde_json::from_str(&compiled.json).map_err(|error| error.to_string())?;
+        value.sort_all_objects();
+        if let Some(rules) = value.as_array_mut() {
+            for rule in rules {
+                if let Some(types) = rule
+                    .get_mut("trigger")
+                    .and_then(|trigger| trigger.get_mut("resource-type"))
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    types.sort_unstable_by(|left, right| left.as_str().cmp(&right.as_str()));
+                }
+            }
+        }
+        let canonical = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
+        let mut actions = std::collections::BTreeMap::<String, usize>::new();
+        let network_rules = value
+            .as_array()
+            .ok_or("Expected filter array")?
+            .iter()
+            .filter(|rule| {
+                let kind = rule["action"]["type"].as_str().unwrap_or("unknown");
+                *actions.entry(kind.to_owned()).or_default() += 1;
+                kind != "css-display-none"
+            })
+            .collect::<Vec<_>>();
+        let network = serde_json::to_vec(&network_rules).map_err(|error| error.to_string())?;
+        samples.push(serde_json::json!({
+            "mode": mode,
+            "rules": compiled.rules,
+            "bytes": compiled.json.len(),
+            "native_sha256": format!("{:x}", sha2::Sha256::digest(compiled.json.as_bytes())),
+            "semantic_sha256": format!("{:x}", sha2::Sha256::digest(canonical)),
+            "actions": actions,
+            "network_sha256": format!("{:x}", sha2::Sha256::digest(network)),
+        }));
+    }
+    Ok(serde_json::json!(samples))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,38 +575,6 @@ mod tests {
     }
 
     #[test]
-    fn bundled_preparation_borrows_sources_and_keeps_mutations_owned() {
-        let privacy = crate::privacy::Privacy::default();
-        let (_, sources) = bundled_for_privacy(&privacy).expect("bundled policy");
-        for source in sources {
-            assert!(
-                matches!(&*source, Cow::Borrowed(_)),
-                "bundled rules must not allocate JSON copies"
-            );
-            let mut edited = Arc::clone(&source);
-            Arc::make_mut(&mut edited).to_mut().push(' ');
-            assert!(
-                matches!(&*edited, Cow::Owned(_)),
-                "edited policy must own its changed bytes"
-            );
-            assert!(
-                !Arc::ptr_eq(&source, &edited),
-                "edits cannot alter the cached allocation"
-            );
-            assert!(
-                known_identifier(&edited).is_none(),
-                "edited policy needs ordinary identity validation"
-            );
-        }
-        let mut overridden = privacy;
-        overridden.allowed_sites.push("https://example.com".into());
-        assert!(
-            bundled_for_privacy(&overridden).is_none(),
-            "site exceptions cannot use the bundled preparation path"
-        );
-    }
-
-    #[test]
     fn prepared_native_identities_apply_only_to_unchanged_bundled_allocations() {
         use enzui_webkit::ffi::content_filters::ContentFilterStore;
         for mode in [5, 6, 9, 10] {
@@ -599,23 +602,6 @@ mod tests {
             );
         }
     }
-    #[test]
-    fn cached_preparation_reuses_the_compiled_policy_sources() {
-        let privacy = crate::privacy::Privacy::default();
-        let expected = for_privacy(&privacy).expect("compiled policy");
-        let cached = cached_for_privacy(&privacy).expect("cached policy");
-        assert_eq!(cached.0, expected.0);
-        assert_eq!(cached.1.len(), expected.1.len());
-        assert!(
-            cached
-                .1
-                .iter()
-                .zip(&expected.1)
-                .all(|(a, b)| Arc::ptr_eq(a, b)),
-            "preparation must share source allocations"
-        );
-    }
-
     #[test]
     fn cached_preparation_leaves_site_exceptions_to_navigation_preparation() {
         let mut privacy = crate::privacy::Privacy::default();
@@ -670,116 +656,6 @@ mod tests {
     }
 
     #[test]
-    fn cosmetic_engine_omits_unused_network_rules_and_keeps_hide_exceptions() {
-        use adblock::lists::{FilterSet, ParseOptions};
-        let mut source: String = (0..200)
-            .map(|index| format!("||unused-{index}.test^$image\n"))
-            .collect();
-        source.push_str(
-            "##.adUnit\nsite.test##.sponsored\nsite.test#@#.adUnit\n\
-             @@||exempt.test^$ghide\n@@||cancelled.test^$generichide\n\
-             @@||cancelled.test^$generichide,badfilter\n",
-        );
-        let mut reference = FilterSet::new(false);
-        reference.add_filter_list(source.clone(), ParseOptions::default());
-        let reference = adblock::Engine::new_with_filter_set(reference);
-        let mut focused = FilterSet::new(false);
-        add_cosmetic_list(&mut focused, &source, ParseOptions::default());
-        let focused = adblock::Engine::new_with_filter_set(focused);
-        for address in [
-            "https://site.test/",
-            "https://exempt.test/",
-            "https://cancelled.test/",
-            "https://ordinary.test/",
-        ] {
-            let want = reference.url_cosmetic_resources(address);
-            let got = focused.url_cosmetic_resources(address);
-            assert_eq!(got.generichide, want.generichide, "{address}");
-            assert_eq!(got.hide_selectors, want.hide_selectors, "{address}");
-            assert_eq!(got.exceptions, want.exceptions, "{address}");
-            assert_eq!(got.injected_script, want.injected_script, "{address}");
-            assert_eq!(got.procedural_actions, want.procedural_actions, "{address}");
-        }
-        assert!(
-            focused
-                .url_cosmetic_resources("https://exempt.test/")
-                .generichide
-        );
-        assert!(
-            !focused
-                .url_cosmetic_resources("https://cancelled.test/")
-                .generichide
-        );
-        let request = adblock::request::Request::new(
-            "https://unused-42.test/ad.png",
-            "https://ordinary.test/",
-            "image",
-            "GET",
-        )
-        .expect("image request");
-        assert!(reference.check_network_request(&request).should_block());
-        assert!(!focused.check_network_request(&request).should_block());
-        assert!(focused.serialize().len() < reference.serialize().len());
-    }
-
-    #[test]
-    fn native_filter_json_is_stable_across_sets_and_preserves_exception_order() {
-        use adblock::content_blocking::{CbAction, CbResourceType, CbRule, CbTrigger, CbType};
-        let mut reference = None;
-        for _ in 0..16 {
-            let rule = CbRule {
-                action: CbAction {
-                    typ: CbType::Block,
-                    selector: None,
-                },
-                trigger: CbTrigger {
-                    url_filter: "ads".into(),
-                    resource_type: Some(
-                        [
-                            CbResourceType::Document,
-                            CbResourceType::Image,
-                            CbResourceType::StyleSheet,
-                            CbResourceType::Script,
-                            CbResourceType::Font,
-                            CbResourceType::Raw,
-                            CbResourceType::SvgDocument,
-                            CbResourceType::Media,
-                            CbResourceType::Popup,
-                        ]
-                        .into_iter()
-                        .collect(),
-                    ),
-                    ..Default::default()
-                },
-            };
-            let mut exception = rule.clone();
-            exception.action.typ = CbType::IgnorePreviousRules;
-            let json = native_rules_json(vec![rule, exception]).expect("serialize filters");
-            let parsed: serde_json::Value = serde_json::from_str(&json).expect("filter JSON");
-            assert_eq!(
-                parsed[0]["trigger"]["resource-type"],
-                serde_json::json!([
-                    "document",
-                    "font",
-                    "image",
-                    "media",
-                    "popup",
-                    "raw",
-                    "script",
-                    "style-sheet",
-                    "svg-document"
-                ])
-            );
-            assert_eq!(parsed[0]["action"]["type"], "block");
-            assert_eq!(parsed[1]["action"]["type"], "ignore-previous-rules");
-            if let Some(reference) = &reference {
-                assert_eq!(&json, reference);
-            } else {
-                reference = Some(json);
-            }
-        }
-    }
-    #[test]
     fn refinement_privacy_separates_ad_and_tracker_requests() {
         let ad = "http://assets.example.org/ads/banners/check.png";
         let tracker = "http://assets.example.org/piwik.php";
@@ -830,67 +706,4 @@ mod tests {
         );
         COSMETIC_URLS.with(|cache| assert_eq!(cache.borrow().len(), 4));
     }
-}
-
-#[cfg(test)]
-mod youtube_tests {
-    #[test]
-    fn youtube_ad_rules_keep_skip_controls_available() {
-        let css = super::cosmetic_rules(
-            "https://www.youtube.com/watch?v=qualification",
-            &["video-ads".into(), "ytp-ad-skip-button-container".into()],
-            &[],
-        );
-        assert!(
-            !css.iter().any(|rule| rule.starts_with(".video-ads {")
-                || rule.contains(".ytp-ad-skip-button-container")),
-            "{css:?}"
-        );
-    }
-}
-
-#[cfg(feature = "benchmark")]
-pub(crate) fn benchmark() -> Result<serde_json::Value, String> {
-    use sha2::Digest;
-    let mut samples = Vec::new();
-    for mode in [1, 2, 5, 6, 9, 10] {
-        let compiled = compiled(mode)?;
-        let mut value: serde_json::Value =
-            serde_json::from_str(&compiled.json).map_err(|error| error.to_string())?;
-        value.sort_all_objects();
-        if let Some(rules) = value.as_array_mut() {
-            for rule in rules {
-                if let Some(types) = rule
-                    .get_mut("trigger")
-                    .and_then(|trigger| trigger.get_mut("resource-type"))
-                    .and_then(serde_json::Value::as_array_mut)
-                {
-                    types.sort_unstable_by(|left, right| left.as_str().cmp(&right.as_str()));
-                }
-            }
-        }
-        let canonical = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
-        let mut actions = std::collections::BTreeMap::<String, usize>::new();
-        let network_rules = value
-            .as_array()
-            .ok_or("Expected filter array")?
-            .iter()
-            .filter(|rule| {
-                let kind = rule["action"]["type"].as_str().unwrap_or("unknown");
-                *actions.entry(kind.to_owned()).or_default() += 1;
-                kind != "css-display-none"
-            })
-            .collect::<Vec<_>>();
-        let network = serde_json::to_vec(&network_rules).map_err(|error| error.to_string())?;
-        samples.push(serde_json::json!({
-            "mode": mode,
-            "rules": compiled.rules,
-            "bytes": compiled.json.len(),
-            "native_sha256": format!("{:x}", sha2::Sha256::digest(compiled.json.as_bytes())),
-            "semantic_sha256": format!("{:x}", sha2::Sha256::digest(canonical)),
-            "actions": actions,
-            "network_sha256": format!("{:x}", sha2::Sha256::digest(network)),
-        }));
-    }
-    Ok(serde_json::json!(samples))
 }

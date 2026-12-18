@@ -30,7 +30,7 @@ The reset button at the top of the popup gives every choice back.
 ## The file
 
 Choices are kept in the browser's own theme file,
-`$XDG_CONFIG_HOME/enzui/org.enzim.Browser.toml` (`~/.config/enzui/` by
+`$XDG_CONFIG_HOME/enzui/dev.enzim.Browser.toml` (`~/.config/enzui/` by
 default). It is an ordinary enzUI theme file laid over the desktop's
 `theme.toml` beside it: it may be written by hand or by a theme editor, it may
 set any token of the theme schema, and the browser follows it while running.

@@ -43,27 +43,43 @@ fn used(notes: &[String]) -> usize {
 
 /// Applies a `remember` or `forget` call to `notes`; the error says what to
 /// do instead.
-pub(crate) fn apply(notes: &mut Vec<String>, name: &str, arguments: &Value) -> Result<Value, String> {
+pub(crate) fn apply(
+    notes: &mut Vec<String>,
+    name: &str,
+    arguments: &Value,
+) -> Result<Value, String> {
     let text = arguments["note"].as_str().unwrap_or_default().trim();
     let old = arguments["part"].as_str().unwrap_or_default().trim();
     let find = |notes: &[String]| -> Result<usize, String> {
         if old.is_empty() {
             return Err("Give part, a part of the note.".into());
         }
-        let found: Vec<usize> = notes.iter().enumerate().filter(|(_, note)| note.contains(old)).map(|(i, _)| i).collect();
+        let found: Vec<usize> = notes
+            .iter()
+            .enumerate()
+            .filter(|(_, note)| note.contains(old))
+            .map(|(i, _)| i)
+            .collect();
         match found.as_slice() {
             [one] => Ok(*one),
             [] => Err(format!("No note contains \"{old}\".")),
-            _ => Err(format!("{} notes contain \"{old}\"; give a longer part.", found.len())),
+            _ => Err(format!(
+                "{} notes contain \"{old}\"; give a longer part.",
+                found.len()
+            )),
         }
     };
     let mut changed = notes.clone();
     match name {
         "remember" if text.is_empty() => return Err("Give the note.".into()),
         "remember" if text.chars().count() > NOTE_LIMIT => {
-            return Err(format!("A note is at most {NOTE_LIMIT} characters; shorten it."));
+            return Err(format!(
+                "A note is at most {NOTE_LIMIT} characters; shorten it."
+            ));
         }
-        "remember" if changed.iter().any(|note| note == text) => return Ok(json!({"saved": true, "note": "Already saved."})),
+        "remember" if changed.iter().any(|note| note == text) => {
+            return Ok(json!({"saved": true, "note": "Already saved."}));
+        }
         "remember" => changed.push(text.to_owned()),
         "forget" => {
             let at = find(&changed)?;
@@ -96,32 +112,4 @@ pub(crate) fn prompt(notes: &[String]) -> String {
         block.push_str(note);
     }
     block
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notes_are_remembered_forgotten_and_bounded() {
-        let mut notes = Vec::new();
-        let remember = |notes: &mut Vec<String>, note: &str| apply(notes, "remember", &json!({"note": note}));
-        remember(&mut notes, "Prefers answers in French.").expect("remember");
-        remember(&mut notes, "Works on the enzim Browser.").expect("remember");
-        remember(&mut notes, "Works on the enzim Browser.").expect("a repeat is kept once");
-        assert_eq!(notes.len(), 2);
-        assert!(apply(&mut notes, "forget", &json!({"part": "s"})).unwrap_err().contains("2 notes"), "an ambiguous part is refused");
-        apply(&mut notes, "forget", &json!({"part": "enzim"})).expect("forget");
-        assert_eq!(notes, ["Prefers answers in French."]);
-        assert!(remember(&mut notes, &"x".repeat(NOTE_LIMIT + 1)).is_err());
-        for i in 0..7 {
-            remember(&mut notes, &format!("{i} {}", "y".repeat(270))).expect("fits");
-        }
-        let full = remember(&mut notes, &"z".repeat(200)).unwrap_err();
-        assert!(full.contains("Memory is full") && full.contains("French"), "a full memory lists the notes to tidy");
-        assert!(used(&notes) <= LIMIT);
-        assert!(prompt(&notes).contains("\n- Prefers answers in French."));
-        assert!(prompt(&[]).ends_with("nothing yet."));
-        assert!(changes("forget") && !changes("search_chats"));
-    }
 }

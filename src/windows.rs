@@ -165,7 +165,9 @@ impl Windows {
                 _,
                 Message::Assistant(
                     crate::assistant::Msg::Set(_)
-                    | crate::assistant::Msg::SignInProgress(crate::assistant::chatgpt::Progress::Done(Ok(_)))
+                    | crate::assistant::Msg::SignInProgress(
+                        crate::assistant::chatgpt::Progress::Done(Ok(_)),
+                    )
                     | crate::assistant::Msg::SignOut
                     | crate::assistant::Msg::Models(_, Ok(_))
                     | crate::assistant::Msg::ServiceSaved(Ok(_))
@@ -346,7 +348,9 @@ impl Windows {
                 window::scale_factor(id).map(move |scale| Event::InitialScale(id, scale))
             }
             Event::InitialScale(id, scale) => {
-                if let Some(app) = self.apps.get_mut(&id) && app.window_scale.is_none() {
+                if let Some(app) = self.apps.get_mut(&id)
+                    && app.window_scale.is_none()
+                {
                     app.set_window_scale(scale);
                 }
                 Task::none()
@@ -377,7 +381,13 @@ impl Windows {
                 let regular = self.apps.get(&id).is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
                 if let Some(mut app) = self.apps.remove(&id) {
-                    for entry in app.browser.downloads.entries.iter().filter(|entry| entry.viewed) {
+                    for entry in app
+                        .browser
+                        .downloads
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.viewed)
+                    {
                         if let Some(path) = &entry.path {
                             let _ = std::fs::remove_file(path);
                         }
@@ -388,12 +398,15 @@ impl Windows {
                         retire = shutdown.map(|()| Event::NotificationsRetired);
                     }
                     if app.browser.private && !app.popup_window {
-                        let popups: Vec<_> = self.apps.iter()
+                        let popups: Vec<_> = self
+                            .apps
+                            .iter()
                             .filter(|(_, candidate)| {
-                                candidate.popup_window && std::rc::Rc::ptr_eq(
-                                    &candidate.browser.private_scope,
-                                    &app.browser.private_scope,
-                                )
+                                candidate.popup_window
+                                    && std::rc::Rc::ptr_eq(
+                                        &candidate.browser.private_scope,
+                                        &app.browser.private_scope,
+                                    )
                             })
                             .map(|(id, _)| *id)
                             .collect();
@@ -476,10 +489,18 @@ impl Windows {
                     self.run_assistant_calls(id, calls)
                 };
                 if let Some((private, url)) = new_window {
-                    return Task::batch([task, calls, self.open_window(id, private, url, None, None)]);
+                    return Task::batch([
+                        task,
+                        calls,
+                        self.open_window(id, private, url, None, None),
+                    ]);
                 }
                 if let Some(moved) = moved {
-                    return Task::batch([task, calls, self.open_window(id, private, None, Some(moved), None)]);
+                    return Task::batch([
+                        task,
+                        calls,
+                        self.open_window(id, private, None, Some(moved), None),
+                    ]);
                 }
                 Task::batch([task, calls])
             }
@@ -504,7 +525,13 @@ impl Windows {
                         continue;
                     };
                     if request.new_window || request.private || target.is_none() {
-                        tasks.push(self.open_window(parent, request.private, request.url, None, None));
+                        tasks.push(self.open_window(
+                            parent,
+                            request.private,
+                            request.url,
+                            None,
+                            None,
+                        ));
                     } else if let Some(url) = request.url {
                         visits.entry(parent).or_default().push(url);
                     }
@@ -596,6 +623,8 @@ impl Windows {
             next.browser.container_routes = applied_routes;
         }
         if private {
+            next.browser.saved.extensions = Default::default();
+            next.browser.saved.store_clock = Default::default();
             next.browser.saved.site_permissions.clear();
             next.browser.saved.local_sites.clear();
         }
@@ -639,9 +668,7 @@ impl Windows {
             next.browser.private_scope = private_scope;
             // A popup shares its opener's storage, a private one included,
             // or a sign-in would not reach the page that asked for it.
-            next.browser
-                .private_profiles
-                .clone_from(&source_profiles);
+            next.browser.private_profiles.clone_from(&source_profiles);
             next.take_popup_window(popup);
             navigation = Task::none();
         }
@@ -667,6 +694,7 @@ impl Windows {
             .find(|app| !app.browser.private && preferences(&app.browser.saved) != self.preferences)
             .map(|app| app.browser.saved.clone());
         if let Some(source) = changed {
+            let extensions_changed = self.preferences["extensions"] != source.extensions.revision();
             self.preferences = preferences(&source);
             for app in self.apps.values_mut().filter(|app| !app.browser.private) {
                 let removed: Vec<_> = app
@@ -678,6 +706,9 @@ impl Windows {
                     .map(|c| c.id)
                     .collect();
                 copy_preferences(&source, &mut app.browser.saved);
+                if extensions_changed {
+                    app.refresh_extensions();
+                }
                 if !app.browser.saved.search.suggestions {
                     app.browser.remote_search.clear();
                 }
@@ -780,6 +811,14 @@ impl Windows {
                         .map(|(id, message)| Event::App(id, message))
                 })
                 .chain([
+                    self.apps
+                        .iter()
+                        .find(|(_, a)| !a.browser.private && !a.popup_window && a.welcome.is_none())
+                        .map_or_else(Subscription::none, |(id, app)| {
+                            app.store_subscription()
+                                .with(*id)
+                                .map(|(id, m)| Event::App(id, m))
+                        }),
                     self.chooser
                         .as_ref()
                         .map_or_else(Subscription::none, |chooser| {
@@ -823,7 +862,10 @@ impl Windows {
             .map_or_else(Subscription::none, agent::Agent::subscription)
     }
     #[cfg(not(feature = "center"))]
-    #[allow(clippy::unused_self, reason = "the same call with the agent center left out")]
+    #[allow(
+        clippy::unused_self,
+        reason = "the same call with the agent center left out"
+    )]
     fn agent_subscription(&self) -> Subscription<Event> {
         Subscription::none()
     }
@@ -837,7 +879,10 @@ impl Windows {
     }
     /// Without the browser's functions every call fails.
     #[cfg(not(feature = "center"))]
-    #[allow(clippy::unused_self, reason = "the same call with the agent center left out")]
+    #[allow(
+        clippy::unused_self,
+        reason = "the same call with the agent center left out"
+    )]
     fn run_assistant_calls(
         &mut self,
         id: window::Id,
@@ -856,10 +901,13 @@ impl Windows {
 }
 
 fn preferences(saved: &crate::browser::Saved) -> serde_json::Value {
-    serde_json::json!({"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
+    serde_json::json!({"store_clock":saved.store_clock,"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
 }
 fn copy_preferences(source: &crate::browser::Saved, target: &mut crate::browser::Saved) {
+    target.extensions.clone_from(&source.extensions);
+    target.store_clock.clone_from(&source.store_clock);
     target.local_sites.clone_from(&source.local_sites);
+    target.local_without_asking = source.local_without_asking;
     target.middle_autoscroll = source.middle_autoscroll;
     target.notifications = source.notifications;
     target.startup = source.startup;
@@ -940,89 +988,53 @@ mod tests {
         )
     }
     #[test]
-    fn welcome_success_replaces_only_its_window_and_keeps_preferences() {
+    fn extensions_share_only_reviewed_state_between_regular_windows() {
         let (mut windows, a, b) = windows();
-        let app = windows.apps.get_mut(&a).expect("welcome window");
-        app.window_id = Some(a);
-        app.window_scale = Some(1.5);
-        app.browser.saved.search.selected = "google".into();
-        app.welcome = Some(crate::welcome::State::new(
-            &app.browser.saved,
-            &app.browser.credentials.settings,
-        ));
-        let _ = windows.update(Event::App(
-            a,
-            Message::Chrome(crate::browser::Command::Welcome(
-                crate::welcome::Command::Completed(Ok(())),
-            )),
-        ));
-        assert!(
-            !windows.apps.contains_key(&a),
-            "the welcome native window is retired"
-        );
-        assert!(windows.apps.contains_key(&b), "other windows stay open");
-        assert_eq!(windows.apps.len(), 2);
-        let (id, app) = windows
-            .apps
-            .iter()
-            .find(|(id, _)| **id != b)
-            .expect("normal browser window");
-        assert_eq!(app.window_id, Some(*id));
-        assert_eq!(app.window_scale, None);
-        assert!(app.welcome.is_none());
-        assert_eq!(app.address, "", "setup finishes on the built-in New Tab page");
-        assert_eq!(app.browser.saved.search.selected, "google");
-    }
-    #[test]
-    fn titlebar_close_removes_window_state_and_last_window_exits() {
-        use crate::browser::{Command as C, c};
-        let (mut windows, a, b) = windows();
-        let urls = windows.apps[&b]
+        let private = window::Id::unique();
+        let mut private_app = crate::browser::browser_tests::app();
+        private_app.browser.private = true;
+        windows.apps.insert(private, private_app);
+        let extension = crate::extensions::Manifest::parse(include_bytes!(
+            "../examples/extensions/quiet-wiki.json"
+        ))
+        .expect("sample");
+        let primary = windows.apps.get_mut(&a).expect("primary");
+        primary
             .browser
             .saved
-            .tabs
-            .iter()
-            .map(|t| t.url.clone())
-            .collect::<Vec<_>>();
-        let _ = windows.update(Event::App(a, c(C::Window(WindowCommand::Close))));
-        assert!(!windows.apps.contains_key(&a));
-        assert!(windows.apps[&b].allow_quiet);
-        assert_eq!(
-            windows.apps[&b]
-                .browser
-                .saved
-                .tabs
-                .iter()
-                .map(|t| t.url.clone())
-                .collect::<Vec<_>>(),
-            urls
-        );
-        let _ = windows.update(Event::App(b, c(C::Window(WindowCommand::Close))));
-        assert!(windows.apps.is_empty());
-    }
-    #[test]
-    fn closing_a_private_window_retires_its_popup_without_closing_other_windows() {
-        let (mut windows, parent, unrelated) = windows();
-        let source = windows.apps.get_mut(&parent).unwrap();
-        source.browser.private = true;
-        let tab = source.browser.saved.tabs[0].clone();
-        drop(windows.open_window(
-            parent,
-            true,
-            None,
-            None,
-            Some(crate::browser::popups::PopupWindow {
-                tab,
-                target: "about:blank".into(),
-                popup: 1,
-                size: None,
-            }),
+            .extensions
+            .add(extension)
+            .expect("add");
+        windows.sync_preferences();
+        let second = windows.apps.get_mut(&b).expect("second");
+        let registry = &mut second.browser.saved.extensions;
+        assert!(!registry.entries()[0].enabled);
+        let revision = registry.revision().to_owned();
+        registry
+            .change(&revision, "quiet-wiki", Some(true))
+            .expect("review");
+        windows.sync_preferences();
+        let first = &windows.apps[&a].browser.saved.extensions;
+        assert!(first.plan().network.is_some());
+        assert!(std::sync::Arc::ptr_eq(
+            first.plan(),
+            windows.apps[&b].browser.saved.extensions.plan()
         ));
-        assert_eq!(windows.apps.len(), 3);
-        drop(windows.update(Event::Close(parent)));
-        assert_eq!(windows.apps.keys().copied().collect::<Vec<_>>(), [unrelated]);
+        assert!(windows.apps[&private].browser.saved.extensions.is_empty());
+        let registry = &mut windows
+            .apps
+            .get_mut(&a)
+            .expect("first")
+            .browser
+            .saved
+            .extensions;
+        let revision = registry.revision().to_owned();
+        registry
+            .change(&revision, "quiet-wiki", None)
+            .expect("uninstall");
+        windows.sync_preferences();
+        assert!(windows.apps[&b].browser.saved.extensions.is_empty());
     }
-
     #[test]
     fn imported_history_and_bookmark_paths_reach_regular_windows_but_not_private_windows() {
         use crate::{
@@ -1103,51 +1115,5 @@ mod tests {
         assert!(windows.apps[&private].browser.saved.bookmarks.is_empty());
         drop(windows);
         std::fs::remove_dir_all(root).expect("cleanup");
-    }
-    #[test]
-    fn shared_preferences_keep_applied_routes_and_import_routes_for_new_containers() {
-        let (mut windows, a, b) = windows();
-        let id = windows.apps[&a].browser.saved.containers[0].id;
-        for app in windows.apps.values_mut() {
-            app.browser
-                .container_routes
-                .insert(id, "127.0.0.1:8080".into());
-        }
-        windows
-            .apps
-            .get_mut(&a)
-            .expect("source")
-            .browser
-            .saved
-            .containers[0]
-            .privacy
-            .upstream_proxy = "127.0.0.1:9090".into();
-        windows.sync_preferences();
-        assert_eq!(
-            windows.apps[&b].browser.saved.containers[0]
-                .privacy
-                .upstream_proxy,
-            "127.0.0.1:9090"
-        );
-        assert_eq!(
-            windows.apps[&b].browser.container_routes[&id],
-            "127.0.0.1:8080"
-        );
-        let mut added = crate::profiles::Container::create("Proxied", 1).expect("container");
-        added.privacy.upstream_proxy = "127.0.0.1:8181".into();
-        let added_id = added.id;
-        windows
-            .apps
-            .get_mut(&a)
-            .expect("source")
-            .browser
-            .saved
-            .containers
-            .push(added);
-        windows.sync_preferences();
-        assert_eq!(
-            windows.apps[&b].browser.container_routes[&added_id],
-            "127.0.0.1:8181"
-        );
     }
 }

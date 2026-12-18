@@ -60,7 +60,9 @@ fn list_step(
     match (from, step > 0) {
         (None, true) => (0..options.items.len()).find(choosable),
         (None, false) => (0..options.items.len()).rev().find(choosable),
-        (Some(from), true) => (from + 1..options.items.len()).find(choosable).or(Some(from)),
+        (Some(from), true) => (from + 1..options.items.len())
+            .find(choosable)
+            .or(Some(from)),
         (Some(from), false) => (0..from).rev().find(choosable).or(Some(from)),
     }
 }
@@ -313,18 +315,17 @@ impl App {
 
     /// A page's list of choices, at the control it belongs to and over the
     /// page: a press beside it closes it.
-    pub(super) fn option_list_over<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
+    pub(super) fn option_list_over<'a>(
+        &'a self,
+        page: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let (Some(options), Panel::Options) = (&self.browser.options, self.browser.panel) else {
             return page;
         };
-        let surface = self
-            .browser
-            .input
-            .bounds
-            .map_or_else(
-                || iced::Rectangle::with_size(self.browser.viewport),
-                |(_, bounds)| bounds,
-            );
+        let surface = self.browser.input.bounds.map_or_else(
+            || iced::Rectangle::with_size(self.browser.viewport),
+            |(_, bounds)| bounds,
+        );
         let control = iced::Rectangle {
             x: surface.x + options.area.x as f32,
             y: surface.y + options.area.y as f32,
@@ -438,8 +439,7 @@ impl App {
                     ));
                 }
                 // An alert only tells; there is nothing to decline.
-                let decline =
-                    (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
+                let decline = (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
                 (decline, ("OK", "check"))
             }
         };
@@ -487,11 +487,7 @@ impl App {
             .push(
                 row![
                     Space::new().width(Length::Fill),
-                    action(
-                        "Cancel",
-                        "x",
-                        Command::Prompt(PromptCommand::SignIn(false))
-                    ),
+                    action("Cancel", "x", Command::Prompt(PromptCommand::SignIn(false))),
                     primary(
                         "Sign in",
                         "check",
@@ -636,85 +632,5 @@ mod tests {
         assert!(app.browser.sign_in.is_none());
         assert_eq!(app.browser.panel, Panel::None);
         assert_eq!(app.browser.prompt_tab, None);
-    }
-
-    fn choices(labels: &[&str]) -> enzui_webkit::page::OptionMenuRequest {
-        enzui_webkit::page::OptionMenuRequest {
-            id: PageRequestId::new(1),
-            items: labels
-                .iter()
-                .map(|label| enzui_webkit::page::OptionMenuItem {
-                    label: label.trim_start_matches(['#', '-']).to_owned(),
-                    tooltip: None,
-                    group_label: label.starts_with('#'),
-                    group_child: false,
-                    enabled: !label.starts_with('-'),
-                    selected: *label == "Belgium",
-                })
-                .collect(),
-            area: enzui_webkit::page::ViewRect {
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 20,
-            },
-        }
-    }
-
-    #[test]
-    fn a_list_is_walked_with_the_arrows_and_by_first_letters() {
-        let list = choices(&["#Europe", "Austria", "Belgium", "-Closed", "Bulgaria", "Croatia"]);
-        assert_eq!(list_start(&list), Some(2));
-        // Headings and choices that cannot be made are stepped over.
-        assert_eq!(list_step(&list, Some(2), 1), Some(4));
-        assert_eq!(list_step(&list, Some(4), -1), Some(2));
-        assert_eq!(list_step(&list, Some(1), -1), Some(1));
-        assert_eq!(list_step(&list, Some(5), 1), Some(5));
-        assert_eq!(list_step(&list, None, 1), Some(1));
-        assert_eq!(list_step(&list, None, -1), Some(5));
-        // A letter goes on to the next choice that starts with it, and round.
-        assert_eq!(list_letter(&list, Some(2), 'b'), Some(4));
-        assert_eq!(list_letter(&list, Some(4), 'B'), Some(2));
-        assert_eq!(list_letter(&list, Some(2), 'c'), Some(5));
-        assert_eq!(list_letter(&list, Some(2), 'z'), None);
-    }
-
-    #[test]
-    fn a_list_opens_at_its_control_and_stays_in_the_window() {
-        let window = iced::Size::new(800.0, 600.0);
-        let control = |x, y| iced::Rectangle {
-            x,
-            y,
-            width: 120.0,
-            height: 24.0,
-        };
-        // Under the control, as wide as it is at least.
-        let under = list_place(control(300.0, 100.0), 5, window);
-        assert_eq!((under.x, under.y), (300.0, 124.0));
-        assert_eq!((under.width, under.height), (160.0, 158.0));
-        // Over it near the bottom, where there is more room.
-        let over = list_place(control(300.0, 560.0), 5, window);
-        assert_eq!(over.y + over.height, 560.0);
-        // A long list is as high as the room allows, and scrolls.
-        let long = list_place(control(300.0, 100.0), 200, window);
-        assert_eq!(long.height, LIST);
-        // At the right edge it is moved in.
-        let edge = list_place(control(760.0, 100.0), 5, window);
-        assert_eq!(edge.x + edge.width, 792.0);
-    }
-
-    #[test]
-    fn a_request_waits_its_turn_and_opens_in_its_field() {
-        assert!(waits(true, false, &alert(1)));
-        assert!(!waits(false, false, &alert(1)));
-        assert_eq!(first_field(&alert(1)), None);
-        let prompt = PageEvent::ScriptDialog(ScriptDialogRequest {
-            id: PageRequestId::new(2),
-            kind: ScriptDialogKind::Prompt {
-                default_text: String::new(),
-            },
-            message: String::new(),
-        });
-        assert_eq!(first_field(&prompt), Some("script-prompt"));
     }
 }

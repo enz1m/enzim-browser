@@ -204,3 +204,172 @@ mod tests {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+const GST_REGISTRY_MAGIC: &[u8; 4] = b"\xc0\xde\xf0\x0d";
+
+#[cfg(target_os = "linux")]
+fn media_cache_seed_marker(registry: &std::path::Path) -> std::path::PathBuf {
+    let mut name = registry.as_os_str().to_os_string();
+    name.push(".seeded");
+    std::path::PathBuf::from(name)
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_media_cache_at(
+    cache: &std::path::Path,
+    registry: &std::path::Path,
+    base: &std::path::Path,
+) -> bool {
+    use std::fs;
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    let _ = fs::DirBuilder::new().mode(0o700).create(cache);
+    if !cache.symlink_metadata().is_ok_and(|entry| entry.is_dir()) {
+        return false;
+    }
+    let marker = media_cache_seed_marker(registry);
+    if registry.is_file() {
+        // Retry the deferred validation scan if a prior launch exited before it completed.
+        return marker.is_file();
+    }
+    // Seed from the prebuilt base registry (hardware plugins invalidated at build time)
+    // so the first media page only scans hardware/extension plugins instead of the whole runtime.
+    if base.is_absolute()
+        && base
+            .symlink_metadata()
+            .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_file())
+        && let Ok(bytes) = fs::read(base)
+        && bytes.starts_with(GST_REGISTRY_MAGIC)
+    {
+        let _ = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&marker);
+        let tmp = cache.join(format!(".base-registry-{}", std::process::id()));
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
+            if file.write_all(&bytes).is_ok() {
+                let _ = fs::hard_link(&tmp, registry);
+            }
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+    true
+}
+
+#[cfg(all(target_os = "linux", feature = "wpe"))]
+pub(crate) fn prepare_media_cache() -> bool {
+    use std::{
+        env,
+        path::{Path, PathBuf},
+    };
+    if !Path::new("/.flatpak-info").is_file() || env::var_os("GST_REGISTRY").is_some() {
+        return false;
+    }
+    let Some(root) = env::var_os("XDG_CACHE_HOME").map(PathBuf::from) else {
+        return false;
+    };
+    if !root.is_absolute() || root.canonicalize().as_ref().ok() != Some(&root) {
+        return false;
+    }
+    // WebKit freezes the read-only mounts when the application is configured.
+    let cache = root.join("gstreamer-1.0");
+    let Some(registry) = env::var_os("GST_REGISTRY_1_0").map(PathBuf::from) else {
+        return false;
+    };
+    if registry.parent() != Some(cache.as_path()) {
+        return false;
+    }
+    let base = env::var_os("ENZIM_BASE_MEDIA_REGISTRY").map_or_else(
+        || PathBuf::from("/app/share/enzim-browser/gstreamer-1.0/base.bin"),
+        PathBuf::from,
+    );
+    prepare_media_cache_at(&cache, &registry, &base)
+}
+
+#[cfg(all(target_os = "linux", feature = "wpe"))]
+pub(crate) fn refresh_media_cache() {
+    use std::{env, fs, path::PathBuf};
+    let marker = env::var_os("GST_REGISTRY_1_0")
+        .map(PathBuf::from)
+        .map(|registry| media_cache_seed_marker(&registry));
+    // The renderer validates existing registries itself. Only the outer process
+    // can persist one for a new runtime or extension set.
+    let _ = std::thread::Builder::new()
+        .name("media-cache".into())
+        .spawn(move || {
+            use std::process::{Command, Stdio};
+            // Avoid competing with the first page's own synchronous media scan.
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            let ok = Command::new("/usr/bin/timeout")
+                .args(["-k", "1", "10", "/usr/bin/gst-inspect-1.0", "fakesink"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            if ok && let Some(marker) = marker {
+                let _ = fs::remove_file(marker);
+            }
+        });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod media_cache_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn seeded_registry_retries_until_validated() {
+        let dir =
+            std::env::temp_dir().join(format!("enzim-media-cache-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cache = dir.join("gstreamer-1.0");
+        let registry = cache.join("registry.test.bin");
+        let base = dir.join("base.bin");
+        fs::create_dir_all(&dir).unwrap();
+        let mut valid_base = GST_REGISTRY_MAGIC.to_vec();
+        valid_base.extend_from_slice(b"1.23.90\0test-payload");
+        fs::write(&base, &valid_base).unwrap();
+
+        // First launch seeds registry, writes .seeded marker, and requests deferred scan.
+        assert!(prepare_media_cache_at(&cache, &registry, &base));
+        assert_eq!(fs::read(&registry).unwrap(), valid_base);
+        let marker = media_cache_seed_marker(&registry);
+        assert!(marker.is_file());
+
+        // Second launch before deferred scan completed must still schedule the scan.
+        assert!(prepare_media_cache_at(&cache, &registry, &base));
+
+        // Once deferred scan succeeds and removes marker, later launches skip it.
+        fs::remove_file(&marker).unwrap();
+        assert!(!prepare_media_cache_at(&cache, &registry, &base));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_base_magic_is_not_seeded() {
+        let dir =
+            std::env::temp_dir().join(format!("enzim-media-cache-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cache = dir.join("gstreamer-1.0");
+        let registry = cache.join("registry.test.bin");
+        let base = dir.join("base.bin");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&base, b"not-a-gst-registry").unwrap();
+
+        assert!(prepare_media_cache_at(&cache, &registry, &base));
+        assert!(!registry.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

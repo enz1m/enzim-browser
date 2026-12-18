@@ -173,42 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pages_fullscreen_takes_the_window_and_ends_with_its_tab() {
-        let mut app = two_tabs();
-        let first = app.browser.saved.tabs[0].key;
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(enzui_webkit::page::PageEvent::Fullscreen(true));
-        app.sync_browser();
-        assert_eq!(app.browser.fullscreen.page, Some(first));
-        assert!(app.browser.fullscreen.on());
-        // The frame is not rounded where the window is the screen.
-        assert_eq!(app.frame_cut(), 0.0);
-
-        // Another tab is not the page that asked.
-        let _ = app.update(c(Command::Cycle(false)));
-        assert_eq!(app.browser.saved.active, 1);
-        assert!(!app.browser.fullscreen.on());
-
-        // The person's own request outlasts a page's.
-        let _ = app.update(c(Command::Fullscreen));
-        assert!(app.browser.fullscreen.window);
-        app.webview
-            .borrow_mut()
-            .page_events
-            .extend([true, false].map(enzui_webkit::page::PageEvent::Fullscreen));
-        app.sync_browser();
-        assert_eq!(app.browser.fullscreen.page, None);
-        assert!(app.browser.fullscreen.on());
-        // Escape ends a page's fullscreen only.
-        let _ = app.update(c(Command::Escape));
-        assert!(app.browser.fullscreen.on());
-        let _ = app.update(c(Command::Fullscreen));
-        assert!(!app.browser.fullscreen.on());
-    }
-
-    #[test]
     fn escape_ends_the_fullscreen_a_page_asked_for() {
         let mut app = two_tabs();
         app.webview

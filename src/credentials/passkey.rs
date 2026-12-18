@@ -166,7 +166,11 @@ impl Passkey {
         let counter = value["counter"]
             .as_str()
             .and_then(|counter| counter.parse().ok())
-            .or_else(|| value["counter"].as_u64().and_then(|n| u32::try_from(n).ok()))
+            .or_else(|| {
+                value["counter"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+            })
             .unwrap_or(0);
         let passkey = Self {
             credential_id,
@@ -326,9 +330,9 @@ fn valid_rp_syntax(rp_id: &str) -> bool {
         && rp_id.len() <= 253
         && !rp_id.starts_with('.')
         && !rp_id.ends_with('.')
-        && rp_id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.'))
+        && rp_id.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.')
+        })
 }
 
 /// Whether `rp_id` may be claimed from `host`: the host itself, or a
@@ -392,7 +396,9 @@ impl Incoming {
                     return Some(Self::Refused(id, Failure::NOT_SUPPORTED));
                 }
                 let user = unb64(options.user.id.as_deref().unwrap_or_default());
-                if user.as_ref().is_none_or(|user| user.is_empty() || user.len() > 64)
+                if user
+                    .as_ref()
+                    .is_none_or(|user| user.is_empty() || user.len() > 64)
                     || options.exclude.len() > 64
                     || options.rp.name.len() > 512
                     || options.user.name.len() > 512
@@ -445,7 +451,9 @@ impl Incoming {
         }
         // WebAuthn sets no upper bound on a challenge, and Google's run past
         // a kilobyte; the bound only keeps the message within MAX_MESSAGE.
-        if unb64(&challenge).is_none_or(|challenge| challenge.is_empty() || challenge.len() > MAX_CHALLENGE) {
+        if unb64(&challenge)
+            .is_none_or(|challenge| challenge.is_empty() || challenge.len() > MAX_CHALLENGE)
+        {
             return refused(Failure::INVALID);
         }
         let rp_id = rp.unwrap_or_else(|| host.to_owned());
@@ -509,7 +517,10 @@ impl Request {
         passkey.rp_id == self.rp_id
             && match &self.operation {
                 Operation::Get { allow } => {
-                    allow.is_empty() || allow.iter().any(|id| unb64(id) == unb64(&passkey.credential_id))
+                    allow.is_empty()
+                        || allow
+                            .iter()
+                            .any(|id| unb64(id) == unb64(&passkey.credential_id))
                 }
                 Operation::Create { .. } => false,
             }
@@ -672,7 +683,10 @@ mod tests {
         let long = b64(&[7u8; 2048]);
         let json = sign_in("").replace("Y2hhbGxlbmdlLWZvci1nZXQ", &long);
         assert_eq!(request(&json, ORIGIN).challenge, long);
-        let too_long = sign_in("").replace("Y2hhbGxlbmdlLWZvci1nZXQ", &b64(&vec![7u8; MAX_CHALLENGE + 1]));
+        let too_long = sign_in("").replace(
+            "Y2hhbGxlbmdlLWZvci1nZXQ",
+            &b64(&vec![7u8; MAX_CHALLENGE + 1]),
+        );
         assert!(matches!(
             Incoming::parse(&too_long, ORIGIN, ORIGIN, true),
             Some(Incoming::Refused(9, _))
@@ -713,8 +727,13 @@ mod tests {
         assert_eq!((bound.id, bound.rp_id.as_str()), (7, "example.com"));
         assert_eq!(bound.origin, ORIGIN);
         // No relying party ID: the calling host.
-        assert_eq!(request(&registration("null"), ORIGIN).rp_id, "login.example.com");
-        let refused = |json: &str, origin: &str, top: &str, main| match Incoming::parse(json, origin, top, main) {
+        assert_eq!(
+            request(&registration("null"), ORIGIN).rp_id,
+            "login.example.com"
+        );
+        let refused = |json: &str, origin: &str, top: &str, main| match Incoming::parse(
+            json, origin, top, main,
+        ) {
             Some(Incoming::Refused(_, failure)) => failure.name,
             other => panic!("not refused: {other:?}"),
         };
@@ -724,12 +743,22 @@ mod tests {
             "another site's relying party ID"
         );
         assert_eq!(
-            refused(&registration("\"example.com\""), "http://login.example.com", ORIGIN, true),
+            refused(
+                &registration("\"example.com\""),
+                "http://login.example.com",
+                ORIGIN,
+                true
+            ),
             "NotAllowedError",
             "a page without HTTPS"
         );
         assert_eq!(
-            refused(&registration("\"example.com\""), ORIGIN, "https://embedder.test", false),
+            refused(
+                &registration("\"example.com\""),
+                ORIGIN,
+                "https://embedder.test",
+                false
+            ),
             "NotAllowedError",
             "a frame inside another site"
         );
@@ -748,7 +777,10 @@ mod tests {
             "NotSupportedError",
             "no ES256 among the algorithms"
         );
-        assert_eq!(refused(r#"{"kind":"get","id":3}"#, ORIGIN, ORIGIN, true), "TypeError");
+        assert_eq!(
+            refused(r#"{"kind":"get","id":3}"#, ORIGIN, ORIGIN, true),
+            "TypeError"
+        );
         assert_eq!(
             Incoming::parse(r#"{"kind":"cancel","id":4}"#, ORIGIN, ORIGIN, true),
             Some(Incoming::Cancel(4))
@@ -761,7 +793,9 @@ mod tests {
         let registration = request(&registration("\"example.com\""), ORIGIN);
         let (passkey, created) = registration.create(Keeper::Local).expect("credential");
         passkey.validate().expect("a valid stored passkey");
-        let field = |value: &serde_json::Value, key: &str| unb64(value[key].as_str().expect(key)).expect(key);
+        let field = |value: &serde_json::Value, key: &str| {
+            unb64(value[key].as_str().expect(key)).expect(key)
+        };
 
         // Registration: client data, authenticator data and attestation.
         let client: serde_json::Value =
@@ -772,7 +806,10 @@ mod tests {
         assert_eq!(client["crossOrigin"], false);
         let data = field(&created, "authenticatorData");
         assert_eq!(&data[..32], Sha256::digest(b"example.com").as_slice());
-        assert_eq!(data[32], 0x45, "present, verified, attested data; not backed up");
+        assert_eq!(
+            data[32], 0x45,
+            "present, verified, attested data; not backed up"
+        );
         assert_eq!(&data[33..37], &[0; 4]);
         assert_eq!(&data[37..53], &BROWSER_AAGUID);
         assert_eq!(&data[53..55], &[0, 16]);
@@ -782,7 +819,8 @@ mod tests {
         assert!(attestation.ends_with(&data));
         assert_eq!(&attestation[..2], &[0xa3, 0x63]);
         // The public key in the COSE structure is the one handed to the page.
-        let public = VerifyingKey::from_public_key_der(&field(&created, "publicKey")).expect("public key");
+        let public =
+            VerifyingKey::from_public_key_der(&field(&created, "publicKey")).expect("public key");
         let point = public.to_sec1_point(false);
         assert_eq!(&data[81..113], point.x().expect("x").as_slice());
         assert_eq!(&data[116..148], point.y().expect("y").as_slice());
@@ -790,7 +828,9 @@ mod tests {
         // Sign-in from a sibling host of the same relying party.
         let sibling = "https://www.example.com";
         let sign_in_request = request(&sign_in(""), sibling);
-        let asserted = sign_in_request.assert(&passkey, Keeper::Local).expect("assertion");
+        let asserted = sign_in_request
+            .assert(&passkey, Keeper::Local)
+            .expect("assertion");
         let client_data = field(&asserted, "clientDataJSON");
         let client: serde_json::Value = serde_json::from_slice(&client_data).expect("client data");
         assert_eq!(client["type"], "webauthn.get");
@@ -801,16 +841,24 @@ mod tests {
         let mut signed = data;
         signed.extend_from_slice(&Sha256::digest(&client_data));
         let signature = Signature::from_der(&field(&asserted, "signature")).expect("signature");
-        public.verify(&signed, &signature).expect("the signature verifies");
+        public
+            .verify(&signed, &signature)
+            .expect("the signature verifies");
         assert_eq!(asserted["userHandle"], "dXNlci0x");
 
         // Another relying party, and a list that does not name the credential.
-        let foreign = request(&sign_in("").replace("example.com", "example.org"), "https://example.org");
+        let foreign = request(
+            &sign_in("").replace("example.com", "example.org"),
+            "https://example.org",
+        );
         assert!(foreign.assert(&passkey, Keeper::Local).is_err());
         let narrowed = request(&sign_in(r#"{"type":"public-key","id":"AAAA"}"#), sibling);
         assert!(!narrowed.accepts(&passkey));
         let named = request(
-            &sign_in(&format!(r#"{{"type":"public-key","id":"{}"}}"#, passkey.credential_id)),
+            &sign_in(&format!(
+                r#"{{"type":"public-key","id":"{}"}}"#,
+                passkey.credential_id
+            )),
             sibling,
         );
         assert!(named.accepts(&passkey));
@@ -822,7 +870,11 @@ mod tests {
             .create(Keeper::Bitwarden)
             .expect("credential");
         let item = passkey.to_bitwarden();
-        assert_eq!(item["credentialId"].as_str().expect("id").len(), 36, "a GUID");
+        assert_eq!(
+            item["credentialId"].as_str().expect("id").len(),
+            36,
+            "a GUID"
+        );
         assert_eq!(item["counter"], "0");
         assert_eq!(item["discoverable"], "true");
         assert_eq!(Passkey::from_bitwarden(&item), Some(passkey.clone()));
@@ -840,8 +892,13 @@ mod tests {
         assert!(Passkey::from_bitwarden(&unsupported).is_none());
         // Bitwarden's flags say the credential is synchronized.
         let request = request(&sign_in(""), ORIGIN);
-        let asserted = request.assert(&passkey, Keeper::Bitwarden).expect("assertion");
-        assert_eq!(unb64(asserted["authenticatorData"].as_str().expect("data")).expect("data")[32], 0x1d);
+        let asserted = request
+            .assert(&passkey, Keeper::Bitwarden)
+            .expect("assertion");
+        assert_eq!(
+            unb64(asserted["authenticatorData"].as_str().expect("data")).expect("data")[32],
+            0x1d
+        );
     }
 
     #[test]

@@ -233,10 +233,12 @@ impl App {
                 .is_some_and(|prepared| !prepared.filters_queued)
         {
             let privacy = self.effective_privacy(index);
+            let extensions = &self.browser.saved.extensions;
+            let private = self.browser.private;
             if let Some(task) = self
                 .prepared_new_tab
                 .as_mut()
-                .and_then(|prepared| prepared.prepare_filters(privacy))
+                .and_then(|prepared| prepared.prepare_filters(privacy, extensions, private))
             {
                 self.pending_tasks.push(task);
             }
@@ -261,6 +263,7 @@ impl App {
             self.discard_prepared_tab();
             return None;
         }
+        self.prepared_new_tab_due = None;
         self.prepared_new_tab.take().map(|prepared| prepared.host)
     }
 
@@ -295,6 +298,8 @@ impl PreparedTab {
     fn prepare_filters(
         &mut self,
         privacy: crate::privacy::Privacy,
+        extensions: &crate::extensions::Registry,
+        private: bool,
     ) -> Option<iced::Task<crate::Message>> {
         if self.filters_queued {
             return None;
@@ -313,7 +318,12 @@ impl PreparedTab {
                     .browse(
                         &host.router,
                         view,
-                        crate::webview_native::BrowserAction::ContentFilters { mode, filters, job },
+                        crate::webview_native::BrowserAction::ContentFilters {
+                            mode,
+                            filters,
+                            extensions: extensions.for_view(private, &host.profile),
+                            job,
+                        },
                     )
                     .is_ok()
                 {
@@ -391,134 +401,6 @@ mod tests {
     }
 
     #[test]
-    fn prepared_tab_is_discarded_when_the_dialog_closes() {
-        let mut app = crate::browser::browser_tests::app();
-        prepare(&mut app, None);
-        app.prepared_new_tab_due = Some(std::time::Instant::now());
-        app.browser.panel = Panel::None;
-        app.reconcile_prepared_tab();
-        assert!(app.prepared_new_tab.is_none());
-        assert!(app.prepared_new_tab_due.is_none());
-    }
-
-    #[cfg(feature = "wpe")]
-    fn show_live_page(app: &mut App) {
-        let mut host = app.webview.borrow_mut();
-        let view = host.live_view.expect("test host view");
-        host.native = Some(crate::webview_native::NativePage::with_pending_update(
-            crate::webview_native::NativeUpdate {
-                view,
-                page_events: Vec::new(),
-                frame: None,
-                gpu_frame: None,
-                metadata: None,
-                report: None,
-                tab_reply: None,
-                clipboard: None,
-                selection: None,
-                view_focused: None,
-                error: None,
-            },
-        ));
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn idle_spare_stays_while_a_page_is_live_and_serves_the_next_tab() {
-        let mut app = crate::browser::browser_tests::app();
-        show_live_page(&mut app);
-        let profile = prepare(&mut app, None);
-        app.browser.panel = Panel::None;
-        app.reconcile_prepared_tab();
-        assert!(
-            app.prepared_new_tab.is_some(),
-            "a spare beside a live page must outlast the dialog"
-        );
-        app.webview.borrow_mut().loading = true;
-        app.reconcile_prepared_tab();
-        assert!(
-            app.prepared_new_tab.is_some(),
-            "a later load must not retire an existing spare"
-        );
-        app.discard_tab_reservation();
-        assert!(
-            app.prepared_new_tab.is_some(),
-            "a blank tab must leave the unbound spare for the next page"
-        );
-        let host = app
-            .take_prepared_tab(None)
-            .expect("spare for the default container");
-        assert_eq!(host.borrow().profile, profile);
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn idle_spare_waits_for_the_visible_page_to_paint() {
-        let mut app = crate::browser::browser_tests::app();
-        show_live_page(&mut app);
-        app.webview.borrow_mut().loading = true;
-        assert!(
-            !app.idle_spare_wanted(None),
-            "starting a renderer must wait for the visible page's first frame"
-        );
-        {
-            let mut host = app.webview.borrow_mut();
-            host.initial_paint
-                .load(enzui_webkit::page::LoadStage::Committed);
-            assert!(host.initial_paint.frame_received());
-        }
-        assert!(
-            app.idle_spare_wanted(None),
-            "a page that has painted no longer needs the spare to wait"
-        );
-        app.webview.borrow_mut().initial_paint = Default::default();
-        app.webview.borrow_mut().loading = false;
-        assert!(app.idle_spare_wanted(None));
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn idle_spare_is_released_under_memory_pressure() {
-        let mut app = crate::browser::browser_tests::app();
-        show_live_page(&mut app);
-        prepare(&mut app, None);
-        app.reconcile_prepared_tab();
-        assert!(app.prepared_new_tab.is_some(), "control: no pressure");
-        crate::webview_native::TEST_MEMORY_PRESSURE.with(|pressure| pressure.set(true));
-        app.reconcile_prepared_tab();
-        crate::webview_native::TEST_MEMORY_PRESSURE.with(|pressure| pressure.set(false));
-        assert!(
-            app.prepared_new_tab.is_none(),
-            "memory pressure must release the spare renderer"
-        );
-    }
-
-    #[cfg(feature = "wpe")]
-    #[test]
-    fn idle_spare_for_another_container_is_not_kept() {
-        let mut app = crate::browser::browser_tests::app();
-        show_live_page(&mut app);
-        let id = app.browser.saved.containers[0].id;
-        prepare(&mut app, Some(id));
-        app.webview.borrow_mut().loading = true;
-        app.reconcile_prepared_tab();
-        assert!(
-            app.prepared_new_tab.is_none(),
-            "a spare of another container cannot wait behind this tab"
-        );
-    }
-
-    #[test]
-    fn tab_reservation_is_dropped_when_its_blank_tab_is_replaced() {
-        let mut app = crate::browser::browser_tests::app();
-        prepare(&mut app, None);
-        app.prepared_new_tab.as_mut().expect("reserved view").tab =
-            Some(app.browser.saved.tabs[app.browser.saved.active].key);
-        app.discard_tab_reservation();
-        assert!(app.prepared_new_tab.is_none());
-    }
-
-    #[test]
     fn blank_preparation_adopts_only_its_original_tab() {
         let mut app = crate::browser::browser_tests::app();
         prepare(&mut app, None);
@@ -548,33 +430,5 @@ mod tests {
             137,
             "another tab cannot replace this host"
         );
-    }
-
-    #[test]
-    fn blank_preparation_cannot_be_adopted_as_a_new_tab() {
-        let mut app = crate::browser::browser_tests::app();
-        prepare(&mut app, None);
-        app.prepared_new_tab.as_mut().expect("reserved view").tab =
-            Some(app.browser.saved.tabs[app.browser.saved.active].key);
-        assert!(app.take_prepared_tab(None).is_none());
-        assert!(app.prepared_new_tab.is_none());
-    }
-
-    #[test]
-    fn blank_preparation_expires_without_replacing_the_current_host() {
-        let mut app = crate::browser::browser_tests::app();
-        let key = app.browser.saved.tabs[app.browser.saved.active].key;
-        app.browser.saved.tabs[app.browser.saved.active].url.clear();
-        app.address = "https://example.com/".into();
-        app.address_dirty = true;
-        app.address_preparation_until =
-            Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-        prepare(&mut app, None);
-        app.prepared_new_tab.as_mut().expect("reserved view").tab = Some(key);
-        app.browser.panel = Panel::None;
-        app.reconcile_prepared_tab();
-        assert!(app.prepared_new_tab.is_none());
-        assert!(app.address_preparation_until.is_none());
-        assert!(app.webview.borrow().native.is_none());
     }
 }

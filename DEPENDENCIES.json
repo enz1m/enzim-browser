@@ -1,12 +1,12 @@
 {
-  "artifacts_directory": "../../enz_browser-deps",
+  "artifacts_directory": "../../browser-deps",
   "framework": {
-    "revision": "63046a9428e23e520211a68423e96f99fc94bca9",
+    "revision": "a4835f0e422765bce55ee4424ec9bd21d1b07cf1",
     "repository": "https://github.com/enz1m/enzui.git",
     "branch": "main"
   },
   "iced": {
-    "revision": "2554d834b209f4807e610622f071286373132dae",
+    "revision": "8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1",
     "repository": "https://github.com/enz1m/enzim-iced.git",
     "branch": "enzim"
   },
@@ -15,22 +15,22 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "81c0b91a86520e39f929b03d822cd4747822e51d",
-    "path": "../../enzui-webkit",
+    "revision": "a0849702d5afb7e32c70b0267238135d51fd38a9",
+    "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
   },
   "native_runtime": {
-    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.1",
-    "path": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.1-archlinux-x86_64",
-    "source_commit": "d8e67db4a0c8e0e09146871d0b06d0aa91625a0f",
-    "manifest": "../../enz_browser-deps/enzim-webkit-runtime-v0.1.1-archlinux-x86_64/source-runtime.json",
+    "release": "https://github.com/enz1m/enzim-webkit/releases/tag/v0.1.6",
+    "path": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64",
+    "source_commit": "ff7057de44ecd6b5105a703f1a8b06d6ff753436",
+    "manifest": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/source-runtime.json",
     "encrypted_media": false,
-    "source_pin": "../../enzui-webkit/runtime/engine.json",
-    "source_pin_sha256": "33fed6bfffec6ff570e4feeaf006e3c910ccd2c76ed498a487adffe9b9da241a"
+    "source_pin": "../../browser-deps/enzim-webkit-runtime-v0.1.6-archlinux-x86_64/runtime/engine.json",
+    "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "c4fec31cce55292933650882fcfe1aa11cc619e3"
+    "source_commit": "dc012019f99718a8e164d3d9f2bcc84904a5b96e"
   },
   "bundled_connectors": {
     "bitwarden": {

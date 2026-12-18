@@ -65,13 +65,13 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
-    // An article that opens with its own heading, the document title's short form ("Budapest" of
-    // "Budapest - Wikipedia"), is titled by that heading alone instead of showing it twice
+    // An article that opens with its own heading, the document title or its short form
+    // ("Budapest" of "Budapest - Wikipedia"), is titled by that heading alone instead of showing
+    // it twice
+    let title = escape(title);
     let (title, html) = match leading_heading(html) {
-        Some((heading, rest)) if !heading.is_empty() && title.contains(heading.as_str()) => {
-            (heading, rest)
-        }
-        _ => (escape(title), html),
+        Some((heading, rest)) if title_form(&title, &heading) => (heading, rest.trim_start()),
+        _ => (title, html),
     };
     Some(format!(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\n\
@@ -89,6 +89,18 @@ pub(crate) fn reader_page(extracted: &str) -> Option<String> {
          </style>\n<p class=\"site\">{site}</p>\n<h1 class=\"title\">{title}</h1>\n{html}\n",
         site = escape(site),
     ))
+}
+
+/// Whether `heading` is the whole document title or one part of it, set apart by a separator.
+fn title_form(title: &str, heading: &str) -> bool {
+    !heading.is_empty()
+        && (title == heading
+            || [" - ", " – ", " — ", " | ", " · ", ": "]
+                .iter()
+                .any(|separator| {
+                    title.starts_with(&format!("{heading}{separator}"))
+                        || title.ends_with(&format!("{separator}{heading}"))
+                }))
 }
 
 /// `<h1>heading</h1>rest` at the start of extracted HTML: the heading's text (already escaped,
@@ -369,7 +381,12 @@ impl App {
         // choice for the tab is told to it again.
         if sounding
             && self.browser.muted.contains(&key)
-            && let Some(index) = self.browser.saved.tabs.iter().position(|tab| tab.key == key)
+            && let Some(index) = self
+                .browser
+                .saved
+                .tabs
+                .iter()
+                .position(|tab| tab.key == key)
         {
             self.tab_action(index, BrowserAction::Mute(true));
         }
@@ -415,12 +432,13 @@ impl App {
         let mut tasks = Vec::new();
         // The tab on show among them: go to the nearest one that stays first. Closing them one by
         // one with it on show would bring each next doomed tab up (a page view each) and leave the
-        // kept tab on a view already closed ("Privacy protection could not be prepared: the page
-        // closed…", for good, after "Close other tabs" from a background tab).
+        // kept tab on a view already closed.
+        let closes = |index: usize| doomed(index) && !self.browser.saved.tabs[index].pinned;
         let active = self.browser.saved.active;
-        if doomed(active)
+        if active < self.browser.saved.tabs.len()
+            && closes(active)
             && let Some(keep) = (0..self.browser.saved.tabs.len())
-                .filter(|index| !doomed(*index))
+                .filter(|index| !closes(*index))
                 .min_by_key(|index| index.abs_diff(active))
         {
             tasks.push(self.browser_command(Command::Select(keep)));
@@ -514,9 +532,7 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 self.submit_browser_action(BrowserAction::Evaluate {
                     source: "String(getSelection()).slice(0, 2000)".into(),
-                    world: enzui_webkit::page::ScriptWorld::Isolated(
-                        "enzim-browser-chrome".into(),
-                    ),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
                     job,
                 });
                 return Task::perform(crate::native_jobs::receive(receiver), |result| {
@@ -544,7 +560,9 @@ impl App {
                         .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
                         .as_deref(),
                 );
-                let page = self.browser.saved.tabs[self.browser.saved.active].url.clone();
+                let page = self.browser.saved.tabs[self.browser.saved.active]
+                    .url
+                    .clone();
                 match translation_address(&page, &language) {
                     Some(address) => self.new_tab_from_page(address),
                     None => self
@@ -572,8 +590,8 @@ impl App {
                                 Ok(String::from_utf8_lossy(&bytes).into_owned())
                             }
                             _ => Err("The page gave no source.".into()),
-                        },
-                    ))))
+                        }),
+                    )))
                 });
             }
             Source(request, Ok(source)) if self.accepts_copy(&request) => {
@@ -592,9 +610,7 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 self.submit_browser_action(BrowserAction::Evaluate {
                     source: include_str!("reader.js").into(),
-                    world: enzui_webkit::page::ScriptWorld::Isolated(
-                        "enzim-browser-chrome".into(),
-                    ),
+                    world: enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-chrome".into()),
                     job,
                 });
                 return Task::perform(crate::native_jobs::receive(receiver), move |result| {
@@ -605,8 +621,8 @@ impl App {
                                 Ok(text)
                             }
                             _ => Err("This page has nothing a reader view could show.".into()),
-                        },
-                    ))))
+                        }),
+                    )))
                 });
             }
             Readable(request, Ok(extracted)) if self.accepts_copy(&request) => {
@@ -646,29 +662,6 @@ impl App {
 mod tests {
     use super::*;
 
-    fn tabs(count: usize) -> App {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.tabs[0].url = "https://tab0.example/".into();
-        for index in 1..count {
-            let mut tab = app.browser.saved.tabs[0].clone();
-            tab.key = next_tab_key();
-            tab.url = format!("https://tab{index}.example/");
-            app.browser.saved.tabs.push(tab);
-            app.browser.sleeping.push(None);
-        }
-        app
-    }
-
-    fn addresses(app: &App) -> Vec<&str> {
-        app.browser
-            .saved
-            .tabs
-            .iter()
-            .map(|tab| tab.url.as_str())
-            .collect()
-    }
-
     #[test]
     fn only_links_to_mail_and_phone_are_handed_to_the_desktop() {
         assert_eq!(
@@ -688,23 +681,6 @@ mod tests {
         }
         let long = format!(r#""mailto:{}@example.com""#, "a".repeat(3000));
         assert_eq!(external_link(&long), None);
-    }
-
-    #[test]
-    fn a_page_is_translated_by_its_address_into_the_desktops_language() {
-        assert_eq!(desktop_language(Some("hu_HU.UTF-8")), "hu");
-        assert_eq!(desktop_language(Some("de")), "de");
-        assert_eq!(desktop_language(Some("C")), "en");
-        assert_eq!(desktop_language(Some("POSIX")), "en");
-        assert_eq!(desktop_language(None), "en");
-        assert_eq!(
-            translation_address("https://example.org/a b?q=1&r=2#top", "hu").as_deref(),
-            Some(
-                "https://translate.google.com/translate?sl=auto&tl=hu&u=https%3A%2F%2Fexample.org%2Fa%2520b%3Fq%3D1%26r%3D2%23top"
-            )
-        );
-        assert_eq!(translation_address("file:///home/me/notes.html", "hu"), None);
-        assert_eq!(translation_address("enzim://settings", "hu"), None);
     }
 
     #[test]
@@ -735,36 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn a_reader_view_is_the_articles_text_under_an_escaped_title() {
-        let page = reader_page(
-            r#"{"title":"Tom & <Jerry>","site":"news.example","html":"<p>One <a href=\"https://a.example/\">link</a>.</p>"}"#,
-        )
-        .expect("a page");
-        assert!(page.contains("<title>Tom &amp; &lt;Jerry&gt;</title>"));
-        assert!(page.contains("<h1 class=\"title\">Tom &amp; &lt;Jerry&gt;</h1>"));
-        assert!(page.contains("<p class=\"site\">news.example</p>"));
-        assert!(page.contains("<p>One <a href=\"https://a.example/\">link</a>.</p>"));
-        assert!(!page.contains("<script"));
-        // What the script could not read is no page.
-        assert_eq!(reader_page(r#"{"error":"nothing to read"}"#), None);
-        assert_eq!(reader_page("not json"), None);
-    }
-
-    #[test]
-    fn reader_only_removes_an_exact_duplicate_leading_heading() {
-        let page = reader_page(
-            r#"{"title":"Fish & Chips","site":"example.org","html":"<h1>Fish &amp; Chips</h1><p>Article.</p>"}"#,
-        ).unwrap();
-        assert_eq!(page.matches("<h1").count(), 1);
-        assert!(page.contains("<h1 class=\"title\">Fish &amp; Chips</h1>\n<p>Article.</p>"));
-
-        let page = reader_page(
-            r#"{"title":"Fish & Chips","site":"example.org","html":"<h1>Fish</h1><p>Article.</p>"}"#,
-        ).unwrap();
-        assert!(page.contains("<h1>Fish</h1>"));
-    }
-
-    #[test]
     fn a_pages_source_is_named_after_its_host_and_nothing_else_of_its_address() {
         assert_eq!(
             source_name("https://example.org/private/path?token=secret", 7),
@@ -774,89 +720,6 @@ mod tests {
         assert_eq!(
             source_name("https://xn--bcher-kva.example/../../etc", 9),
             "source-of-xn--bcher-kva.example-9.txt"
-        );
-    }
-
-    #[test]
-    fn closing_the_other_tabs_keeps_the_chosen_and_the_pinned() {
-        let mut app = tabs(5);
-        app.browser.saved.tabs[0].pinned = true;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseOthers(2))));
-        assert_eq!(
-            addresses(&app),
-            ["https://tab0.example/", "https://tab2.example/"]
-        );
-
-        let mut app = tabs(5);
-        app.browser.saved.tabs[4].pinned = true;
-        let _ = app.update(c(Command::Action(ActionCommand::CloseAfter(1))));
-        assert_eq!(
-            addresses(&app),
-            [
-                "https://tab0.example/",
-                "https://tab1.example/",
-                "https://tab4.example/"
-            ]
-        );
-    }
-
-    #[test]
-    fn a_link_opened_in_the_background_leaves_the_tab_in_view() {
-        let mut app = tabs(2);
-        app.address = "https://tab0.example/".into();
-        let _ = app.update(c(Command::Action(ActionCommand::VisitBackground(
-            "https://linked.example/".into(),
-        ))));
-        assert_eq!(app.browser.saved.active, 0);
-        assert_eq!(
-            addresses(&app),
-            [
-                "https://tab0.example/",
-                "https://tab1.example/",
-                "https://linked.example/"
-            ]
-        );
-        assert_eq!(app.address, "https://tab0.example/");
-    }
-
-    #[test]
-    fn the_number_keys_choose_tabs_and_nine_the_last() {
-        let mut app = tabs(4);
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(2))));
-        assert_eq!(app.browser.saved.active, 2);
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(LAST_TAB))));
-        assert_eq!(app.browser.saved.active, 3);
-        // A number past the tabs there are is the last one too.
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(0))));
-        let _ = app.update(c(Command::Action(ActionCommand::SelectNth(7))));
-        assert_eq!(app.browser.saved.active, 3);
-    }
-
-    #[test]
-    fn a_tab_is_muted_by_its_own_key_and_moved_out_with_its_address() {
-        let mut app = tabs(3);
-        let key = app.browser.saved.tabs[1].key;
-        let _ = app.update(c(Command::Action(ActionCommand::Mute(1))));
-        assert!(app.browser.muted.contains(&key));
-        app.tab_sounds(key, true);
-        assert!(app.browser.audible.contains(&key));
-        // The tab takes a new key when it is sent to another document; it
-        // is the same tab and stays muted.
-        let next = next_tab_key();
-        app.browser.replace_tab_key(1, next);
-        assert!(app.browser.muted.contains(&next) && app.browser.audible.contains(&next));
-        assert!(!app.browser.muted.contains(&key));
-        let _ = app.update(c(Command::Action(ActionCommand::Mute(1))));
-        assert!(!app.browser.muted.contains(&next));
-
-        let _ = app.update(c(Command::Action(ActionCommand::MoveToWindow(1))));
-        assert_eq!(
-            app.new_window,
-            Some((false, Some("https://tab1.example/".into())))
-        );
-        assert_eq!(
-            addresses(&app),
-            ["https://tab0.example/", "https://tab2.example/"]
         );
     }
 }

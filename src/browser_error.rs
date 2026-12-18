@@ -7,12 +7,12 @@ impl App {
             let palette = &self.look().palette;
             let body = column![
                 glyph("shield-alert", 38.),
-                text("WebKit could not start").size(28).font(
-                    enzui_theme::text_defaults::font(
+                text("WebKit could not start")
+                    .size(28)
+                    .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold,
-                    )
-                ),
+                    )),
                 text(reason).size(14).color(palette.text_muted),
                 text("Restart Browser to run the renderer check again.")
                     .size(14)
@@ -39,6 +39,16 @@ impl App {
             Some(crate::webview_native::NativeWorkerError::Unresolved { offline }) => Some(offline),
             _ => None,
         };
+        let not_allowed = match &self.webview.borrow().native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::DestinationRefused { url, why }) => {
+                Some(refusal_text(&host_of(url), *why))
+            }
+            _ => None,
+        };
+        let history = self.webview.borrow().history_refusal();
+        let local_target = self
+            .refused_local_address()
+            .and_then(|url| local::origin(&url).map(|origin| (url, origin)));
         let (title, detail) = match status {
             None if unresolved == Some(true) => (
                 "No internet connection",
@@ -68,10 +78,24 @@ impl App {
                 "The request could not be completed",
                 "This website rejected the request. Check the address or try again later.",
             ),
-            None => (
-                "This page could not be opened",
-                "Check the address and your connection, then try again.",
-            ),
+            None => match history {
+                Some(crate::webview::HistoryRefusal::SignInExpired) => (
+                    "This sign-in page has expired",
+                    "The app that asked you to sign in has already received this answer. If it still needs you, start signing in again from the app.",
+                ),
+                Some(crate::webview::HistoryRefusal::Local) => (
+                    "This page could not be opened",
+                    "The page you went to in this tab's history is on this computer or your local network, and this tab no longer allows it. Open its address again to allow it.",
+                ),
+                Some(crate::webview::HistoryRefusal::Other) => (
+                    "This page could not be opened",
+                    "Browser no longer opens the page you went to in this tab's history.",
+                ),
+                None => (
+                    "This page could not be opened",
+                    "Check the address and your connection, then try again.",
+                ),
+            },
         };
         let p = &self.look().palette;
         let mut body = column![
@@ -83,35 +107,80 @@ impl App {
                 },
                 38.
             ),
-            text(title).size(28).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
-            text(detail).size(14).color(p.text_muted),
+            text(title).size(28).font(enzui_theme::text_defaults::font(
+                enzui_theme::FontRole::Ui,
+                enzui_theme::WeightRung::Semibold
+            )),
+            text(if let Some(refused) = not_allowed {
+                refused
+            } else if let Some((_, origin)) = &local_target {
+                format!(
+                    "{origin} is on your local network. Browser opens it only when you allow it."
+                )
+            } else {
+                detail.to_owned()
+            })
+            .size(14)
+            .color(p.text_muted),
         ]
         .spacing(16)
         .width(Length::Fill);
+        if let Some((address, command)) = self.extension_recovery() {
+            body = body
+                .push(
+                    text(format!(
+                        "Look for a copy on the Internet Archive? This sends only {address}"
+                    ))
+                    .size(13),
+                )
+                .push(action("Find archived copy", "history", command));
+        }
         if let Some(status) = status {
             body = body.push(text(format!("HTTP {status}")).size(12).color(p.text_muted));
         }
+        // After a refused back or forward step the tab still holds the page
+        // in the address bar; the step itself cannot be tried again.
+        let retry = if history.is_some() {
+            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload)
+                .icon("arrow-right")
+        } else {
+            enzui_widgets::button::enz_button("Try again", Message::BrowserGo).icon("rotate-cw")
+        };
         body = body.push(
             row![
-                enzui_widgets::button::enz_button("Try again", Message::BrowserGo)
-                    .icon("rotate-cw")
+                retry
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
                 action("Details", "info", Command::Panel(Panel::Security)),
             ]
             .spacing(10),
         );
-        if unresolved.is_none() && status.is_none() && local::origin(&self.address).is_some() {
-            body = body.push(
-                column![
-                    action("Open address", "arrow-right", Command::OpenLocal),
-                    text("Allows this destination in this container while a tab shows it.")
-                        .size(12)
-                        .color(p.text_muted),
-                ]
-                .spacing(8),
-            );
-        } else if status.is_none() && (error.contains("Cleartext") || error.contains("cleartext")) {
+        if let Some((target, _)) = local_target {
+            let mut open = column![
+                action("Open address", "arrow-right", Command::OpenLocal),
+                text("Allows this destination in this container while a tab shows it.")
+                    .size(12)
+                    .color(p.text_muted),
+            ]
+            .spacing(8);
+            // Only an address that names a local device by itself; a public
+            // name that resolved to the local network is asked every time.
+            if local::names_local_network(&target) {
+                open = open.push(
+                    enzui_widgets::checkbox::enz_checkbox(
+                        self.browser.local_dont_ask,
+                        "Don't ask again for local network addresses",
+                        |value| c(Command::LocalDontAsk(value)),
+                    )
+                    .size(enzui_widgets::checkbox::CheckboxSize::Sm)
+                    .into_element(),
+                );
+            }
+            body = body.push(open);
+        } else if status.is_none()
+            && history.is_none()
+            && (error.contains("Cleartext") || error.contains("cleartext"))
+        {
             body = body.push(
                 text("This address uses HTTP. Try its HTTPS address if one is available.")
                     .size(13)
@@ -119,7 +188,8 @@ impl App {
             );
         }
         self.error_page(body.into())
-    }    /// The site's certificate failed validation. Continuing is offered for
+    }
+    /// The site's certificate failed validation. Continuing is offered for
     /// this host alone and said to be unsafe: it is what a person needs for
     /// a device on their own network, and what an attacker hopes for.
     fn certificate_view(&self, host: String) -> Element<'_, Message> {
@@ -167,10 +237,12 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("circle-alert", 38.),
-            text("This page stopped working").size(28).font(enzui_theme::text_defaults::font(
-                enzui_theme::FontRole::Ui,
-                enzui_theme::WeightRung::Semibold
-            )),
+            text("This page stopped working")
+                .size(28)
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold
+                )),
             text(if memory {
                 "It was using too much memory and was closed. Reload to open it again."
             } else {
@@ -202,5 +274,38 @@ impl App {
         } else {
             container(body).padding(24).center(Length::Fill).into()
         }
+    }
+}
+
+fn host_of(url: &str) -> String {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_else(|| url.to_owned())
+}
+
+// What the error page says about an address the destination policy refused.
+fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
+    use crate::webview_native::Refusal;
+    match why {
+        Refusal::Local => format!(
+            "Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network."
+        ),
+        Refusal::NotFound => {
+            format!("Browser could not find {host}. Check the address for a typing mistake.")
+        }
+        Refusal::Cleartext => {
+            format!(
+                "Browser does not open {host} because it does not use a secure (HTTPS) connection."
+            )
+        }
+        Refusal::Credentials => {
+            "Browser does not open addresses that contain a user name or password.".to_owned()
+        }
+        Refusal::Scheme => "Browser does not open this kind of address from a website.".to_owned(),
+        Refusal::Redirects => {
+            format!("{host} sent this tab to other addresses too many times in a row.")
+        }
+        Refusal::Other => format!("Browser did not open {host}."),
     }
 }

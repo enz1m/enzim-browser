@@ -177,7 +177,8 @@ impl App {
                 Ok((path, bytes)) => {
                     self.browser.toasts.done(format!(
                         "Saved as {}.",
-                        path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+                        path.file_name()
+                            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
                     ));
                     self.browser.downloads.completed(path, bytes, String::new());
                     if !cfg!(test) {
@@ -205,20 +206,33 @@ impl App {
                     std::thread::Builder::new()
                         .name("save-pdf".into())
                         .spawn(move || {
-                            let name = from.file_name().map_or_else(|| "document.pdf".into(), |name| name.to_string_lossy().into_owned());
+                            let name = from.file_name().map_or_else(
+                                || "document.pdf".into(),
+                                |name| name.to_string_lossy().into_owned(),
+                            );
                             let saved = crate::downloads::destination()
-                                .ok_or_else(|| std::io::Error::other("the downloads folder is not kept after the browser closes"))
+                                .ok_or_else(|| {
+                                    std::io::Error::other(
+                                        "the downloads folder is not kept after the browser closes",
+                                    )
+                                })
                                 .and_then(|folder| {
                                     std::fs::create_dir_all(&folder)?;
                                     let to = crate::downloads::free_path(&folder, &name);
-                                    let to = crate::browser::save_place::publish_copy(&from, &to, false)?;
+                                    let to = crate::browser::save_place::publish_copy(
+                                        &from, &to, false,
+                                    )?;
                                     let bytes = std::fs::metadata(&to)?.len();
                                     Ok((to, bytes))
                                 });
-                            let _ = send.send(saved.map_err(|error| format!("Could not save the PDF: {error}")));
+                            let _ = send.send(
+                                saved.map_err(|error| format!("Could not save the PDF: {error}")),
+                            );
                         })
                         .map_err(|e| e.to_string())?;
-                    receive.await.map_err(|_| "Saving the PDF was interrupted".to_owned())?
+                    receive
+                        .await
+                        .map_err(|_| "Saving the PDF was interrupted".to_owned())?
                 },
                 |result| c(Command::Pdf(PdfCommand::Saved(result))),
             );
@@ -477,11 +491,14 @@ impl App {
                 .wrapping(iced::widget::text::Wrapping::None)
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .width(Length::Fill),
-            enzui_widgets::toolbar_icon::enz_toolbar_icon("download", c(Command::Pdf(PdfCommand::Save)))
-                .aria_label("Save to downloads")
-                .tooltip("Save to downloads")
-                .enabled(path.is_some_and(|path| path.starts_with(crate::downloads::incoming())))
-                .into_element(),
+            enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                "download",
+                c(Command::Pdf(PdfCommand::Save))
+            )
+            .aria_label("Save to downloads")
+            .tooltip("Save to downloads")
+            .enabled(path.is_some_and(|path| path.starts_with(crate::downloads::incoming())))
+            .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 "external-link",
                 c(Command::Pdf(PdfCommand::OpenExternal))
@@ -521,7 +538,11 @@ impl App {
                 } else {
                     "Opening document…"
                 })
-                .size(20).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
+                .size(20)
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold
+                )),
                 text(if failed {
                     status
                 } else {

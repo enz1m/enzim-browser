@@ -61,8 +61,8 @@ See the [privacy and filtering guide](docs/PRIVACY-DESIGN.md) for details.
 Add the enzim Apps remote and install Browser on an x86-64 Wayland desktop:
 
 ```sh
-flatpak remote-add --user --if-not-exists enzimos https://flatpak.enzim.dev/enzimos.flatpakrepo
-flatpak install --user enzimos org.enzim.Browser
+flatpak remote-add --user --if-not-exists enzim https://flatpak.enzim.dev/enzim.flatpakrepo
+flatpak install --user enzim dev.enzim.Browser
 ```
 
 Flatpak installs the WebKit Platform from the same remote. Browser uses
@@ -87,18 +87,18 @@ From a workspace directory, clone the browser and the SDK launch tools:
 
 ```sh
 git clone https://github.com/enz1m/enzim-browser.git apps/enzim-browser
-git clone https://github.com/enz1m/enzim-webkit-rs.git enzui-webkit
-git -C enzui-webkit checkout --detach 9bf90d32cd450cdc7549ab9d98bf624ba6246cc2
+git clone https://github.com/enz1m/enzim-webkit-rs.git
+git -C enzim-webkit-rs checkout --detach 54f565b33b585b2b275a5f30fe795eab7766825b
 ```
 
-[Verify and unpack the WebKit v0.1.1 archives](docs/development.md#prepare-the-native-runtime)
-into `enz_browser-deps/` beside `apps/` and `enzui-webkit/`. Then build and run:
+[Verify and unpack the WebKit v0.1.6 archives](docs/development.md#prepare-the-native-runtime)
+into `browser-deps/` beside `apps/` and `enzim-webkit-rs/`. Then build and run:
 
 ```sh
 cd apps/enzim-browser
 python3 tools/prepare_bitwarden.py
 cargo fetch --locked
-../../enz_browser-deps/enzim-webkit-sdk-v0.1.1-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
+../../browser-deps/enzim-webkit-sdk-v0.1.6-archlinux-x86_64/bin/enzim-webkit-env ./tools/build
 ./tools/browser https://example.org/
 ```
 
@@ -122,3 +122,7 @@ for focused checks and desktop registration.
 
 The application is [MIT licensed](LICENSE). Bundled filter inputs, connectors,
 and native dependencies have separate [third-party notices](THIRD_PARTY.md).
+
+## Passwords integration
+
+See [shared website logins](SHARED-WEBSITE-LOGINS.md) for fresh defaults, existing System keyring copies, privacy, and manual desktop acceptance.

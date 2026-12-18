@@ -40,7 +40,12 @@ impl App {
                 "venetian-mask",
                 "Private browsing",
                 column![
-                    text("This window does not keep browsing history.").size(20).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
+                    text("This window does not keep browsing history.")
+                        .size(20)
+                        .font(enzui_theme::text_defaults::font(
+                            enzui_theme::FontRole::Ui,
+                            enzui_theme::WeightRung::Semibold
+                        )),
                     text("Pages from private windows are never added to your regular history.")
                         .size(14)
                 ]
@@ -107,7 +112,11 @@ impl App {
                         } else {
                             "No matching visits"
                         })
-                        .size(20).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
+                        .size(20)
+                        .font(enzui_theme::text_defaults::font(
+                            enzui_theme::FontRole::Ui,
+                            enzui_theme::WeightRung::Semibold
+                        )),
                         text("Try another time range or search.").size(13)
                     ]
                     .spacing(16)

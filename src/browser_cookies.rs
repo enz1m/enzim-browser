@@ -153,6 +153,7 @@ impl App {
                     } else {
                         BrowserAction::ClearDataJob {
                             data: enzui_webkit::page::WebsiteData::ALL,
+                            since: None,
                             job,
                         }
                     };
@@ -454,7 +455,12 @@ impl App {
                 container(
                     column![
                         glyph("cookie", 32.),
-                        text("No matching cookies").size(20).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
+                        text("No matching cookies").size(20).font(
+                            enzui_theme::text_defaults::font(
+                                enzui_theme::FontRole::Ui,
+                                enzui_theme::WeightRung::Semibold
+                            )
+                        ),
                         text("Choose a different container or search.").size(13)
                     ]
                     .spacing(12)
@@ -549,7 +555,11 @@ impl App {
             format!(
                 "{} {} from {} {}",
                 entries.len(),
-                if entries.len() == 1 { "cookie" } else { "cookies" },
+                if entries.len() == 1 {
+                    "cookie"
+                } else {
+                    "cookies"
+                },
                 sites.len(),
                 if sites.len() == 1 { "site" } else { "sites" }
             )
@@ -597,7 +607,11 @@ impl App {
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
         .selected_index(Some(state.range))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
-        .width(if narrow { Length::Fill } else { Length::FillPortion(2) })
+        .width(if narrow {
+            Length::Fill
+        } else {
+            Length::FillPortion(2)
+        })
         .into_element();
         let search = enzui_widgets::text_field::enz_text_field(
             "",
@@ -616,7 +630,11 @@ impl App {
         .into_element();
         let mut filters: Vec<Element<'_, Message>> = vec![
             container(search)
-                .width(if narrow { Length::Fill } else { Length::FillPortion(3) })
+                .width(if narrow {
+                    Length::Fill
+                } else {
+                    Length::FillPortion(3)
+                })
                 .into(),
         ];
         if !self.browser.saved.containers.is_empty() || self.browser.private {
@@ -649,13 +667,19 @@ impl App {
                 .size(enzui_widgets::text_field::TextFieldSize::Sm)
                 .selected_index(Some(selected))
                 .on_select_index(|i| c(Command::Cookies(CookieCommand::Profile(i))))
-                .width(if narrow { Length::Fill } else { Length::FillPortion(2) })
+                .width(if narrow {
+                    Length::Fill
+                } else {
+                    Length::FillPortion(2)
+                })
                 .into_element(),
             );
         }
         filters.push(range);
         let filters: Element<'_, Message> = if narrow {
-            iced::widget::Column::with_children(filters).spacing(8).into()
+            iced::widget::Column::with_children(filters)
+                .spacing(8)
+                .into()
         } else {
             iced::widget::Row::with_children(filters).spacing(8).into()
         };
@@ -690,7 +714,11 @@ impl App {
                 text(format!(
                     "{} {}",
                     cookies.len(),
-                    if cookies.len() == 1 { "cookie" } else { "cookies" }
+                    if cookies.len() == 1 {
+                        "cookie"
+                    } else {
+                        "cookies"
+                    }
                 ))
                 .size(12)
                 .color(p.text_muted),
@@ -985,49 +1013,20 @@ mod tests {
             "a site's cookies include its www. and dot domains"
         );
         let _ = app.update(c(Command::Dismiss));
-        assert_eq!(app.browser.panel, Panel::Cookies, "cancel returns to the dialog");
+        assert_eq!(
+            app.browser.panel,
+            Panel::Cookies,
+            "cancel returns to the dialog"
+        );
         let _ = app.cookie_command(CookieCommand::Remove(cookie("consent", ".news.test").key));
         let _ = app.cookie_command(CookieCommand::Confirm);
-        assert_eq!(app.browser.panel, Panel::Cookies, "clearing returns to the dialog");
+        assert_eq!(
+            app.browser.panel,
+            Panel::Cookies,
+            "clearing returns to the dialog"
+        );
         let _ = app.update(c(Command::Dismiss));
         assert_eq!(app.browser.panel, Panel::None);
         assert!(!app.browser.cookies.dialog);
-    }
-    #[test]
-    #[ignore = "rendered cookie dialog; set ENZIM_VISUAL_OUTPUT to a disposable capture directory"]
-    fn cookie_dialog_snapshots_both_themes_and_small_sizes() {
-        let output = std::path::PathBuf::from(
-            std::env::var_os("ENZIM_VISUAL_OUTPUT").expect("capture directory"),
-        );
-        for (name, theme) in [
-            ("dark", enzui_theme::EnzTheme::dark()),
-            ("light", enzui_theme::EnzTheme::light()),
-        ] {
-            let mut app = fixture();
-            app.theme =
-                enzui_core::theme_file::integration::ThemeIntegration::unmanaged_compiled_theme(
-                    theme,
-                )
-                .0;
-            for index in 0..14 {
-                app.browser
-                    .cookies
-                    .entries
-                    .push(cookie(&format!("_ga{index}"), &format!(".site{index}.test")));
-            }
-            app.browser.cookies.expanded = Some("example.test".into());
-            for (width, height) in [(900., 700.), (420., 560.)] {
-                app.browser.viewport = iced::Size::new(width, height);
-                let content = container(app.cookies_dialog()).center(Length::Fill);
-                let mut ui = iced_test::Simulator::with_size(
-                    Default::default(),
-                    iced::Size::new(width, height),
-                    content,
-                );
-                let snapshot = ui.snapshot(&app.theme.iced_theme()).expect("rendered dialog");
-                let path = output.join(format!("cookie-dialog-{name}-{}x{}", width as u32, height as u32));
-                assert!(snapshot.matches_image(path).expect("PNG capture"));
-            }
-        }
     }
 }

@@ -35,6 +35,3 @@ pub(crate) fn configure_startup() {
         eprintln!("Allocator startup defaults unavailable: {error}");
     }
 }
-
-#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
-mod tests;

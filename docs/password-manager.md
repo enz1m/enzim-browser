@@ -25,7 +25,7 @@ CLI installation and no background helper while idle. Browser packages carry its
 GPLv3 notice and pinned source archive. An advanced explicit executable override
 remains available; the default never searches PATH.
 
-The welcome screen defaults to Browser only; Not now leaves saving and autofill
+On a fresh enzimOS default profile, Welcome offers Passwords through the System keyring. See [shared website logins](../SHARED-WEBSITE-LOGINS.md). Elsewhere the welcome screen defaults to Browser only; Not now leaves saving and autofill
 off. Selecting an external manager saves its pending setup across restarts.
 The address-bar password button opens that connection setup until an account
 is added, then uses that account for unlock. The preferred read source is

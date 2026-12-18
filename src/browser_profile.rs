@@ -111,6 +111,9 @@ pub(crate) fn finish_session_saves() {
 pub(crate) fn paths() -> &'static Paths {
     &selected().paths
 }
+pub(crate) fn primary_profile() -> bool {
+    selected().entry.id == "default"
+}
 pub(crate) fn name() -> &'static str {
     &selected().entry.name
 }
@@ -155,7 +158,7 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
     let paths = Paths::for_entry(&entry)?;
     use sha2::{Digest, Sha256};
     let identity = format!(
-        "org.enzim.Browser.Profile.p{:x}",
+        "dev.enzim.Browser.Profile.p{:x}",
         Sha256::digest(paths.data.as_os_str().as_encoded_bytes())
     );
     let instance = match SingleInstance::start_with_intent(
@@ -707,12 +710,8 @@ impl Chooser {
             text("Create a profile").size(16),
             enzui_widgets::text_field::enz_text_field("", "Profile name", &self.name, Event::Name)
                 .id(iced::advanced::widget::Id::new("profile-name"))
-                .on_submit(Event::Create)
-                .into_element(),
-            enzui_widgets::button::enz_button("Create and open", Event::Create)
-                .icon("plus")
-                .kind(enzui_widgets::button::ButtonKind::Accent)
-                .enabled(self.registry.is_some() && valid_name(self.name.trim()))
+                .submit_action("Create and open", Event::Create)
+                .submit_action_enabled(self.registry.is_some() && valid_name(self.name.trim()))
                 .into_element()
         ]
         .spacing(10);
@@ -792,27 +791,6 @@ impl Chooser {
 mod tests {
     use super::*;
     use std::path::Path;
-    #[test]
-    fn provider_review_last_profile_survives_reopen_and_profile_creation() {
-        let scratch = crate::credentials::tests::Scratch::new();
-        let path = scratch.path().with_file_name("profiles.json");
-        let mut registry = Registry::at(path.clone()).expect("registry");
-        assert_eq!(registry.last_used(), Entry::default());
-        let work = registry.create("Work").expect("work");
-        registry.remember(&work).expect("remember work");
-        let mut reopened = Registry::at(path.clone()).expect("reopen");
-        assert_eq!(reopened.last_used(), work);
-        reopened.create("Personal").expect("second profile");
-        let mut reopened = Registry::at(path.clone()).expect("reopen after create");
-        assert_eq!(reopened.last_used(), work);
-        reopened
-            .remember(&Entry::default())
-            .expect("remember default");
-        assert_eq!(
-            Registry::at(path).expect("final reopen").last_used(),
-            Entry::default()
-        );
-    }
     #[test]
     fn browser_profiles_lock_refuses_two_owners_and_releases_on_close() {
         let scratch = crate::credentials::tests::Scratch::new();

@@ -19,8 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const AUTH: &str = "https://auth.openai.com";
 const RESOURCE: &str = "https://api.openai.com/v1";
-const SCOPE: &str =
-    "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+const SCOPE: &str = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const PLAN_SCOPE: &str = "chatgpt.tokens.use.direct";
 const CALLBACK: &str = "/auth/callback";
 const PORT: u16 = 1455;
@@ -127,7 +126,11 @@ fn sign_in_with(
             }
             let (code, issued, mut stream) = callback(&listener, &state, cancel)?;
             let Some(client_id) = registered.clone().or(issued) else {
-                page(&mut stream, 200, "The sign-in did not finish. Start it again in the assistant's settings.");
+                page(
+                    &mut stream,
+                    200,
+                    "The sign-in did not finish. Start it again in the assistant's settings.",
+                );
                 return Err("The sign-in returned no client registration.".into());
             };
             let tokens = match exchange(&[
@@ -150,7 +153,11 @@ fn sign_in_with(
                     continue;
                 }
                 Err(error) => {
-                    page(&mut stream, 200, "The sign-in did not finish. Start it again in the assistant's settings.");
+                    page(
+                        &mut stream,
+                        200,
+                        "The sign-in did not finish. Start it again in the assistant's settings.",
+                    );
                     if error == "invalid_client" {
                         let _guard = LOCK.lock().map_err(|_| "Sign-in state is unavailable.")?;
                         if let Some(account) = account.as_object_mut() {
@@ -180,7 +187,11 @@ fn sign_in_with(
             let id = match checked {
                 Ok(id) => id,
                 Err(error) => {
-                    page(&mut stream, 200, "The sign-in did not finish. Start it again in the assistant's settings.");
+                    page(
+                        &mut stream,
+                        200,
+                        "The sign-in did not finish. Start it again in the assistant's settings.",
+                    );
                     return Err(error);
                 }
             };
@@ -214,7 +225,10 @@ fn authorize_url(
 ) -> Result<String, String> {
     let registered = account["client_id"].as_str();
     let mut pairs = vec![
-        ("client_id", registered.unwrap_or("dynamic_agent_client").to_owned()),
+        (
+            "client_id",
+            registered.unwrap_or("dynamic_agent_client").to_owned(),
+        ),
         ("response_type", "code".into()),
         ("redirect_uri", redirect.to_owned()),
         ("scope", SCOPE.into()),
@@ -267,10 +281,7 @@ pub(crate) fn access_token() -> Result<String, String> {
             .map(str::to_owned)
             .ok_or_else(signed_out);
     }
-    let client_id = account["client_id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
+    let client_id = account["client_id"].as_str().unwrap_or_default().to_owned();
     let tokens = match token_request(&[
         ("grant_type", "refresh_token"),
         ("client_id", &client_id),
@@ -469,7 +480,10 @@ fn callback(
         }
         let head = String::from_utf8_lossy(&head);
         let mut words = head.lines().next().unwrap_or_default().split(' ');
-        let (method, target) = (words.next().unwrap_or_default(), words.next().unwrap_or("/"));
+        let (method, target) = (
+            words.next().unwrap_or_default(),
+            words.next().unwrap_or("/"),
+        );
         let Ok(url) = url::Url::parse(&format!("http://127.0.0.1{target}")) else {
             page(&mut stream, 400, "Not found.");
             continue;
@@ -489,7 +503,11 @@ fn callback(
             continue;
         }
         if let Some(error) = pairs.get("error") {
-            page(&mut stream, 200, "The sign-in was cancelled. You can close this tab.");
+            page(
+                &mut stream,
+                200,
+                "The sign-in was cancelled. You can close this tab.",
+            );
             return Err(if error == "access_denied" {
                 "The sign-in was declined.".into()
             } else {
@@ -497,7 +515,11 @@ fn callback(
             });
         }
         let Some(code) = pairs.get("code").cloned() else {
-            page(&mut stream, 200, "The sign-in did not finish. Start it again in the assistant's settings.");
+            page(
+                &mut stream,
+                200,
+                "The sign-in did not finish. Start it again in the assistant's settings.",
+            );
             return Err("The sign-in returned no code.".into());
         };
         return Ok((code, pairs.get("client_id").cloned(), stream));
@@ -530,10 +552,7 @@ mod tests {
 
     #[test]
     fn id_token_claims_are_read() {
-        let token = format!(
-            "x.{}.y",
-            base64url(br#"{"email":"a@b.test","nonce":"n"}"#)
-        );
+        let token = format!("x.{}.y", base64url(br#"{"email":"a@b.test","nonce":"n"}"#));
         assert_eq!(claims(&token).expect("claims")["email"], "a@b.test");
         assert!(claims("nonsense").is_none());
     }
@@ -545,7 +564,12 @@ mod tests {
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", url.port().expect("port")))
             .expect("connect");
         let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
-        write!(stream, "GET {}{query} HTTP/1.1\r\nHost: x\r\n\r\n", url.path()).expect("send");
+        write!(
+            stream,
+            "GET {}{query} HTTP/1.1\r\nHost: x\r\n\r\n",
+            url.path()
+        )
+        .expect("send");
         let mut out = String::new();
         stream.read_to_string(&mut out).expect("answer");
         out
@@ -566,7 +590,10 @@ mod tests {
         let (done, outcome) = std::sync::mpsc::channel();
         let exchanges = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
-        let (seen, kept) = (std::sync::Arc::clone(&exchanges), std::sync::Arc::clone(&saved));
+        let (seen, kept) = (
+            std::sync::Arc::clone(&exchanges),
+            std::sync::Arc::clone(&saved),
+        );
         let nonces = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let nonce_of = std::sync::Arc::clone(&nonces);
         std::thread::spawn(move || {
@@ -579,17 +606,32 @@ mod tests {
                 },
                 json!({}),
                 |pairs| {
-                    let get = |k: &str| pairs.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string()).unwrap_or_default();
-                    seen.lock().expect("log").push(format!("{}:{}", get("client_id"), get("code")));
+                    let get = |k: &str| {
+                        pairs
+                            .iter()
+                            .find(|(key, _)| *key == k)
+                            .map(|(_, v)| v.to_string())
+                            .unwrap_or_default()
+                    };
+                    seen.lock()
+                        .expect("log")
+                        .push(format!("{}:{}", get("client_id"), get("code")));
                     if get("code") == "first" {
                         return Err("invalid_grant".into());
                     }
-                    let nonce = nonce_of.lock().expect("nonce").last().cloned().unwrap_or_default();
+                    let nonce = nonce_of
+                        .lock()
+                        .expect("nonce")
+                        .last()
+                        .cloned()
+                        .unwrap_or_default();
                     let id = format!(
                         "x.{}.y",
                         base64url(json!({"iss": AUTH, "aud": "oaiapp_new", "exp": now() + 600, "nonce": nonce, "email": "a@b.test"}).to_string().as_bytes())
                     );
-                    Ok(json!({"access_token": "a", "refresh_token": "r", "id_token": id, "scope": PLAN_SCOPE}))
+                    Ok(
+                        json!({"access_token": "a", "refresh_token": "r", "id_token": id, "scope": PLAN_SCOPE}),
+                    )
                 },
                 move |account| {
                     kept.lock().expect("saved").push(account.clone());
@@ -601,22 +643,47 @@ mod tests {
         assert_eq!(param(&first, "client_id"), "dynamic_agent_client");
         assert!(param(&first, "redirect_uri").starts_with(&origin));
         nonces.lock().expect("nonce").push(param(&first, "nonce"));
-        let back = format!("{}?code=first&client_id=oaiapp_new&state={}", param(&first, "redirect_uri"), param(&first, "state"));
+        let back = format!(
+            "{}?code=first&client_id=oaiapp_new&state={}",
+            param(&first, "redirect_uri"),
+            param(&first, "state")
+        );
         let answer = visit(&back);
-        assert!(answer.starts_with("HTTP/1.1 302"), "the tab is sent on: {answer}");
+        assert!(
+            answer.starts_with("HTTP/1.1 302"),
+            "the tab is sent on: {answer}"
+        );
         let again = answer
             .lines()
             .find_map(|l| l.strip_prefix("Location: "))
             .expect("location")
             .to_owned();
-        assert_eq!(param(&again, "client_id"), "oaiapp_new", "the issued client is authorized");
+        assert_eq!(
+            param(&again, "client_id"),
+            "oaiapp_new",
+            "the issued client is authorized"
+        );
         assert_ne!(param(&again, "state"), param(&first, "state"));
-        assert_eq!(saved.lock().expect("saved")[0]["client_id"], "oaiapp_new", "the registration is kept");
+        assert_eq!(
+            saved.lock().expect("saved")[0]["client_id"],
+            "oaiapp_new",
+            "the registration is kept"
+        );
         nonces.lock().expect("nonce").push(param(&again, "nonce"));
-        let back = format!("{}?code=second&state={}", param(&again, "redirect_uri"), param(&again, "state"));
+        let back = format!(
+            "{}?code=second&state={}",
+            param(&again, "redirect_uri"),
+            param(&again, "state")
+        );
         assert!(visit(&back).contains("Signed in to ChatGPT"));
-        assert_eq!(outcome.recv_timeout(Duration::from_secs(5)).expect("done"), Ok("a@b.test".into()));
-        assert_eq!(*exchanges.lock().expect("log"), ["oaiapp_new:first", "oaiapp_new:second"]);
+        assert_eq!(
+            outcome.recv_timeout(Duration::from_secs(5)).expect("done"),
+            Ok("a@b.test".into())
+        );
+        assert_eq!(
+            *exchanges.lock().expect("log"),
+            ["oaiapp_new:first", "oaiapp_new:second"]
+        );
         assert!(opens.try_recv().is_err(), "no second tab");
     }
 

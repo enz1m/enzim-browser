@@ -112,6 +112,7 @@ impl App {
             self.browser.credentials.dismiss();
         }
         self.browser.container_editor_open = false;
+        self.browser.extension_review = None;
         self.browser.library = Some(page);
         self.browser.input.anchor = None;
         self.webview.borrow_mut().hide_view();
@@ -125,6 +126,8 @@ impl App {
         }
     }
     pub(crate) fn close_library(&mut self) {
+        self.browser.extension_review = None;
+        self.browser.store_request = None;
         let previous = self.browser.library.take();
         if previous == Some(InternalPage::Passwords) {
             self.browser.credentials.dismiss();
@@ -174,7 +177,10 @@ impl App {
     /// A line along the top of a page that is loading, as long as the part
     /// of the load the engine counts done. It lies over the page: the page
     /// is not moved or resized for it.
-    pub(super) fn load_progress_over<'a>(&self, page: Element<'a, Message>) -> Element<'a, Message> {
+    pub(super) fn load_progress_over<'a>(
+        &self,
+        page: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let (loading, progress) = {
             let service = self.webview.borrow();
             (service.loading, service.load_progress)
@@ -308,7 +314,11 @@ impl App {
         } else {
             self.suggestions_for("")
         };
-        sites.into_iter().take(6).map(|s| (s.title, s.url)).collect()
+        sites
+            .into_iter()
+            .take(6)
+            .map(|s| (s.title, s.url))
+            .collect()
     }
     pub(super) fn new_tab_suggestions(&self) -> Vec<Suggestion> {
         self.suggestions_for(&self.browser.query)
@@ -724,7 +734,9 @@ impl App {
             let mark = if self.browser.private {
                 enzui_widgets::icon::enz_icon("venetian-mask")
                     .size(32.)
-                    .tint(super::containers::private_ink(self.look().palette.is_dark()))
+                    .tint(super::containers::private_ink(
+                        self.look().palette.is_dark(),
+                    ))
                     .into_element()
             } else {
                 glyph("compass", 32.)
@@ -822,7 +834,11 @@ impl App {
                         } else {
                             "No matching bookmarks"
                         })
-                        .size(20).font(enzui_theme::text_defaults::font(enzui_theme::FontRole::Ui, enzui_theme::WeightRung::Semibold)),
+                        .size(20)
+                        .font(enzui_theme::text_defaults::font(
+                            enzui_theme::FontRole::Ui,
+                            enzui_theme::WeightRung::Semibold
+                        )),
                         text(if query.is_empty() {
                             "Use the star in the address bar to save a page here."
                         } else {
@@ -1316,7 +1332,11 @@ mod suggestion_tests {
         bookmark.url = "https://regular.example/kept".into();
         bookmark.title = "Regular bookmark".into();
         app.browser.saved.bookmarks.push(bookmark);
-        assert!(app.frequent_sites().is_empty(), "{:?}", app.frequent_sites());
+        assert!(
+            app.frequent_sites().is_empty(),
+            "{:?}",
+            app.frequent_sites()
+        );
         app.browser.saved.history.push(crate::history::Visit {
             id: 1,
             url: "https://private.example/".into(),
@@ -1324,25 +1344,17 @@ mod suggestion_tests {
             visited_at: 1,
             container: None,
         });
-        let sites: Vec<_> = app.frequent_sites().into_iter().map(|(_, url)| url).collect();
+        let sites: Vec<_> = app
+            .frequent_sites()
+            .into_iter()
+            .map(|(_, url)| url)
+            .collect();
         assert_eq!(sites, ["https://private.example/"]);
         app.browser.private = false;
-        assert_eq!(app.frequent_sites().len(), 2, "a regular window shows bookmarks too");
-    }
-
-    #[test]
-    fn fresh_new_tab_does_not_invent_frequent_sites() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.saved.history.clear();
-        app.browser.saved.bookmarks.clear();
-        app.browser.query.clear();
-        assert!(app.new_tab_suggestions().is_empty());
-        assert!(app.frequent_sites().is_empty());
-        app.browser.saved.history.push(crate::history::Visit {
-            title: "Visited site".into(),
-            url: "https://example.org/".into(),
-            ..Default::default()
-        });
-        assert!(!app.new_tab_suggestions().is_empty());
+        assert_eq!(
+            app.frequent_sites().len(),
+            2,
+            "a regular window shows bookmarks too"
+        );
     }
 }

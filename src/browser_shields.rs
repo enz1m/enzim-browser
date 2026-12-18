@@ -33,18 +33,15 @@ impl App {
                 let (job, receiver) = crate::native_jobs::Job::new();
                 let service = host.borrow();
                 if let (Some(native), Some(view)) = (&service.native, service.live_view) {
-                    let filter_action = if json.len() == 1 {
-                        BrowserAction::ContentFilter {
-                            mode,
-                            json: std::sync::Arc::clone(&json[0]),
-                            job,
-                        }
-                    } else {
-                        BrowserAction::ContentFilters {
-                            mode,
-                            filters: json,
-                            job,
-                        }
+                    let filter_action = BrowserAction::ContentFilters {
+                        mode,
+                        filters: json,
+                        extensions: self
+                            .browser
+                            .saved
+                            .extensions
+                            .for_view(self.browser.private, &service.profile),
+                        job,
                     };
                     let _ = native.browse(&service.router, view, filter_action);
                     return Task::perform(crate::native_jobs::receive(receiver), move |result| {
@@ -80,6 +77,9 @@ impl App {
                             service.native_error =
                                 native.browse(&service.router, view, action).err();
                             navigated = service.native_error.is_none();
+                            if !navigated {
+                                service.note_failure();
+                            }
                         }
                         drop(service);
                         if navigated {
@@ -135,6 +135,11 @@ impl App {
     ) {
         #[cfg(feature = "benchmark")]
         crate::webview_native::trace_navigation("prepare-rules");
+        if let Some(prepared) = crate::filters::bundled_for_privacy(&privacy) {
+            let task = self.shield_command(ShieldCommand::Prepared(key, action, Ok(prepared)));
+            self.pending_tasks.push(task);
+            return;
+        }
         self.pending_tasks.push(Task::perform(
             async move {
                 let (send, receive) = iced::futures::channel::oneshot::channel();

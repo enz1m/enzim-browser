@@ -89,8 +89,13 @@ pub(crate) enum ImmersiveStyle {
 }
 
 impl ImmersiveStyle {
-    pub(crate) const ALL: [Self; 5] =
-        [Self::Glass, Self::Frosted, Self::Subtle, Self::Blurred, Self::Solid];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Glass,
+        Self::Frosted,
+        Self::Subtle,
+        Self::Blurred,
+        Self::Solid,
+    ];
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Glass => "Glass",

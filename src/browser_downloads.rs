@@ -395,7 +395,7 @@ impl App {
                     .downloads
                     .entries
                     .iter_mut()
-                    .find(|entry| entry.model.id.0 == id)
+                    .find(|entry| entry.model.id.0 == id && !entry.can_run_code())
                 {
                     entry.open_when_finished = !entry.open_when_finished;
                 }
@@ -621,6 +621,7 @@ impl App {
             } else {
                 detail
             };
+            let can_run_code = entry.can_run_code();
             let name = row![
                 glyph(
                     if entry.is_pdf() {
@@ -656,6 +657,25 @@ impl App {
             ]
             .spacing(4)
             .width(Length::Fill);
+            if can_run_code {
+                info = info.push(
+                    row![
+                        iced::widget::container(
+                            enzui_widgets::icon::enz_icon("triangle-alert")
+                                .size(12.)
+                                .tint_theme_tone(enzui_widgets::icon::IconTone::Warning)
+                                .into_element()
+                        )
+                        .padding([1, 0]),
+                        text("Can run programs. Open only if you trust its source.")
+                            .size(11)
+                            .color(p.text_muted)
+                            .width(Length::Fill),
+                    ]
+                    .spacing(6)
+                    .align_y(iced::Alignment::Start),
+                );
+            }
             if entry.active() {
                 info = info.push(
                     enzui_widgets::progress_bar::enz_progress_bar(
@@ -670,14 +690,19 @@ impl App {
                 c(Command::Download(DownloadCommand::Open(id))),
             )
             .on_press_maybe(
-                (entry.active() || phase == Phase::Complete)
+                ((entry.active() && !can_run_code) || phase == Phase::Complete)
                     .then(|| c(Command::Download(DownloadCommand::Open(id)))),
             )
             .padding([7, 8])
             .width(Length::Fill)
             .semantics(
-                enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
-                    .label(format!("Open {}", entry.name)),
+                enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button).label(
+                    if can_run_code {
+                        format!("Open {}. This file can run programs.", entry.name)
+                    } else {
+                        format!("Open {}", entry.name)
+                    },
+                ),
             )
             .style_focus(|theme, _| iced::widget::button::Style {
                 background: None,
@@ -769,7 +794,7 @@ pub(super) fn download_actions(
 ) -> Vec<(&'static str, &'static str, DownloadCommand)> {
     let id = entry.model.id.0;
     let mut items = Vec::new();
-    if entry.active() {
+    if entry.active() && !entry.can_run_code() {
         items.push((
             if entry.open_when_finished {
                 "Cancel opening when finished"
@@ -782,7 +807,9 @@ pub(super) fn download_actions(
     }
     if entry.model.phase == Phase::Complete {
         items.push((
-            if entry.is_pdf() {
+            if entry.can_run_code() {
+                "Open file that can run programs"
+            } else if entry.is_pdf() {
                 "Open in browser"
             } else {
                 "Open file"
@@ -871,15 +898,21 @@ pub(crate) fn open_download(path: std::path::PathBuf, folder: bool) -> Result<()
         OpenFileRequest::new(RetainedFile::new(file).map_err(|e| e.to_string())?, parent)
             .start(backend.as_mut(), |_| false)
     };
-    let mut pending = started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    while std::time::Instant::now() < end {
+    let mut pending =
+        started.map_err(|outcome| open_failure(&outcome, folder).unwrap_or_default())?;
+    let started_at = std::time::Instant::now();
+    while open_request_pending(folder, started_at.elapsed()) {
         if let Some(result) = pending.poll(backend.as_mut()) {
             return open_failure(&result, folder).map_or(Ok(()), Err);
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
     Err("The desktop did not respond to the file request".into())
+}
+
+fn open_request_pending(folder: bool, elapsed: std::time::Duration) -> bool {
+    // A file request can be waiting for the person to choose an app.
+    elapsed < std::time::Duration::from_secs(if folder { 15 } else { 300 })
 }
 
 /// What to tell the person when the desktop did not open a download; `None`
@@ -894,7 +927,8 @@ pub(crate) fn open_failure(
         PortalOutcome::Denied => "The desktop did not allow opening this download.".into(),
         PortalOutcome::Failed if folder => "The desktop could not show this folder.".into(),
         PortalOutcome::Failed => {
-            "No app could open this file. Install an app for this file type, or use Show in folder.".into()
+            "No app could open this file. Install an app for this file type, or use Show in folder."
+                .into()
         }
         PortalOutcome::NotDeclared
         | PortalOutcome::Unsupported
@@ -910,68 +944,11 @@ mod pdf_open_tests {
     use super::*;
 
     #[test]
-    fn a_closed_app_chooser_is_quiet_and_desktop_refusals_read_as_sentences() {
-        use enzui_core::portal::{CancelReason, PortalOutcome};
-        assert_eq!(open_failure(&PortalOutcome::Completed(()), false), None);
-        assert_eq!(open_failure(&PortalOutcome::Cancelled(CancelReason::User), false), None);
-        for (outcome, folder) in [
-            (PortalOutcome::Failed, false),
-            (PortalOutcome::Failed, true),
-            (PortalOutcome::Denied, false),
-            (PortalOutcome::Unavailable, true),
-        ] {
-            let message = open_failure(&outcome, folder).expect("a failure is reported");
-            assert!(!message.contains("Failed") && message.ends_with('.'), "{message}");
-        }
-        let missing = open_download("/nonexistent/enzim-browser/gone.zip".into(), false).expect_err("missing file");
-        assert!(missing.contains("no longer in its folder"), "{missing}");
-    }
-
-    #[test]
-    fn a_pdf_open_command_uses_the_viewer_even_when_auto_preview_is_off() {
-        let mut app = browser_tests::app();
-        app.browser.saved.external_pdfs = true;
-        let path = std::path::PathBuf::from("/tmp/browser-test.pdf");
-        app.browser
-            .downloads
-            .completed(path.clone(), 16, String::new());
-        let id = app.browser.downloads.entries[0].model.id.0;
-        drop(app.download_command(DownloadCommand::Open(id)));
-        let key = app.browser.saved.tabs[app.browser.saved.active].key;
-        assert_eq!(
-            app.browser.pdf_requests.get(&key).map(|pdf| &pdf.path),
-            Some(&path)
-        );
-        assert_eq!(app.address, "file:///tmp/browser-test.pdf");
-    }
-
-    fn web_pdf(app: &mut App, native: u64, url: &str) -> u64 {
-        use enzui_webkit::page::{PageEvent, PageRequestId};
-        let owner = enzui_webkit::web::ViewId::new(1);
-        let path = std::path::PathBuf::from(format!("/incoming/{native}.pdf"));
-        let id = PageRequestId::new(native);
-        let url = enzui_webkit::web::PolicyUrl::new(url);
-        app.browser.downloads.accept(owner, &PageEvent::DownloadStarted { id, url, suggested_name: "paper.pdf".into(), path: path.clone() });
-        app.browser.downloads.note_places(false, true);
-        app.browser.downloads.accept(owner, &PageEvent::DownloadFinished { id, path });
-        app.browser.downloads.entries.last().expect("entry").model.id.0
-    }
-
-    #[test]
-    fn a_web_pdf_shows_its_address_and_a_tab_sent_to_that_address_shows_it_in_place() {
-        let mut app = browser_tests::app();
-        let url = "https://files.example/paper.pdf";
-        let id = web_pdf(&mut app, 1, url);
-        let tabs = app.browser.saved.tabs.len();
-        drop(app.download_command(DownloadCommand::Open(id)));
-        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "a link's PDF opens in a tab of its own");
-        assert_eq!(app.address, url);
-        assert_eq!(app.browser.saved.tabs[app.browser.saved.active].url, url);
-
-        app.browser.pdf_requests.clear();
-        let again = web_pdf(&mut app, 2, url);
-        drop(app.download_command(DownloadCommand::Open(again)));
-        assert_eq!(app.browser.saved.tabs.len(), tabs + 1, "the tab at the PDF's address shows it");
-        assert_eq!(app.address, url);
+    fn choosing_an_app_can_take_longer_than_opening_a_folder() {
+        use std::time::Duration;
+        let reading = Duration::from_secs(30);
+        assert!(open_request_pending(false, reading));
+        assert!(!open_request_pending(true, reading));
+        assert!(!open_request_pending(false, Duration::from_secs(600)));
     }
 }

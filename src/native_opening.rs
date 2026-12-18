@@ -4,6 +4,64 @@ struct OpeningResources {
     profiles: std::rc::Rc<std::cell::RefCell<ProfileStore>>,
 }
 
+struct LaunchPrewarm {
+    profile: WebProfile,
+    resources: OpeningResources,
+    pending: enzui_webkit::ffi::runtime::PendingWebSession,
+}
+
+thread_local! {
+    static LAUNCH_PREWARM: std::cell::RefCell<Option<LaunchPrewarm>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn prewarm_launch_session(profile: WebProfile) {
+    if !enzui_webkit::ffi::native_requires_process_main_thread() {
+        return;
+    }
+    if LAUNCH_PREWARM.with(|slot| slot.borrow().is_some()) {
+        return;
+    }
+    if !crate::startup::renderer_probe::finished()
+        || crate::startup::renderer_probe::failure().is_some()
+    {
+        return;
+    }
+    let Ok(resources) = opening_resources() else {
+        return;
+    };
+    Worker::configure_process(&resources.display);
+    let Ok(pending) = WebSession::begin_profiled(
+        &resources.display,
+        &mut resources.profiles.borrow_mut(),
+        &profile,
+    ) else {
+        return;
+    };
+    LAUNCH_PREWARM.with(|slot| {
+        *slot.borrow_mut() = Some(LaunchPrewarm {
+            profile,
+            resources,
+            pending,
+        });
+    });
+}
+
+fn take_launch_prewarm(
+    profile: &WebProfile,
+) -> Option<(
+    OpeningResources,
+    enzui_webkit::ffi::runtime::PendingWebSession,
+)> {
+    LAUNCH_PREWARM.with(|slot| {
+        let entry = slot.borrow_mut().take()?;
+        if entry.profile == *profile {
+            Some((entry.resources, entry.pending))
+        } else {
+            None
+        }
+    })
+}
+
 fn opening_resources() -> Result<OpeningResources, String> {
     std::fs::create_dir_all(&crate::browser_profile::paths().data)
         .map_err(|error| format!("browser data directory: {error}"))?;
@@ -87,10 +145,19 @@ impl OpeningWorkerLoop {
             return Err(None);
         }
         if self.resources.is_none() {
-            if !crate::startup::renderer_probe::finished() {
-                return Ok(None);
+            let page = self.page.as_ref().expect("opening page");
+            if page.adopt.is_none()
+                && self.pending.is_none()
+                && let Some((resources, pending)) = take_launch_prewarm(&page.profile)
+            {
+                self.resources = Some(resources);
+                self.pending = Some(pending);
+            } else {
+                if !crate::startup::renderer_probe::finished() {
+                    return Ok(None);
+                }
+                self.resources = Some(opening_resources().map_err(Some)?);
             }
-            self.resources = Some(opening_resources().map_err(Some)?);
         }
         let resources = self.resources.as_ref().expect("opening resources");
         // A tab made around a window a page opened takes that window's

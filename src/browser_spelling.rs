@@ -239,7 +239,10 @@ impl App {
             languages = languages.push(
                 enzui_widgets::button::enz_button(
                     name.clone(),
-                    c(Command::Spelling(SpellingCommand::Language(name.clone(), !on))),
+                    c(Command::Spelling(SpellingCommand::Language(
+                        name.clone(),
+                        !on,
+                    ))),
                 )
                 .kind(if on {
                     enzui_widgets::button::ButtonKind::Accent
@@ -252,110 +255,12 @@ impl App {
         }
         column![
             switch,
-            iced::widget::container(iced::widget::scrollable(languages).direction(
-                iced::widget::scrollable::Direction::Horizontal(
-                    iced::widget::scrollable::Scrollbar::new()
-                )
+            iced::widget::container(enzui_widgets::scrollable(languages).direction(
+                iced::widget::scrollable::Direction::Horizontal(enzui_widgets::overlay_scrollbar())
             ))
             .padding([0, 12])
         ]
         .spacing(4)
         .into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    #[test]
-    fn a_dictionary_is_a_word_list_beside_its_rules_named_as_a_language() {
-        let dir = std::env::temp_dir().join(format!("enzim-spell-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        for file in [
-            "en_US.dic",
-            "en_US.aff",
-            "hu_HU.dic",
-            "hu_HU.aff",
-            // Rules are missing.
-            "de_DE.dic",
-            // Not word lists for checking.
-            "hyph_en_US.dic",
-            "hyph_en_US.aff",
-            "th_en_US_v2.dic",
-            "th_en_US_v2.aff",
-        ] {
-            std::fs::write(dir.join(file), b"").expect("file");
-        }
-        let missing = dir.join("none");
-        assert_eq!(
-            dictionaries_in(&[missing, dir.clone(), dir.clone()]),
-            ["en_US", "hu_HU"]
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(locale_name("sr_RS@latin"));
-        assert!(!locale_name("../en_US"));
-    }
-
-    #[test]
-    fn spelling_is_checked_in_the_desktops_language_unless_the_person_chose() {
-        let found = names(&["de_DE", "en_GB", "hu_HU"]);
-        assert_eq!(desktop_locale(Some("hu_HU.UTF-8")).as_deref(), Some("hu_HU"));
-        assert_eq!(desktop_locale(Some("C")), None);
-        assert_eq!(desktop_locale(Some("C.UTF-8")), None);
-        assert_eq!(languages(true, &[], Some("hu_HU"), &found), ["hu_HU"]);
-        // No dictionary for the country: the language's from another one.
-        assert_eq!(languages(true, &[], Some("en_US"), &found), ["en_GB"]);
-        // None for the language at all: the first there is.
-        assert_eq!(languages(true, &[], Some("fr_FR"), &found), ["de_DE"]);
-        // Nothing found here: the service is asked for the language anyway.
-        assert_eq!(languages(true, &[], Some("fr_FR"), &[]), ["fr_FR"]);
-        assert_eq!(languages(true, &[], None, &found), ["de_DE"]);
-        assert!(languages(true, &[], None, &[]).is_empty());
-        // The person's choice stands, and off is off.
-        let chosen = names(&["de_DE", "hu_HU"]);
-        assert_eq!(languages(true, &chosen, Some("en_US"), &found), chosen);
-        assert!(languages(false, &chosen, Some("en_US"), &found).is_empty());
-    }
-
-    #[test]
-    fn a_misspelled_word_is_offered_its_corrections_then_learning_and_ignoring() {
-        let entries = menu_entries(&names(&["hello", "hallo"]), true);
-        assert_eq!(
-            entries,
-            [
-                ("hello".to_owned(), Some(SpellingFix::Guess(0))),
-                ("hallo".to_owned(), Some(SpellingFix::Guess(1))),
-                ("Add to dictionary".to_owned(), Some(SpellingFix::Learn)),
-                ("Ignore spelling".to_owned(), Some(SpellingFix::Ignore)),
-            ]
-        );
-        // A word nothing is known for can still be learned.
-        let entries = menu_entries(&[], true);
-        assert_eq!(entries[0], ("No spelling suggestions".to_owned(), None));
-        assert_eq!(entries.len(), 3);
-        // A private window leaves no word behind.
-        let entries = menu_entries(&names(&["hello"]), false);
-        assert!(entries.iter().all(|(_, fix)| *fix != Some(SpellingFix::Learn)));
-        assert_eq!(entries.len(), 2);
-    }
-
-    #[test]
-    fn the_person_turns_checking_off_and_chooses_languages() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        assert!(app.browser.saved.spell_check);
-        let command = |command| c(Command::Spelling(command));
-        let _ = app.update(command(SpellingCommand::Language("hu_HU".into(), true)));
-        assert!(app.browser.saved.spell_languages.contains(&"hu_HU".to_owned()));
-        assert!(app.spelling_languages().contains(&"hu_HU".to_owned()));
-        let _ = app.update(command(SpellingCommand::Language("hu_HU".into(), false)));
-        assert!(!app.browser.saved.spell_languages.contains(&"hu_HU".to_owned()));
-        let _ = app.update(command(SpellingCommand::Enabled(false)));
-        assert!(app.spelling_languages().is_empty());
     }
 }

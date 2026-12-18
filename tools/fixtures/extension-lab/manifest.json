@@ -1,0 +1,13 @@
+{
+  "enzim_manifest_version": 1,
+  "id": "extension-lab",
+  "name": "Local extension lab",
+  "version": "1",
+  "permissions": ["page", "declarativeNetRequest", "passwordPicker"],
+  "host_permissions": ["https://extensions.example.test/*"],
+  "page": ["wrapCode", "underlineLinks", "muteAutoplay"],
+  "block": [
+    {"request_host": "extensions.example.test", "resource_types": ["image"]}
+  ],
+  "password_picker": true
+}
