@@ -408,7 +408,8 @@ pub(crate) fn launch_urls(args: &[String]) -> Vec<String> {
             } else if url::Url::parse(value).is_ok_and(|url| {
                 matches!(url.scheme(), "http" | "https")
                     || (url.scheme() == "file" && url.to_file_path().is_ok())
-            }) {
+            }) || crate::browser::settings_search::Section::from_url(value).is_some()
+            {
                 Some(value.clone())
             } else if path.is_file() || value.starts_with("./") || value.starts_with("../") {
                 std::env::current_dir()

@@ -755,6 +755,28 @@ mod tests {
     }
 
     #[test]
+    fn launch_argument_reveals_the_requested_settings_section() {
+        use super::settings_search::Section;
+        for args in [
+            vec!["browser".into(), "enzim://settings/passwords".into()],
+            vec![
+                "browser".into(),
+                "--browser".into(),
+                "enzim://settings/passwords".into(),
+            ],
+        ] {
+            let mut app = browser_tests::app();
+            app.open_launch_urls(crate::browser_profile::launch_urls(&args));
+            let _ = app.launch_navigation();
+            assert!(app.settings_page_is_open());
+            assert_eq!(
+                app.browser.settings_search.revealed_section(),
+                Some(Section::Passwords)
+            );
+        }
+    }
+
+    #[test]
     fn manage_extensions_opens_settings_at_the_extensions_section() {
         use super::settings_search::{Section, SettingsCommand};
         let mut app = browser_tests::app();

@@ -135,21 +135,7 @@ impl App {
             ));
         }
         app.open_launch_urls(crate::browser_profile::launch_urls(&args));
-        if let Some(page) = app.browser.library {
-            app.address = page.url().into();
-            app.webview.borrow_mut().hide_view();
-            app.refresh_library_menu();
-            if !cfg!(test) {
-                app.browser.save();
-            }
-        }
-        let nav = if app.welcome.is_some() || app.browser.library.is_some() {
-            Task::none()
-        } else if app.address.is_empty() {
-            crate::browser::focus("start-search")
-        } else {
-            Task::done(Message::BrowserGo)
-        };
+        let nav = app.launch_navigation();
         let credentials = Task::done(Message::Chrome(crate::browser::Command::Credential(
             crate::browser::credentials_ui::CredentialCommand::Initialize,
         )));
@@ -173,6 +159,34 @@ impl App {
             app,
             Task::batch([theme_task.map(Message::Theme), nav, credentials, corners]),
         )
+    }
+
+    pub(crate) fn launch_navigation(&mut self) -> Task<Message> {
+        if let Some(page) = self.browser.library {
+            let section = crate::browser::settings_search::Section::from_url(&self.address);
+            if self.welcome.is_none() || section.is_none() {
+                self.address = page.url().into();
+            }
+            self.webview.borrow_mut().hide_view();
+            self.refresh_library_menu();
+            if !cfg!(test) {
+                self.browser.save();
+            }
+            if self.welcome.is_none()
+                && let Some(section) = section
+            {
+                return self.settings_command(
+                    crate::browser::settings_search::SettingsCommand::Reveal(section),
+                );
+            }
+        }
+        if self.welcome.is_some() || self.browser.library.is_some() {
+            Task::none()
+        } else if self.address.is_empty() {
+            crate::browser::focus("start-search")
+        } else {
+            Task::done(Message::BrowserGo)
+        }
     }
 
     pub(crate) fn open_launch_urls(&mut self, urls: Vec<String>) {
