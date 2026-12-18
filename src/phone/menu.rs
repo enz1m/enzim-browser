@@ -54,7 +54,7 @@ impl App {
         use std::io::{BufRead, Write};
         let url = self.browser.saved.tabs[self.browser.saved.active].url.clone();
         let sent = (|| -> std::io::Result<bool> {
-            let mut s = std::os::unix::net::UnixStream::connect("/tmp/enzui-open-link.sock")?;
+            let mut s = std::os::unix::net::UnixStream::connect("/tmp/enzimos-open-link.sock")?;
             s.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
             writeln!(s, "share-text {}", url.replace(['\n', '\r'], ""))?;
             let mut reply = String::new();

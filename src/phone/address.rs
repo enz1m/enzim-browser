@@ -71,7 +71,7 @@ mod phone_address_tests {
     fn generated_pages_name_their_site() {
         use super::generated_page as g;
         assert_eq!(
-            g("file:///tmp/enzweb-runtime/enzim-browser/source/reading-en.wikipedia.org-165.html")
+            g("file:///tmp/enzimweb-runtime/enzim-browser/source/reading-en.wikipedia.org-165.html")
                 .as_deref(),
             Some("Reader view · en.wikipedia.org")
         );

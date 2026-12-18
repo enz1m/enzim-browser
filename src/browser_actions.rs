@@ -233,10 +233,10 @@ pub(crate) fn handed_on_link(link: &str) -> Option<String> {
     Some(link.to_owned())
 }
 
-/// On the phone (enzUI Mobile OS) the browser runs apart from the system, on its own bus: the shell
+/// On the phone (enzimOS Mobile) the browser runs apart from the system, on its own bus: the shell
 /// takes the links it hands on over this socket (calls, texts and mail to the phone's apps, an
 /// app's own scheme, intent: and market: links to the Android app that takes them)
-const PHONE_LINK_SOCKET: &str = "/tmp/enzui-open-link.sock";
+const PHONE_LINK_SOCKET: &str = "/tmp/enzimos-open-link.sock";
 
 /// `Some(handled)` on the phone, `None` elsewhere
 fn open_through_phone(link: &str) -> Option<bool> {

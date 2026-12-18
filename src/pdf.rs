@@ -160,7 +160,7 @@ fn confined_parser(
     command
         .args(PARSER_LIMITS)
         .arg("--")
-        .arg("/usr/local/bin/enzui-confine")
+        .arg("/usr/local/bin/enzimos-confine")
         .arg(path)
         .args(["-", "-"])
         .arg(Path::new("/usr/bin").join(tool.executable()))
@@ -178,7 +178,7 @@ fn confined_parser(
         .output()
         .map_err(|e| format!("PDF sandbox: {e}"))?;
     if matches!(output.status.code(), Some(125..=127)) {
-        return Err("PDF decoder confinement failed. Check enzui-confine and Poppler.".into());
+        return Err("PDF decoder confinement failed. Check enzimos-confine and Poppler.".into());
     }
     Ok(output)
 }

@@ -1,6 +1,6 @@
 //! Secure scratch for the probe's native WPE page.
 //!
-//! Never `temp_dir().join(format!("enzui-probe-web-{pid}"))`: a predictable name under
+//! Never `temp_dir().join(format!("enzimos-probe-web-{pid}"))`: a predictable name under
 //! the world-writable tmpfs, where any uid could pre-plant a symlink, directory, or
 //! bind mount under a future cookie jar. This module composes on
 //! [`enzui_core::runtime_dir`]: an owner-only `$XDG_RUNTIME_DIR` when valid, or a
