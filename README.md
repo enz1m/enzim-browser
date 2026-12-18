@@ -3,6 +3,8 @@
 A native Linux web browser built with Rust, enzUI, and WPE WebKit. It is in
 alpha and intended for development and review.
 
+[enzim Browser on enzim.dev](https://enzim.dev/apps/browser)
+
 <table>
   <tr>
     <td align="center"><a href="docs/screenshots/sidebar.webp"><img src="docs/screenshots/sidebar.webp" width="390" alt="Vertical tabs and favicon groups"></a><br><sub>Sidebar · Light teal</sub></td>
