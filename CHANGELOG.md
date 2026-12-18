@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.47
+
+- Settings has a search field that filters as you type, understands everyday words and small typos, and jumps to the setting you choose.
+- The extensions button offers the extension store when no tools are on, and Manage extensions opens Settings at the extensions.
+- New extensions are on once added. SkipSponsor asks during install whether to show segment markers on YouTube.
+- Browsing history forgets visits older than 90 days.
+
 ## 0.1.46
 
 - Pages receive the physical key code (KeyboardEvent.code) for keyboard input.
