@@ -52,7 +52,7 @@ pub(super) fn frame<'a>(
 ) -> Element<'a, Message> {
     use crate::extensions::appearance::Layout;
     let limit = (viewport - 68.).clamp(104., 640.);
-    let body_space = limit - 20. - 28. - 1. - 14. - if tail.is_some() { 37. } else { 0. };
+    let body_space = limit - 20. - 28. - 1. - 14. - if tail.is_some() { 45. } else { 0. };
     let mut stack = column![
         container(head)
             .height(28)
@@ -90,7 +90,7 @@ pub(super) fn frame<'a>(
     ]
     .spacing(7);
     if let Some(tail) = tail {
-        stack = stack.push(
+        stack = stack.push(iced::widget::rule::horizontal(1)).push(
             container(tail)
                 .center_y(30)
                 .width(Length::Fill)
