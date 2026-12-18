@@ -616,26 +616,24 @@ impl App {
             .revealed
             .as_ref()
             .is_some_and(|(s, row)| *s == section && row.as_deref() == Some(title));
-        let matched = !state.query.trim().is_empty() && {
-            let keywords = SETTINGS
-                .iter()
-                .find(|setting| setting.section == section && setting.title == title)
-                .map_or(&[][..], |setting| setting.keywords);
-            rank(&state.query, section, title, keywords).is_some()
-        };
-        let mut row = container(content).width(Length::Fill);
-        if selected {
-            row = row.id(Id::new("settings-selected-row"));
+        let row = container(content)
+            .width(Length::Fill)
+            .padding(iced::Padding {
+                top: 3.,
+                bottom: 3.,
+                right: 4.,
+                left: 0.,
+            });
+        if !selected {
+            return row.into();
         }
-        row.style(move |theme| {
-            let p = palette(theme);
-            iced::widget::container::Style {
-                background: (matched || selected).then(|| p.accent_soft.into()),
+        row.id(Id::new("settings-selected-row"))
+            .style(|theme| iced::widget::container::Style {
+                background: Some(palette(theme).accent.scale_alpha(0.18).into()),
                 border: iced::border::rounded(8.),
                 ..Default::default()
-            }
-        })
-        .into()
+            })
+            .into()
     }
 
     /// Gives a section its scroll anchor, and a ring while a jump reveals it.
@@ -788,6 +786,9 @@ mod tests {
     #[test]
     fn choosing_a_result_marks_only_that_row_until_fade() {
         let mut app = browser_tests::app();
+        let _ = app.settings_command(SettingsCommand::Query("search".into()));
+        assert!(app.settings_hits().len() > 1);
+        assert!(app.browser.settings_search.revealed.is_none());
         let _ = app.settings_command(SettingsCommand::Query("google".into()));
         let _ = app.settings_command(SettingsCommand::Submit);
         let state = &app.browser.settings_search;
