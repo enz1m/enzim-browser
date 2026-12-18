@@ -29,7 +29,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.1.48" date="2026-12-18"><description><p>Open Settings at a requested section and see the matching row when searching.</p></description></release>
+    <release version="0.1.49" date="2026-12-18"><description><p>Launch at a Settings section, see the selected search result highlighted and find extension actions above a separate footer.</p></description></release>
     <release version="0.1.47" date="2026-12-18"><description><p>Search in Settings, a clearer extensions button, and extensions that are on once added.</p></description></release>
     <release version="0.1.46" date="2026-12-16"><description><p>Pages receive the physical key code (KeyboardEvent.code) for keyboard input.</p></description></release>
     <release version="0.1.45" date="2026-12-16"><description><p>Screen readers can now see and read the app.</p></description></release>

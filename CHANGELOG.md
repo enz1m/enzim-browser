@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.49
+
+- Settings highlights only the result you choose, with a softer tint and more space around controls.
+- This Flatpak also includes the changes in 0.1.48.
+
 ## 0.1.48
 
 - Launching Browser with a Settings link opens the requested section.
