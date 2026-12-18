@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.48
+
+- Launching Browser with a Settings link opens the requested section.
+- Settings highlights matching rows as you search and keeps the selected row highlighted briefly after you jump to it.
+- A divider separates extension actions from the popover footer.
+- The developer kit includes the published 1.3 versions of nine tools.
+
 ## 0.1.47
 
 - Settings has a search field that filters as you type, understands everyday words and small typos, and jumps to the setting you choose.
