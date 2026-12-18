@@ -457,7 +457,7 @@ fn decode_ppm(data: &[u8], limit: u32) -> Result<(u32, u32, Vec<u8>), String> {
         return Err("Incomplete PDF image".into());
     }
     let mut rgba = Vec::with_capacity(size * 4);
-    for rgb in data[at..].chunks_exact(3) {
+    for rgb in data[at..].as_chunks::<3>().0 {
         rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
     }
     Ok((width, height, rgba))

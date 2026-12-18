@@ -57,7 +57,11 @@ light frost), Blur (flat, no rim) or Solid (opaque, field included). The
 choices are kept with the other settings.
 Bookmarks, downloads and a built-in
 PDF reader are included. Settings, bookmarks, dated history and
-containers open as browser pages. Settings → Website data → Cookies and site
+containers open as browser pages. The search field at the top of Settings
+filters the page as you type and accepts the words people use, such as
+"google" for the search engine or "dark" for the theme, with small typos.
+Choose a result to jump to its section; Ctrl+F or typing on the page focuses
+the field, and Escape clears it. Settings → Website data → Cookies and site
 data opens a dialog: the cookies grouped by site with a count, one site opened
 to its cookies, a search field, the container and a visited-in period, removal
 of one cookie, one site's or all shown, and clearing all of a container's

@@ -137,13 +137,72 @@ fn line<'a>(s: String) -> Element<'a, Message> {
 pub(super) fn title<'a>(enabled: usize) -> Element<'a, Message> {
     row![
         glyph("puzzle", 17.),
-        line(format!("Extensions · {enabled}")),
+        line(if enabled == 0 {
+            "Extensions".to_owned()
+        } else {
+            format!("Extensions · {enabled}")
+        }),
         muted("Ctrl + Shift + X")
     ]
     .height(28)
     .align_y(iced::Alignment::Center)
     .spacing(7)
     .into()
+}
+/// The popup body when no tool is on: what extensions are for and one clear
+/// way to get them.
+pub(super) fn empty<'a>(title: String, detail: &'a str, installed: bool) -> Element<'a, Message> {
+    use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+    let badge =
+        container(glyph("puzzle", 22.))
+            .center(44)
+            .style(|theme| iced::widget::container::Style {
+                background: Some(palette(theme).accent_soft.into()),
+                border: iced::border::rounded(22.),
+                ..Default::default()
+            });
+    let mut body = column![
+        badge,
+        strong(title, 15.),
+        text(detail)
+            .size(13)
+            .align_x(iced::alignment::Horizontal::Center)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+            .style(|theme| iced::widget::text::Style {
+                color: Some(palette(theme).text_muted),
+            }),
+        iced::widget::Space::new().height(4),
+        enz_button("Browse extension store", c(super::store_command()))
+            .icon("store")
+            .kind(ButtonKind::Accent)
+            .size(ButtonSize::Lg)
+            .width(Length::Fill)
+            .id(Id::new("extension-store"))
+            .into_element(),
+    ]
+    .spacing(8)
+    .align_x(iced::Alignment::Center)
+    .width(Length::Fill);
+    if installed {
+        body = body.push(
+            enz_button("Manage extensions", c(super::manage_command()))
+                .icon("settings")
+                .kind(ButtonKind::Quiet)
+                .size(ButtonSize::Md)
+                .width(Length::Fill)
+                .id(Id::new("extension-manage"))
+                .into_element(),
+        );
+    }
+    container(body)
+        .padding(iced::Padding {
+            top: 12.,
+            bottom: 8.,
+            left: 8.,
+            right: 8.,
+        })
+        .width(Length::Fill)
+        .into()
 }
 pub(super) fn section<'a>(s: impl Into<String>) -> Element<'a, Message> {
     container(

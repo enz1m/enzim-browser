@@ -47,6 +47,8 @@ mod pages;
 mod privacy_settings;
 #[path = "browser_search.rs"]
 mod search_settings;
+#[path = "browser_settings_search.rs"]
+pub(crate) mod settings_search;
 use privacy_settings::PrivacyCommand;
 #[path = "browser_downloads.rs"]
 pub(crate) mod download_panel;
@@ -132,6 +134,7 @@ pub(crate) enum Command {
     Action(ActionCommand),
     Preference(PreferenceCommand),
     Extension(extensions_ui::ExtensionCommand),
+    Settings(settings_search::SettingsCommand),
     PrintJob(PrintCommand),
     Bookmarks(BookmarkCommand),
     /// Continue to the page whose certificate failed validation.
@@ -345,6 +348,7 @@ impl InternalPage {
             "enzim://passwords" => Some(Self::Passwords),
             "enzim://import" => Some(Self::Import),
             "enzim://qa" => None,
+            settings if settings.starts_with("enzim://settings/") => Some(Self::Settings),
             unknown if unknown.starts_with("enzim://") => Some(Self::New),
             _ => None,
         }
@@ -534,6 +538,7 @@ pub(crate) struct Browser {
     pub(crate) extension_menu: crate::extensions::menu::Offered,
     pub(crate) extension_review: Option<extensions_ui::InstallReview>,
     pub(crate) store_request: Option<crate::extensions::store::Request>,
+    pub(crate) settings_search: settings_search::State,
     pub(crate) remote_search: crate::search_suggestions::State,
     pub(crate) credentials: credentials_ui::State,
     pub(crate) appearance: appearance_ui::State,
@@ -766,6 +771,7 @@ impl Browser {
             extension_menu: Default::default(),
             extension_review: None,
             store_request: None,
+            settings_search: Default::default(),
             remote_search: Default::default(),
             credentials: Default::default(),
             appearance: Default::default(),
@@ -1014,6 +1020,13 @@ impl App {
             if self.browser.credentials.inline_open() {
                 return self.browser_command(Credential(CredentialCommand::DismissInline));
             }
+            if self.browser.panel == crate::browser::Panel::None && self.clear_settings_search() {
+                return Task::none();
+            }
+        }
+        // On the Settings page, Ctrl+F searches the settings.
+        if matches!(&cmd, Panel(crate::browser::Panel::Find)) && self.settings_page_is_open() {
+            return self.focus_settings_search();
         }
         let order_changed = matches!(
             &cmd,
@@ -1031,6 +1044,7 @@ impl App {
                         | extensions_ui::ExtensionCommand::Checked(..)
                 )
                 | SearchSuggestionsReady(..)
+                | Settings(settings_search::SettingsCommand::Fade(_))
                 | Notifications(crate::website_notifications::Command::Wake)
         ) || matches!(&cmd, Credential(command) if command.is_background_update())
             || matches!(&cmd, Immersive(command) if command.is_pointer_tracking());
@@ -1097,6 +1111,7 @@ impl App {
             Action(command) => return self.action_command(command),
             Preference(command) => return self.preference_command(command),
             Extension(command) => return self.extension_command(command),
+            Settings(command) => return self.settings_command(command),
             Color(command) => return self.color_command(command),
             Date(command) => return self.date_command(command),
             Spelling(command) => return self.spelling_command(command),
@@ -3773,7 +3788,15 @@ impl App {
                 {
                     return self.extension_settings();
                 }
-                if self.browser.private {
+                use settings_search::Section as S;
+                let hits = self.settings_hits();
+                let searching = !self.browser.settings_search.query.trim().is_empty();
+                let show = |section| self.settings_section_visible(&hits, section);
+                body = body.push(self.settings_search_field());
+                if searching {
+                    body = body.push(self.settings_results(&hits));
+                }
+                if self.browser.private && !searching {
                     body = body.push(pref(
                         "Private window",
                         "venetian-mask",
@@ -3815,40 +3838,69 @@ impl App {
                 )
                 .tab_id_prefix("settings-side")
                 .into_element();
-                body = body.push(section(
-                    "Appearance",
-                    column![
-                        enzui_widgets::preferences_row::enz_preferences_row("Tab layout")
-                            .icon("panels-top-left")
-                            .control(placement)
-                            .accessory_width(300.0)
-                            .label_min_width(130.0)
-                            .into_element(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Sidebar position")
-                            .icon("panel-left-right-dashed")
-                            .control(side)
-                            .accessory_width(190.0)
-                            .into_element(),
-                        settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row(
-                            "Colours, frame and sizes"
-                        )
-                        .icon("palette")
-                        .subtitle("Follow your enzUI theme until you change them here.")
-                        .action("Customise…", c(Command::Panel(Panel::Theme)))
-                        .into_element()
-                    ]
-                    .spacing(4),
-                ));
-                body = body.push(self.shields_settings("settings"));
-                body = body.push(self.privacy_settings());
-                body = body.push(self.notification_settings());
-                body = body.push(self.credential_settings());
-                if !self.browser.private {
-                    body = body.push(self.extension_settings());
+                if show(S::Appearance) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::Appearance,
+                            section(
+                                "Appearance",
+                                column![
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Tab layout"
+                                    )
+                                    .icon("panels-top-left")
+                                    .control(placement)
+                                    .accessory_width(300.0)
+                                    .label_min_width(130.0)
+                                    .into_element(),
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Sidebar position"
+                                    )
+                                    .icon("panel-left-right-dashed")
+                                    .control(side)
+                                    .accessory_width(190.0)
+                                    .into_element(),
+                                    settings_divider(),
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Colours, frame and sizes"
+                                    )
+                                    .icon("palette")
+                                    .subtitle("Follow your enzUI theme until you change them here.")
+                                    .action("Customise…", c(Command::Panel(Panel::Theme)))
+                                    .into_element()
+                                ]
+                                .spacing(4),
+                            ),
+                        ),
+                    );
                 }
-                body = body.push(self.assistant_settings_section());
-                body = body.push(section(
+                if show(S::Protection) {
+                    body = body.push(
+                        self.settings_anchor(S::Protection, self.shields_settings("settings")),
+                    );
+                }
+                if show(S::Privacy) {
+                    body = body.push(self.settings_anchor(S::Privacy, self.privacy_settings()));
+                }
+                if show(S::Notifications) {
+                    body = body
+                        .push(self.settings_anchor(S::Notifications, self.notification_settings()));
+                }
+                if show(S::Passwords) {
+                    body =
+                        body.push(self.settings_anchor(S::Passwords, self.credential_settings()));
+                }
+                if !self.browser.private && show(S::Extensions) {
+                    body =
+                        body.push(self.settings_anchor(S::Extensions, self.extension_settings()));
+                }
+                if show(S::Assistant) {
+                    body = body.push(
+                        self.settings_anchor(S::Assistant, self.assistant_settings_section()),
+                    );
+                }
+                if show(S::Profiles) {
+                    body = body.push(self.settings_anchor(S::Profiles, section(
                     "Browser profiles",
                     enzui_widgets::preferences_row::enz_preferences_row(
                         crate::browser_profile::name(),
@@ -3857,23 +3909,45 @@ impl App {
                     .subtitle("Separate spaces for your tabs, passwords, history and site data.")
                     .action("Choose profile…", c(Command::ChooseProfile))
                     .into_element(),
-                ));
-                body = body.push(section(
-                    "Bring your data",
-                    enzui_widgets::preferences_row::enz_preferences_row("Import browser data")
-                        .icon("download")
-                        .subtitle("Firefox, Chrome, Zen, Brave and other compatible profiles")
-                        .action("Import…", c(Command::Import(ImportCommand::Open)))
-                        .into_element(),
-                ));
-                body = body.push(section(
-                    "Website data",
-                    enzui_widgets::preferences_row::enz_preferences_row("Cookies and site data")
-                        .icon("cookie")
-                        .action("Manage", c(Command::Cookies(CookieCommand::Open)))
-                        .into_element(),
-                ));
-                body = body.push(section(
+                )));
+                }
+                if show(S::Import) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::Import,
+                            section(
+                                "Bring your data",
+                                enzui_widgets::preferences_row::enz_preferences_row(
+                                    "Import browser data",
+                                )
+                                .icon("download")
+                                .subtitle(
+                                    "Firefox, Chrome, Zen, Brave and other compatible profiles",
+                                )
+                                .action("Import…", c(Command::Import(ImportCommand::Open)))
+                                .into_element(),
+                            ),
+                        ),
+                    );
+                }
+                if show(S::SiteData) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::SiteData,
+                            section(
+                                "Website data",
+                                enzui_widgets::preferences_row::enz_preferences_row(
+                                    "Cookies and site data",
+                                )
+                                .icon("cookie")
+                                .action("Manage", c(Command::Cookies(CookieCommand::Open)))
+                                .into_element(),
+                            ),
+                        ),
+                    );
+                }
+                if show(S::Browsing) {
+                    body = body.push(self.settings_anchor(S::Browsing, section(
                     "Browsing",
                     column![
                         self.search_settings(),
@@ -3899,9 +3973,15 @@ impl App {
                             .into_element()
                     ]
                     .spacing(4),
-                ));
-                body = body.push(section("Memory", self.memory_settings()));
-                body = body.push(section(
+                )));
+                }
+                if show(S::Memory) {
+                    body = body.push(
+                        self.settings_anchor(S::Memory, section("Memory", self.memory_settings())),
+                    );
+                }
+                if show(S::Documents) {
+                    body = body.push(self.settings_anchor(S::Documents, section(
                     "Documents & privacy",
                     column![
                         enzui_widgets::preferences_row::enz_preferences_row(
@@ -3932,7 +4012,8 @@ impl App {
                             .into_element()
                     ]
                     .spacing(4),
-                ));
+                )));
+                }
             }
             Panel::Extensions => {
                 // The generic popover maps both Escape and outside presses to

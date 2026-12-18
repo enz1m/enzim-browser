@@ -23,6 +23,14 @@ pub(crate) struct InstallReview {
     replaces: Option<String>,
     pub(super) package: Option<store::Package>,
     reset: bool,
+    /// The user's answer to a segment tool's lookups. Asked once, here.
+    lookups: bool,
+}
+
+/// A new segment tool asks, during its review, whether to show segments on
+/// videos, because that needs a lookup per video.
+pub(super) fn offers_lookups(m: &Manifest) -> bool {
+    m.toolbar_action == Some(crate::extensions::tools::Tool::Segments)
 }
 #[derive(Clone, Debug)]
 pub(crate) enum ExtensionCommand {
@@ -42,11 +50,13 @@ pub(crate) enum ExtensionCommand {
         serial: u64,
     },
     Store(store::Request),
+    OpenStore,
     CheckStore,
     Checked(Option<store::Request>, Result<Arc<store::Batch>, String>),
     Choose,
     Install(String),
     CancelReview,
+    Lookups(String, bool),
     RemoveGrant(String, String, usize),
     Loaded(Result<Arc<Manifest>, String>),
     Change(String, String, Option<bool>),
@@ -90,7 +100,7 @@ impl Registry {
 }
 
 impl App {
-    pub(super) fn settings_page_is_open(&self) -> bool {
+    pub(crate) fn settings_page_is_open(&self) -> bool {
         !self.popup_window
             && match self.browser.library {
                 Some(page) => page == InternalPage::Settings,
@@ -128,6 +138,15 @@ impl App {
                 return Task::none();
             }
             _ => {}
+        }
+        if let OpenStore = command {
+            if self.popup_window {
+                return Task::none();
+            }
+            self.browser.panel = Panel::None;
+            self.browser.extension_popup.reset();
+            self.new_tab(store::SITE.into());
+            return Task::none();
         }
         if let Video(event) = command {
             return self.video_event(event);
@@ -202,9 +221,21 @@ impl App {
         if !self.settings_page_is_open() {
             return Task::none();
         }
+        let installed = matches!(command, Install(_));
         let result = match command {
             CancelReview => {
                 self.browser.extension_review = None;
+                return Task::none();
+            }
+            Lookups(token, value) => {
+                if let Some(review) = self
+                    .browser
+                    .extension_review
+                    .as_mut()
+                    .filter(|r| r.token == token && r.replaces.is_none())
+                {
+                    review.lookups = value && offers_lookups(&review.manifest);
+                }
                 return Task::none();
             }
             Install(token) => {
@@ -218,6 +249,9 @@ impl App {
                 };
                 let update = review.replaces.is_some();
                 let reset = review.reset;
+                let lookups = review.lookups && !update;
+                let id = review.manifest.id.clone();
+                let name = review.manifest.name.clone();
                 let saved = &mut self.browser.saved;
                 let result = if saved.extensions.revision() != review.revision {
                     Err("Extensions changed. Review again.".into())
@@ -240,11 +274,19 @@ impl App {
                         .install(&review.revision, (*review.manifest).clone())
                 };
                 self.browser.extension_review = None;
+                let result = result.and_then(|()| {
+                    if lookups {
+                        saved.extensions.grant_lookups(&id)?;
+                    }
+                    Ok(())
+                });
                 result.map(|()| {
-                    if update && !reset {
-                        "Update installed. Site rules and pins kept."
+                    if !update {
+                        format!("{name} is on. Find it under Extensions in the toolbar.")
+                    } else if reset {
+                        "Update installed. Earlier site rules were cleared.".to_owned()
                     } else {
-                        "Added but off. Enable after reviewing the permissions."
+                        "Update installed. Site rules and pins kept.".to_owned()
                     }
                 })
             }
@@ -253,7 +295,7 @@ impl App {
                 .saved
                 .extensions
                 .edit(&rev, &id, crate::extensions::tools::Edit::Remove(index))
-                .map(|()| "Site rule removed. Reload to clear earlier changes."),
+                .map(|()| "Site rule removed. Reload to clear earlier changes.".to_owned()),
             Choose => {
                 self.browser.extension_review = None;
                 if let Err(error) = self.browser.chooser.start(
@@ -282,6 +324,7 @@ impl App {
                         revision,
                         package: None,
                         reset: false,
+                        lookups: replaces.is_none() && offers_lookups(&m),
                         manifest: m,
                         replaces,
                     })
@@ -296,8 +339,9 @@ impl App {
                 .saved
                 .extensions
                 .change(&revision, &id, enabled)
-                .map(|()| "Extensions updated. Reload open pages to see all changes."),
+                .map(|()| "Extensions updated. Reload open pages to see all changes.".to_owned()),
             Store(_)
+            | OpenStore
             | CheckStore
             | Checked(..)
             | Shortcut(..)
@@ -315,6 +359,12 @@ impl App {
                 self.browser.extension_review = None;
                 self.browser.save();
                 self.browser.toasts.done(notice);
+                if installed {
+                    // Show the new entry and its switch, not the top of Settings.
+                    return self.settings_command(super::settings_search::SettingsCommand::Reveal(
+                        super::settings_search::Section::Extensions,
+                    ));
+                }
             }
             Err(error) => self.browser.toasts.error("extensions", error),
         }
@@ -377,7 +427,7 @@ impl App {
                 .icon("puzzle")
                 .action("Open package…", message(ExtensionCommand::Choose))
                 .into_element(),
-            text("New extensions start off. Check the sites and actions below before enabling. Regular tabs only, not containers or private windows.").size(13),
+            text("Each extension shows its sites and actions before you add it, and is on once added. Extensions work in regular tabs, not in containers or private windows.").size(13),
         ].spacing(8);
         if self.browser.store_request.is_some() {
             return section(
@@ -419,7 +469,7 @@ impl App {
             }
             if let Some(old) = &review.replaces {
                 let policy = if review.reset {
-                    "Permissions or publisher details changed. Installing clears previous grants and turns the extension off."
+                    "Permissions or publisher details changed. Installing clears its saved site rules."
                 } else {
                     "Permissions are unchanged. Existing settings and enabled status stay in place."
                 };
@@ -461,12 +511,25 @@ impl App {
                 ))
                 .size(12),
             );
+            if review.replaces.is_none() && offers_lookups(m) {
+                let token = review.token.clone();
+                rows = rows.push(
+                    enz_preferences_row("Show segment markers on YouTube")
+                        .id(iced::widget::Id::new("extension-review-lookups"))
+                        .icon("skip-forward")
+                        .subtitle("Marks sponsor segments and offers Skip. Sends a short hash prefix of each video ID to sponsor.ajay.app, never your account or cookies. Change it later in the tool's More menu.")
+                        .switch(review.lookups, move |value| {
+                            message(ExtensionCommand::Lookups(token.clone(), value))
+                        })
+                        .into_element(),
+                );
+            }
             rows = rows.push(
                 enz_button(
                     if review.replaces.is_some() {
                         "Install update"
                     } else {
-                        "Install disabled"
+                        "Add extension"
                     },
                     message(ExtensionCommand::Install(review.token.clone())),
                 )
@@ -485,7 +548,10 @@ impl App {
             return section("Extensions", rows);
         }
         if registry.is_empty() {
-            rows=rows.push(text("No extensions installed. Choose a local package to see its permissions before installing.").size(13));
+            rows = rows.push(
+                text("No extensions installed. Browse the store, or choose a local package to see its permissions first.")
+                    .size(13),
+            );
         }
         for entry in registry.entries() {
             let manifest = &entry.manifest;
@@ -610,9 +676,114 @@ mod tests {
         let _ = app.browser_command(Command::Panel(Panel::Settings));
         assert!(app.browser.library.is_none());
         install(&mut app, QUIET);
+        assert!(app.browser.saved.extensions.entries()[0].enabled);
+        change(&mut app, "quiet-wiki", Some(false));
         assert!(!app.browser.saved.extensions.entries()[0].enabled);
         change(&mut app, "quiet-wiki", Some(true));
         assert!(app.browser.saved.extensions.entries()[0].enabled);
+    }
+
+    fn review_segments(app: &mut App, lookups: bool) {
+        let addon = Manifest::parse(crate::extensions::tools::DEV_FIXTURES[1]).expect("fixture");
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Loaded(Ok(Arc::new(
+            addon,
+        )))));
+        let token = app
+            .browser
+            .extension_review
+            .as_ref()
+            .expect("review")
+            .token
+            .clone();
+        assert!(
+            app.browser
+                .extension_review
+                .as_ref()
+                .is_some_and(|r| r.lookups)
+        );
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Lookups(
+            token.clone(),
+            lookups,
+        )));
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Install(token)));
+    }
+
+    #[test]
+    fn segment_markers_follow_the_install_review_switch() {
+        use crate::extensions::tools::{Inline, Rule};
+        let mut app = browser_tests::app();
+        let _ = app.browser_command(Command::Panel(Panel::Settings));
+        review_segments(&mut app, true);
+        let entry = &app.browser.saved.extensions.entries()[0];
+        assert!(entry.enabled);
+        assert_eq!(
+            app.browser.settings_search.revealed_section(),
+            Some(super::settings_search::Section::Extensions)
+        );
+        let mut origins: Vec<_> = entry
+            .grants
+            .iter()
+            .filter(|g| g.enabled && g.rule == Rule::Inline(Inline::Ask))
+            .map(|g| g.origin.as_str())
+            .collect();
+        origins.sort_unstable();
+        assert_eq!(
+            origins,
+            [
+                "https://m.youtube.com",
+                "https://www.youtube.com",
+                "https://youtube.com"
+            ]
+        );
+        assert!(
+            app.browser
+                .saved
+                .extensions
+                .plan()
+                .tools
+                .contains_key(&crate::extensions::tools::world("segment-skip"))
+        );
+
+        let mut app = browser_tests::app();
+        let _ = app.browser_command(Command::Panel(Panel::Settings));
+        review_segments(&mut app, false);
+        let entry = &app.browser.saved.extensions.entries()[0];
+        assert!(
+            entry.enabled && entry.grants.is_empty(),
+            "no lookups without consent"
+        );
+    }
+
+    #[test]
+    fn manage_extensions_opens_settings_at_the_extensions_section() {
+        use super::settings_search::{Section, SettingsCommand};
+        let mut app = browser_tests::app();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        let _ = app.browser_command(popup::manage_command());
+        assert!(app.settings_page_is_open());
+        assert_eq!(
+            app.browser.settings_search.revealed_section(),
+            Some(Section::Extensions)
+        );
+        let _ = app.browser_command(Command::Settings(SettingsCommand::Query("google".into())));
+        assert_eq!(app.browser.settings_search.revealed_section(), None);
+        let _ = app.browser_command(Command::Settings(SettingsCommand::Submit));
+        assert_eq!(
+            app.browser.settings_search.revealed_section(),
+            Some(Section::Browsing)
+        );
+        assert!(app.browser.settings_search.query.is_empty());
+        app.submit_browser_action(crate::webview_native::BrowserAction::Navigate(
+            "enzim://settings/passwords".into(),
+        ));
+        assert_eq!(
+            app.browser.saved.tabs[app.browser.saved.active].url,
+            "enzim://settings"
+        );
+        assert_eq!(
+            app.browser.settings_search.revealed_section(),
+            Some(Section::Passwords)
+        );
     }
 
     #[test]
@@ -637,8 +808,8 @@ mod tests {
             } else {
                 app.popup_window = true;
             }
-            change(&mut app, "quiet-wiki", Some(true));
-            assert!(!app.browser.saved.extensions.entries()[0].enabled);
+            change(&mut app, "quiet-wiki", Some(false));
+            assert!(app.browser.saved.extensions.entries()[0].enabled);
             change(&mut app, "quiet-wiki", None);
             assert_eq!(app.browser.saved.extensions.entries().len(), 1);
         }
@@ -656,8 +827,7 @@ mod tests {
         app.browser.private = false;
         install(&mut app, QUIET);
         assert_eq!(app.browser.saved.extensions.entries().len(), 1);
-        assert!(!app.browser.saved.extensions.entries()[0].enabled);
-        change(&mut app, "quiet-wiki", Some(true));
+        assert!(app.browser.saved.extensions.entries()[0].enabled);
         let state: Saved =
             serde_json::from_slice(&serde_json::to_vec(&app.browser.saved).expect("save"))
                 .expect("restore");

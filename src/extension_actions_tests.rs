@@ -55,6 +55,11 @@ fn suite() -> App {
             addon,
         )))));
         let token = app.browser.extension_review.as_ref().unwrap().token.clone();
+        // These tests make every site choice explicitly.
+        let _ = app.browser_command(Command::Extension(ExtensionCommand::Lookups(
+            token.clone(),
+            false,
+        )));
         let _ = app.browser_command(Command::Extension(ExtensionCommand::Install(token)));
     }
     assert_eq!(app.browser.saved.extensions.entries().len(), 10);
@@ -64,7 +69,7 @@ fn suite() -> App {
             .extensions
             .entries()
             .iter()
-            .all(|e| !e.enabled)
+            .all(|e| e.enabled && e.grants.is_empty())
     );
     for bytes in tools::DEV_FIXTURES {
         let m = Manifest::parse(bytes).unwrap();

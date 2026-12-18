@@ -245,11 +245,14 @@ impl App {
                 }
             }
             PromptCommand::ListType(letter) => {
-                if let Some(options) = &self.browser.options
-                    && let Some(index) = list_letter(options, self.browser.option_highlight, letter)
-                {
-                    self.browser.option_highlight = Some(index);
-                    return self.list_follow();
+                if let Some(options) = &self.browser.options {
+                    if let Some(index) = list_letter(options, self.browser.option_highlight, letter)
+                    {
+                        self.browser.option_highlight = Some(index);
+                        return self.list_follow();
+                    }
+                } else if self.settings_page_is_open() {
+                    return self.type_into_settings(letter);
                 }
             }
             PromptCommand::User(user) => {

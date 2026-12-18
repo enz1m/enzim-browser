@@ -60,6 +60,16 @@ fn control<'a>(
         .size(ButtonSize::Md)
         .into_element()
 }
+/// Opens Settings scrolled to the extensions it manages.
+pub(super) fn manage_command() -> Command {
+    Command::Settings(super::settings_search::SettingsCommand::Open(
+        super::settings_search::Section::Extensions,
+    ))
+}
+/// Opens the extension store in a new tab.
+pub(super) fn store_command() -> Command {
+    Command::Extension(ExtensionCommand::OpenStore)
+}
 fn gesture(target: &Target, click: Gesture) -> Command {
     Command::Extension(ExtensionCommand::Popup(target.clone(), click))
 }
@@ -489,10 +499,28 @@ impl App {
             let enabled = registry.entries().iter().filter(|e| e.enabled).count();
             head = surface::title(enabled);
             if enabled == 0 {
-                rows = rows.push(surface::note(
-                    "Add a tool in Settings, then review its permissions and enable it.",
-                    surface::Tone::Info,
-                ));
+                let installed = registry.entries().len();
+                let (title, detail) = if installed == 0 {
+                    (
+                        "No extensions yet".to_owned(),
+                        "Add tools for video, privacy and reading from the enzim extension store.",
+                    )
+                } else {
+                    (
+                        match installed {
+                            1 => "1 extension is off".to_owned(),
+                            n => format!("{n} extensions are off"),
+                        },
+                        "Turn them on in Settings, or find more in the extension store.",
+                    )
+                };
+                return surface::frame(
+                    head,
+                    surface::empty(title, detail, installed > 0),
+                    None,
+                    height,
+                    Default::default(),
+                );
             } else {
                 let query = popup.query.trim().to_lowercase();
                 let mut filtered = registry
@@ -538,7 +566,7 @@ impl App {
                         .iter()
                         .any(|g| g.enabled && Some(&g.origin) == site.as_ref());
                     let label = if !here {
-                        "Unavailable"
+                        "Not on this site"
                     } else if entry.pinned {
                         "Pinned"
                     } else if active {
@@ -559,12 +587,20 @@ impl App {
         surface::frame(
             head,
             rows.into(),
-            Some(control(
-                "Manage extensions",
-                "settings",
-                "extension-manage",
-                Command::Panel(Panel::Settings),
-            )),
+            Some(
+                iced::widget::row![
+                    control(
+                        "Manage extensions",
+                        "settings",
+                        "extension-manage",
+                        manage_command(),
+                    ),
+                    iced::widget::Space::new().width(iced::Length::Fill),
+                    control("Get more", "store", "extension-store", store_command()),
+                ]
+                .align_y(iced::Alignment::Center)
+                .into(),
+            ),
             height,
             Default::default(),
         )

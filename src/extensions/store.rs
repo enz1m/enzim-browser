@@ -442,11 +442,17 @@ impl Registry {
                 .ok_or("Extension missing.")?;
             old.manifest = (*p.manifest).clone();
         } else {
+            // A reviewed new install starts on. A reviewed change of authority
+            // drops the old site rules but keeps the on or off choice.
+            let enabled = next
+                .iter()
+                .find(|e| e.manifest.id == p.manifest.id)
+                .is_none_or(|old| old.enabled);
             next.retain(|e| e.manifest.id != p.manifest.id);
             next.push(Entry {
                 manifest: (*p.manifest).clone(),
                 store: Some(p.source.clone()),
-                enabled: false,
+                enabled,
                 pinned: false,
                 grants: vec![],
             });
@@ -495,13 +501,19 @@ pub(crate) mod tests {
             .install_store(&package, true, &Clock::default())
             .expect("install reviewed store package");
         assert!(registry.entries()[0].store.is_some());
-        assert!(!registry.entries()[0].enabled);
+        assert!(
+            registry.entries()[0].enabled,
+            "a reviewed install starts on"
+        );
         let id = package.manifest.id.clone();
         let revision = registry.revision().to_owned();
         registry
-            .change(&revision, &id, Some(true))
-            .expect("enable installed store package");
-        assert!(registry.entries()[0].enabled);
+            .change(&revision, &id, None)
+            .expect("remove store package");
+        registry
+            .install_store(&package, true, &Clock::default())
+            .expect("reinstall reviewed store package");
+        assert!(registry.entries()[0].enabled, "a reinstall starts on");
         let restored: Registry = serde_json::from_slice(
             &serde_json::to_vec(&registry).expect("serialize enabled store package"),
         )

@@ -173,6 +173,7 @@ impl App {
                     manifest: Arc::clone(m),
                     package: Some(p.clone()),
                     reset: update == Some(false),
+                    lookups: update.is_none() && offers_lookups(m),
                 });
             }
         }
@@ -220,14 +221,10 @@ mod tests {
         let token = app.browser.extension_review.as_ref().unwrap().token.clone();
         let _ = app.browser_command(Command::Extension(ExtensionCommand::Install(token)));
         assert!(app.browser.saved.extensions.entries()[0].store.is_some());
-        assert!(!app.browser.saved.extensions.entries()[0].enabled);
-        let revision = app.browser.saved.extensions.revision().to_owned();
-        let _ = app.browser_command(Command::Extension(ExtensionCommand::Change(
-            revision,
-            "archive-lens".into(),
-            Some(true),
-        )));
-        assert!(app.browser.saved.extensions.entries()[0].enabled);
+        assert!(
+            app.browser.saved.extensions.entries()[0].enabled,
+            "a reviewed store install starts on"
+        );
         let restored: Saved = serde_json::from_slice(
             &serde_json::to_vec(&app.browser.saved).expect("serialize enabled store entry"),
         )

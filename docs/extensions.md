@@ -25,9 +25,9 @@ scans a package directory. The production binary contains only the host.
    rules in a temporary WebKit cache. Status 2 means invalid input; status 1
    means a native check could not complete.
 2. In a regular window, open **Settings → Extensions → Open package…**. Select
-   a file in [examples/extensions](../examples/extensions). Confirm **Install disabled** after review. Newly added
-   extensions are **off**. Review the exact sites, actions and request
-   destinations before switching one on.
+   a file in [examples/extensions](../examples/extensions). Review the exact
+   sites, actions and request destinations, then confirm **Add extension**.
+   The review is the consent: a newly added extension is **on**.
 3. Reload open pages to observe the new policy. Use the same switch to
    disable it, or **Remove** to uninstall. To update without losing settings, open and review a strictly newer numeric version of the same ID with identical scope, permissions and actions. Names, manual presets and panel labels may change, but panel effects, targets and their ordering are immutable across updates. The fingerprint is not a signature. The profile stores a validated
    snapshot, not the path. Subsequent file edits cannot expand a grant.
@@ -166,11 +166,11 @@ and digest. Size and SHA-256 must match before reading the single stored
 manifest. Format 1 validation and a comparison with the signed permissions,
 sites, action and network destinations precede review.
 
-New installs start disabled. Unsigned local packages cannot replace store
+A reviewed new install starts on. Unsigned local packages cannot replace store
 entries. With store packages installed, one regular window checks daily and
 retries failed checks after an hour. A newer version from the same account,
 repository and owner with the same authority and publisher updates silently.
 Changes in scope or publisher name appear in Settings for fresh review.
-Confirming a changed scope clears grants and pins and leaves the new version
-off. A revoked entry is switched off, loses its grants and cannot be re-enabled.
+Confirming a changed scope clears grants and pins and keeps the extension's
+on or off state. A revoked entry is switched off, loses its grants and cannot be re-enabled.
 Removing it is still possible. Local extensions never join automatic updates.

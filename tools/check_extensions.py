@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix='enzim-extension-cli-') as scratch:
     check(EXAMPLES / 'login-shortcut.json', 0, 'No password access')
     for extension, title in (
         ('youtube-tools', 'Youtube+ 1.2'),
-        ('segment-skip', 'SkipSponsor 1.2'),
+        ('segment-skip', 'SkipSponsor 1.4'),
         ('image-lookup', 'Reverse Image Search 1.2'),
         ('banner-choices', 'Auto GDPR 1.2'),
         ('tab-gain', 'Volume Control 1.2'),

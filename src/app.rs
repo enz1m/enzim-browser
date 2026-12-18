@@ -272,11 +272,23 @@ impl App {
                 self.browser.address_suggestions_open,
                 self.welcome.is_some(),
                 self.browser.options.is_some(),
+                // Typing on the Settings page starts a settings search.
+                self.browser.panel == crate::browser::Panel::None && self.settings_page_is_open(),
             ))
             .filter_map(
-                |((target, modal, menu, address_suggestions, welcome, list), (window, message))| {
+                |(
+                    (target, modal, menu, address_suggestions, welcome, list, typing),
+                    (window, message),
+                )| {
                     (target == Some(window)
                         && (list
+                            || (typing
+                                && matches!(
+                                    message,
+                                    Message::Chrome(crate::browser::Command::Prompt(
+                                        crate::browser::prompts::PromptCommand::ListType(_)
+                                    ))
+                                ))
                             || !matches!(
                                 message,
                                 Message::Chrome(crate::browser::Command::Prompt(
@@ -542,7 +554,14 @@ impl App {
         if let crate::webview_native::BrowserAction::Navigate(url) = &action
             && let Some(page) = crate::browser::InternalPage::from_url(url)
         {
+            let section = crate::browser::settings_search::Section::from_url(url);
             self.show_internal_page(page);
+            if let Some(section) = section {
+                let task = self.settings_command(
+                    crate::browser::settings_search::SettingsCommand::Reveal(section),
+                );
+                self.pending_tasks.push(task);
+            }
             return;
         }
         if matches!(action, crate::webview_native::BrowserAction::Navigate(_)) {

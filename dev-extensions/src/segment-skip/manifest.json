@@ -2,7 +2,7 @@
   "enzim_manifest_version": 1,
   "id": "segment-skip",
   "name": "SkipSponsor",
-  "version": "1.2",
+  "version": "1.4",
   "permissions": [
     "toolbarAction"
   ],
