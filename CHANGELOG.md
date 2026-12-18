@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.50
+
+- Buttons and spelling languages use the UI font when the desktop font is unavailable.
+
 ## 0.1.49
 
 - Settings highlights only the result you choose, with a softer tint and more space around controls.
