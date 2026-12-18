@@ -34,7 +34,11 @@
     {
       "name": "browser",
       "buildsystem": "simple",
+      "build-options": {
+        "env": { "CARGO_BUILD_JOBS": "4" }
+      },
       "build-commands": [
+        "# Cap concurrent Rust compilers to leave memory for linking on smaller runners.",
         "cargo build --release --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
         "python3 packaging/flatpak/install-app.py --cargo-messages cargo-messages.jsonl --target enzim-browser",
         "python3 tools/prepare_bitwarden.py --offline --bundle-dir packaging/flatpak/bitwarden --install-prefix /app",
