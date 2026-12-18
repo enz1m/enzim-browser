@@ -3845,29 +3845,43 @@ impl App {
                             section(
                                 "Appearance",
                                 column![
-                                    enzui_widgets::preferences_row::enz_preferences_row(
-                                        "Tab layout"
-                                    )
-                                    .icon("panels-top-left")
-                                    .control(placement)
-                                    .accessory_width(300.0)
-                                    .label_min_width(130.0)
-                                    .into_element(),
-                                    enzui_widgets::preferences_row::enz_preferences_row(
-                                        "Sidebar position"
-                                    )
-                                    .icon("panel-left-right-dashed")
-                                    .control(side)
-                                    .accessory_width(190.0)
-                                    .into_element(),
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Tab layout",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Tab layout"
+                                        )
+                                        .icon("panels-top-left")
+                                        .control(placement)
+                                        .accessory_width(300.0)
+                                        .label_min_width(130.0)
+                                        .into_element()
+                                    ),
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Sidebar position",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Sidebar position"
+                                        )
+                                        .icon("panel-left-right-dashed")
+                                        .control(side)
+                                        .accessory_width(190.0)
+                                        .into_element()
+                                    ),
                                     settings_divider(),
-                                    enzui_widgets::preferences_row::enz_preferences_row(
-                                        "Colours, frame and sizes"
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Colours, frame and sizes",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Colours, frame and sizes"
+                                        )
+                                        .icon("palette")
+                                        .subtitle(
+                                            "Follow your enzUI theme until you change them here."
+                                        )
+                                        .action("Customise…", c(Command::Panel(Panel::Theme)))
+                                        .into_element()
                                     )
-                                    .icon("palette")
-                                    .subtitle("Follow your enzUI theme until you change them here.")
-                                    .action("Customise…", c(Command::Panel(Panel::Theme)))
-                                    .into_element()
                                 ]
                                 .spacing(4),
                             ),
@@ -3902,13 +3916,13 @@ impl App {
                 if show(S::Profiles) {
                     body = body.push(self.settings_anchor(S::Profiles, section(
                     "Browser profiles",
-                    enzui_widgets::preferences_row::enz_preferences_row(
+                    self.settings_row(S::Profiles, "Browser profiles", enzui_widgets::preferences_row::enz_preferences_row(
                         crate::browser_profile::name(),
                     )
                     .icon("users-round")
                     .subtitle("Separate spaces for your tabs, passwords, history and site data.")
                     .action("Choose profile…", c(Command::ChooseProfile))
-                    .into_element(),
+                    .into_element()),
                 )));
                 }
                 if show(S::Import) {
@@ -3917,15 +3931,19 @@ impl App {
                             S::Import,
                             section(
                                 "Bring your data",
-                                enzui_widgets::preferences_row::enz_preferences_row(
+                                self.settings_row(
+                                    S::Import,
                                     "Import browser data",
-                                )
-                                .icon("download")
-                                .subtitle(
-                                    "Firefox, Chrome, Zen, Brave and other compatible profiles",
-                                )
-                                .action("Import…", c(Command::Import(ImportCommand::Open)))
-                                .into_element(),
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Import browser data",
+                                    )
+                                    .icon("download")
+                                    .subtitle(
+                                        "Firefox, Chrome, Zen, Brave and other compatible profiles",
+                                    )
+                                    .action("Import…", c(Command::Import(ImportCommand::Open)))
+                                    .into_element(),
+                                ),
                             ),
                         ),
                     );
@@ -3936,12 +3954,16 @@ impl App {
                             S::SiteData,
                             section(
                                 "Website data",
-                                enzui_widgets::preferences_row::enz_preferences_row(
+                                self.settings_row(
+                                    S::SiteData,
                                     "Cookies and site data",
-                                )
-                                .icon("cookie")
-                                .action("Manage", c(Command::Cookies(CookieCommand::Open)))
-                                .into_element(),
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Cookies and site data",
+                                    )
+                                    .icon("cookie")
+                                    .action("Manage", c(Command::Cookies(CookieCommand::Open)))
+                                    .into_element(),
+                                ),
                             ),
                         ),
                     );
@@ -3952,39 +3974,43 @@ impl App {
                     column![
                         self.search_settings(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Middle-button autoscroll")
+                        self.settings_row(S::Browsing, "Middle-button autoscroll", enzui_widgets::preferences_row::enz_preferences_row("Middle-button autoscroll")
                             .icon("move-vertical")
                             .subtitle("Click the middle mouse button, then move up or down to scroll. Press Escape or click to stop.")
                             .switch(self.browser.saved.middle_autoscroll,|value|c(Command::Input(crate::browser_input::InputCommand::Enabled(value))))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
                         self.startup_settings(),
                         settings_divider(),
-                        self.download_settings(),
+                        self.settings_row(S::Browsing, "Save downloads to", self.download_settings()),
                         settings_divider(),
-                        self.download_place_settings(),
+                        self.settings_row(S::Browsing, "Ask where to save each download", self.download_place_settings()),
                         settings_divider(),
                         self.spelling_settings(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Bookmarks bar")
+                        self.settings_row(S::Browsing, "Bookmarks bar", enzui_widgets::preferences_row::enz_preferences_row("Bookmarks bar")
                             .icon("bookmark")
                             .subtitle("A row under the toolbar with the bookmarks kept in no folder, and the folders. Ctrl+Shift+B shows and hides it.")
                             .switch(self.browser.saved.bookmarks_bar, |_| c(Command::Bookmarks(BookmarkCommand::Bar)))
-                            .into_element()
+                            .into_element())
                     ]
                     .spacing(4),
                 )));
                 }
                 if show(S::Memory) {
-                    body = body.push(
-                        self.settings_anchor(S::Memory, section("Memory", self.memory_settings())),
-                    );
+                    body = body.push(self.settings_anchor(
+                        S::Memory,
+                        section(
+                            "Memory",
+                            self.settings_row(S::Memory, "Background tabs", self.memory_settings()),
+                        ),
+                    ));
                 }
                 if show(S::Documents) {
                     body = body.push(self.settings_anchor(S::Documents, section(
                     "Documents & privacy",
                     column![
-                        enzui_widgets::preferences_row::enz_preferences_row(
+                        self.settings_row(S::Documents, "Preview PDFs automatically", enzui_widgets::preferences_row::enz_preferences_row(
                             "Preview PDFs automatically"
                         )
                         .icon("file-text")
@@ -3992,24 +4018,24 @@ impl App {
                         .switch(!self.browser.saved.external_pdfs, |value| c(
                             Command::ExternalPdfs(!value)
                         ))
-                        .into_element(),
+                        .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Browsing history")
+                        self.settings_row(S::Documents, "Browsing history", enzui_widgets::preferences_row::enz_preferences_row("Browsing history")
                             .icon("history")
                             .action("Manage", c(Command::Panel(Panel::History)))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
+                        self.settings_row(S::Documents, "Open local network addresses without asking", enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
                             .icon("house-wifi")
                             .subtitle("Addresses like 192.168.1.10 or nas.local open directly when you go to them or follow a link on your network. Websites and other apps still ask.")
                             .switch(self.browser.saved.local_without_asking, |value| c(Command::LocalWithoutAsking(value)))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
+                        self.settings_row(S::Documents, "Site permissions", enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
                             .icon("shield")
                             .subtitle("Review and reset remembered website permissions.")
                             .action("Manage", c(Command::Panel(Panel::PermissionSettings)))
-                            .into_element()
+                            .into_element())
                     ]
                     .spacing(4),
                 )));

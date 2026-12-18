@@ -176,14 +176,18 @@ impl App {
         .width(180)
         .into_element();
         let body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("Protection level")
-                .icon("shield-check")
-                .subtitle(
-                    "Balanced for everyday browsing; Strict also blocks first-party requests."
-                )
-                .control(select)
-                .accessory_width(180.)
-                .into_element()
+            self.settings_row(
+                crate::browser::settings_search::Section::Protection,
+                "Protection level",
+                enzui_widgets::preferences_row::enz_preferences_row("Protection level")
+                    .icon("shield-check")
+                    .subtitle(
+                        "Balanced for everyday browsing; Strict also blocks first-party requests."
+                    )
+                    .control(select)
+                    .accessory_width(180.)
+                    .into_element()
+            )
         ]
         .spacing(12);
         enzui_widgets::preferences_group::enz_preferences_group(body)

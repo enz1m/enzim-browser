@@ -2412,11 +2412,17 @@ impl App {
         if self.browser.library != Some(InternalPage::Passwords) {
             return password_section(
                 "Passwords",
-                enzui_widgets::preferences_row::enz_preferences_row("Passwords and authenticators")
+                self.settings_row(
+                    crate::browser::settings_search::Section::Passwords,
+                    "Passwords and authenticators",
+                    enzui_widgets::preferences_row::enz_preferences_row(
+                        "Passwords and authenticators",
+                    )
                     .icon("key-round")
                     .subtitle("Manage saved logins, connected accounts and autofill preferences.")
                     .action("Manage", message(CredentialCommand::Open))
                     .into_element(),
+                ),
             );
         }
         if !state.provider_preferences {

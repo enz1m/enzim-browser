@@ -212,26 +212,34 @@ impl App {
                 body = body.push(settings_divider());
             }
             body = body.push(
-                enzui_widgets::preferences_row::enz_preferences_row(title)
-                    .icon(symbol)
-                    .subtitle(detail)
-                    .switch(value, move |_| {
-                        c(Command::Privacy(PrivacyCommand::Toggle(key)))
-                    })
-                    .enabled(key != "drm" || crate::privacy::encrypted_media_available())
-                    .into_element(),
+                self.settings_row(
+                    crate::browser::settings_search::Section::Privacy,
+                    title,
+                    enzui_widgets::preferences_row::enz_preferences_row(title)
+                        .icon(symbol)
+                        .subtitle(detail)
+                        .switch(value, move |_| {
+                            c(Command::Privacy(PrivacyCommand::Toggle(key)))
+                        })
+                        .enabled(key != "drm" || crate::privacy::encrypted_media_available())
+                        .into_element(),
+                ),
             );
         }
         if !crate::privacy::encrypted_media_available() {
             body = body.push(text("Encrypted media is unavailable in this runtime. Widevine and PlayReady are not supported.").size(12).color(self.look().palette.text_muted));
         }
         body = body.push(settings_divider());
-        body = body.push(crate::user_agent::picker(
-            &p.user_agent,
-            p.custom_agent,
-            false,
-            "settings-user-agent",
-            |change| c(Command::Privacy(PrivacyCommand::Identity(change))),
+        body = body.push(self.settings_row(
+            crate::browser::settings_search::Section::Privacy,
+            "User agent",
+            crate::user_agent::picker(
+                &p.user_agent,
+                p.custom_agent,
+                false,
+                "settings-user-agent",
+                |change| c(Command::Privacy(PrivacyCommand::Identity(change))),
+            ),
         ));
         body=body.push(text("User-agent changes do not change the rendering engine or hide your browser fingerprint.").size(12));
         section("Privacy and website compatibility", body)

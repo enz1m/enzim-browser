@@ -26,12 +26,16 @@ impl App {
         .width(260)
         .into_element();
         let mut body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("On startup")
-                .icon("power")
-                .subtitle("Choose what opens when the browser restarts.")
-                .control(select)
-                .accessory_width(280.)
-                .into_element()
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "On startup",
+                enzui_widgets::preferences_row::enz_preferences_row("On startup")
+                    .icon("power")
+                    .subtitle("Choose what opens when the browser restarts.")
+                    .control(select)
+                    .accessory_width(280.)
+                    .into_element()
+            )
         ]
         .spacing(8);
         if mode == 2 {
@@ -75,16 +79,16 @@ impl App {
         .width(190)
         .into_element();
         let mut body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("Search engine")
+            self.settings_row(crate::browser::settings_search::Section::Browsing, "Search engine", enzui_widgets::preferences_row::enz_preferences_row("Search engine")
                 .icon("search")
                 .control(selector)
                 .accessory_width(190.0)
-                .into_element(),
-            enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
+                .into_element()),
+            self.settings_row(crate::browser::settings_search::Section::Browsing, "Search suggestions", enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
                 .icon("message-circle")
                 .subtitle("Send search text to your search provider for suggestions, where supported. Off in private windows.")
                 .switch(self.browser.saved.search.suggestions, |value| c(Command::SearchSuggestionsEnabled(value)))
-                .into_element(),
+                .into_element()),
             container(row![Space::new().width(Length::Fill),
                 enzui_widgets::button::enz_button("Add custom engine", c(Command::ToggleEngineEditor))
                     .icon("plus").kind(enzui_widgets::button::ButtonKind::Quiet)

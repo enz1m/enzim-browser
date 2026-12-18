@@ -1130,11 +1130,11 @@ impl crate::App {
         let a = &self.assistant;
         let p = &self.look().palette;
         let mut body = column![
-            enz_preferences_row("Assistant")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Assistant", enz_preferences_row("Assistant")
                 .icon("ai.assistant")
                 .subtitle("A chat beside the page that can read and use your tabs. Off, it takes no memory or connection.")
                 .switch(s.enabled, |on| m(Msg::Set(Change::Enabled(on))))
-                .into_element()
+                .into_element())
         ]
         .spacing(4);
         if !s.enabled {
@@ -1144,33 +1144,37 @@ impl crate::App {
                 .into_element();
         }
         body = body.push(
-            enz_preferences_row("Prefer system AI")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Prefer system AI", enz_preferences_row("Prefer system AI")
                 .icon("ai.assistant")
                 .subtitle("Use the on-device text model when enzimOS makes it available. Otherwise, use your selected model service.")
                 .switch(s.prefer_system_ai, |on| m(Msg::Set(Change::PreferSystemAi(on))))
-                .into_element(),
+                .into_element()),
         );
         body = body.push(self.assistant_services(p));
         body = body.push(
-            enz_preferences_row("System prompt")
-                .icon("scroll-text")
-                .subtitle(if s.system_prompt.trim().is_empty() {
-                    "What the assistant is told before every chat: the browser's own."
-                } else {
-                    "What the assistant is told before every chat: your own."
-                })
-                .action("Edit…", m(Msg::EditPrompt))
-                .into_element(),
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "System prompt",
+                enz_preferences_row("System prompt")
+                    .icon("scroll-text")
+                    .subtitle(if s.system_prompt.trim().is_empty() {
+                        "What the assistant is told before every chat: the browser's own."
+                    } else {
+                        "What the assistant is told before every chat: your own."
+                    })
+                    .action("Edit…", m(Msg::EditPrompt))
+                    .into_element(),
+            ),
         );
         body = body.push(
-            enz_preferences_row("Memory")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Assistant memory", enz_preferences_row("Memory")
                 .icon("brain")
                 .subtitle(format!(
                     "Lets the assistant keep short notes about you between chats (up to {} characters, kept in this profile) and search your saved chats.",
                     super::memory::LIMIT
                 ))
                 .switch(s.memory, |on| m(Msg::Set(Change::Memory(on))))
-                .into_element(),
+                .into_element()),
         );
         if s.memory {
             let muted = p.text_muted;
@@ -1213,19 +1217,23 @@ impl crate::App {
             body = body.push(notes);
         }
         body = body.push(
-            enz_preferences_row("Access to pages")
-                .icon("shield-check")
-                .subtitle(access_help(s.access))
-                .control(self.access_picker("assistant-access-settings", false))
-                .accessory_width(190.0)
-                .into_element(),
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "Access to pages",
+                enz_preferences_row("Access to pages")
+                    .icon("shield-check")
+                    .subtitle(access_help(s.access))
+                    .control(self.access_picker("assistant-access-settings", false))
+                    .accessory_width(190.0)
+                    .into_element(),
+            ),
         );
         body = body.push(
-            enz_preferences_row("Link previews")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Link previews", enz_preferences_row("Link previews")
                 .icon("link")
                 .subtitle("Offer a preview of pages the assistant links; a site sees a plain request when you ask for its preview.")
                 .switch(s.link_previews, |on| m(Msg::Set(Change::LinkPreviews(on))))
-                .into_element(),
+                .into_element()),
         );
         let center = super::mcp::program("enzui-mcp").is_some();
         let enrolled = super::mcp::credential_path().is_file();
@@ -1254,7 +1262,11 @@ impl crate::App {
         } else {
             apps
         };
-        body = body.push(apps.into_element());
+        body = body.push(self.settings_row(
+            crate::browser::settings_search::Section::Assistant,
+            "Use other apps",
+            apps.into_element(),
+        ));
         if !matches!(
             self.browser.saved.layout,
             crate::browser::Layout::Sidebar | crate::browser::Layout::Icons
@@ -1270,12 +1282,16 @@ impl crate::App {
             .tab_id_prefix("assistant-side")
             .into_element();
             body = body.push(
-                enz_preferences_row("Panel position")
-                    .icon("panel-left-right-dashed")
-                    .subtitle("With a sidebar, the panel takes the other side.")
-                    .control(side)
-                    .accessory_width(190.0)
-                    .into_element(),
+                self.settings_row(
+                    crate::browser::settings_search::Section::Assistant,
+                    "Panel position",
+                    enz_preferences_row("Panel position")
+                        .icon("panel-left-right-dashed")
+                        .subtitle("With a sidebar, the panel takes the other side.")
+                        .control(side)
+                        .accessory_width(190.0)
+                        .into_element(),
+                ),
             );
         }
         enzui_widgets::preferences_group::enz_preferences_group(body)

@@ -380,14 +380,14 @@ pub(crate) fn search(query: &str, extra: &[(Section, String)], private: bool) ->
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
     pub(crate) query: String,
-    revealed: Option<(Section, u64)>,
+    revealed: Option<(Section, Option<String>)>,
     generation: u64,
 }
 
 impl State {
     #[cfg(test)]
     pub(crate) fn revealed_section(&self) -> Option<Section> {
-        self.revealed.map(|(section, _)| section)
+        self.revealed.as_ref().map(|(section, _)| *section)
     }
 }
 
@@ -395,6 +395,7 @@ impl State {
 pub(crate) enum SettingsCommand {
     Query(String),
     Submit,
+    Choose(Section, String),
     Reveal(Section),
     Open(Section),
     Fade(u64),
@@ -412,12 +413,17 @@ fn scroll_to_section(section: Section) -> Task<Message> {
         target: Id,
         page_top: Option<f32>,
         target_top: Option<f32>,
+        selected: Option<Rectangle>,
+        height: f32,
     }
     impl Operation for Find {
         fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
             operate(self);
         }
         fn container(&mut self, id: Option<&Id>, bounds: Rectangle, _viewport: &Rectangle) {
+            if id == Some(&Id::new("settings-selected-row")) {
+                self.selected.get_or_insert(bounds);
+            }
             if id == Some(&self.target) && self.target_top.is_none() {
                 self.target_top = Some(bounds.y);
             }
@@ -432,6 +438,7 @@ fn scroll_to_section(section: Section) -> Task<Message> {
         ) {
             if id == Some(&self.page) {
                 self.page_top = Some(bounds.y);
+                self.height = bounds.height;
             }
         }
         fn finish(&self) -> Outcome<()> {
@@ -441,7 +448,13 @@ fn scroll_to_section(section: Section) -> Task<Message> {
                         self.page.clone(),
                         iced::widget::scrollable::AbsoluteOffset {
                             x: None,
-                            y: Some((target - page - 28.0).max(0.0)),
+                            y: Some({
+                                let top = self
+                                    .selected
+                                    .filter(|row| row.y + row.height - target + 56. > self.height)
+                                    .map_or(target, |row| row.y);
+                                (top - page - 28.0).max(0.0)
+                            }),
                         },
                         iced::widget::operation::Animation::Instant,
                     ),
@@ -455,6 +468,8 @@ fn scroll_to_section(section: Section) -> Task<Message> {
         target: section.anchor(),
         page_top: None,
         target_top: None,
+        selected: None,
+        height: 0.,
     })
     .discard()
 }
@@ -507,12 +522,12 @@ impl App {
         self.focus_settings_search()
     }
 
-    fn reveal_section(&mut self, section: Section) -> Task<Message> {
+    fn reveal_section(&mut self, section: Section, title: Option<String>) -> Task<Message> {
         let state = &mut self.browser.settings_search;
         state.query.clear();
         state.generation = state.generation.wrapping_add(1);
         let generation = state.generation;
-        state.revealed = Some((section, generation));
+        state.revealed = Some((section, title));
         Task::batch([
             scroll_to_section(section),
             Task::perform(
@@ -531,16 +546,14 @@ impl App {
                 }
                 Task::none()
             }
-            SettingsCommand::Submit => match self.settings_hits().first() {
-                Some(hit) => {
-                    let section = hit.section;
-                    self.reveal_section(section)
-                }
+            SettingsCommand::Choose(section, title) => self.reveal_section(section, Some(title)),
+            SettingsCommand::Submit => match self.settings_hits().into_iter().next() {
+                Some(hit) => self.reveal_section(hit.section, Some(hit.title)),
                 None => Task::none(),
             },
             SettingsCommand::Reveal(section) => {
                 if self.settings_page_is_open() {
-                    self.reveal_section(section)
+                    self.reveal_section(section, None)
                 } else {
                     Task::none()
                 }
@@ -550,11 +563,11 @@ impl App {
                     return Task::none();
                 }
                 self.open_internal_page(InternalPage::Settings);
-                self.reveal_section(section)
+                self.reveal_section(section, None)
             }
             SettingsCommand::Fade(generation) => {
                 let state = &mut self.browser.settings_search;
-                if state.revealed.is_some_and(|(_, g)| g == generation) {
+                if state.generation == generation {
                     state.revealed = None;
                 }
                 Task::none()
@@ -592,6 +605,39 @@ impl App {
             || hits.iter().any(|h| h.section == section)
     }
 
+    pub(crate) fn settings_row<'a>(
+        &self,
+        section: Section,
+        title: &str,
+        content: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let state = &self.browser.settings_search;
+        let selected = state
+            .revealed
+            .as_ref()
+            .is_some_and(|(s, row)| *s == section && row.as_deref() == Some(title));
+        let matched = !state.query.trim().is_empty() && {
+            let keywords = SETTINGS
+                .iter()
+                .find(|setting| setting.section == section && setting.title == title)
+                .map_or(&[][..], |setting| setting.keywords);
+            rank(&state.query, section, title, keywords).is_some()
+        };
+        let mut row = container(content).width(Length::Fill);
+        if selected {
+            row = row.id(Id::new("settings-selected-row"));
+        }
+        row.style(move |theme| {
+            let p = palette(theme);
+            iced::widget::container::Style {
+                background: (matched || selected).then(|| p.accent_soft.into()),
+                border: iced::border::rounded(8.),
+                ..Default::default()
+            }
+        })
+        .into()
+    }
+
     /// Gives a section its scroll anchor, and a ring while a jump reveals it.
     pub(crate) fn settings_anchor<'a>(
         &self,
@@ -602,7 +648,8 @@ impl App {
             .browser
             .settings_search
             .revealed
-            .is_some_and(|(s, _)| s == section);
+            .as_ref()
+            .is_some_and(|(s, _)| *s == section);
         container(content)
             .id(section.anchor())
             // Every section keeps the ring's width, so a reveal moves nothing.
@@ -697,7 +744,10 @@ impl App {
                     ]
                     .spacing(10)
                     .align_y(iced::Alignment::Center),
-                    c(Command::Settings(SettingsCommand::Reveal(hit.section))),
+                    c(Command::Settings(SettingsCommand::Choose(
+                        hit.section,
+                        hit.title.clone(),
+                    ))),
                 )
                 .width(Length::Fill)
                 .padding(iced::Padding {
@@ -733,6 +783,31 @@ mod tests {
             .into_iter()
             .next()
             .unwrap_or_else(|| panic!("no result for {query}"))
+    }
+
+    #[test]
+    fn choosing_a_result_marks_only_that_row_until_fade() {
+        let mut app = browser_tests::app();
+        let _ = app.settings_command(SettingsCommand::Query("google".into()));
+        let _ = app.settings_command(SettingsCommand::Submit);
+        let state = &app.browser.settings_search;
+        assert_eq!(
+            state.revealed,
+            Some((Section::Browsing, Some("Search engine".into())))
+        );
+        let generation = state.generation;
+        let _ = app.settings_command(SettingsCommand::Choose(
+            Section::Browsing,
+            "Bookmarks bar".into(),
+        ));
+        let _ = app.settings_command(SettingsCommand::Fade(generation));
+        let state = &app.browser.settings_search;
+        assert_eq!(
+            state.revealed,
+            Some((Section::Browsing, Some("Bookmarks bar".into())))
+        );
+        let _ = app.settings_command(SettingsCommand::Fade(state.generation));
+        assert!(app.browser.settings_search.revealed.is_none());
     }
 
     #[test]

@@ -418,15 +418,15 @@ impl App {
         use iced::widget::{column, text};
         let registry = &self.browser.saved.extensions;
         let mut rows = column![
-            enz_preferences_row("Extension store")
+            self.settings_row(crate::browser::settings_search::Section::Extensions, "Extension store", enz_preferences_row("Extension store")
                 .icon("puzzle")
                 .action("Browse store", c(Command::Visit(store::SITE.into())))
-                .into_element(),
-            enz_preferences_row("Local extensions")
+                .into_element()),
+            self.settings_row(crate::browser::settings_search::Section::Extensions, "Local extensions", enz_preferences_row("Local extensions")
                 .id(iced::widget::Id::new("extensions-add"))
                 .icon("puzzle")
                 .action("Open package…", message(ExtensionCommand::Choose))
-                .into_element(),
+                .into_element()),
             text("Each extension shows its sites and actions before you add it, and is on once added. Extensions work in regular tabs, not in containers or private windows.").size(13),
         ].spacing(8);
         if self.browser.store_request.is_some() {
@@ -549,9 +549,15 @@ impl App {
         }
         if registry.is_empty() {
             rows = rows.push(
-                text("No extensions installed. Browse the store, or choose a local package to see its permissions first.")
-                    .size(13),
+                self.settings_row(crate::browser::settings_search::Section::Extensions, "Installed extensions", text("No extensions installed. Browse the store, or choose a local package to see its permissions first.")
+                    .size(13).into()),
             );
+        } else {
+            rows = rows.push(self.settings_row(
+                crate::browser::settings_search::Section::Extensions,
+                "Installed extensions",
+                text("Installed extensions").size(14).into(),
+            ));
         }
         for entry in registry.entries() {
             let manifest = &entry.manifest;
@@ -561,17 +567,21 @@ impl App {
             rows = rows.push(settings_divider()).push(
                 iced::widget::row![
                     manifest.icon_source().into_element(20.),
-                    enz_preferences_row(manifest.name.clone())
-                        .id(iced::widget::Id::from(format!("extensions-toggle-{id}")))
-                        .subtitle(format!("{} · v{}", manifest.id, manifest.version))
-                        .switch(entry.enabled, move |enabled| {
-                            message(ExtensionCommand::Change(
-                                revision.clone(),
-                                id.clone(),
-                                Some(enabled),
-                            ))
-                        })
-                        .into_element()
+                    self.settings_row(
+                        crate::browser::settings_search::Section::Extensions,
+                        &manifest.name,
+                        enz_preferences_row(manifest.name.clone())
+                            .id(iced::widget::Id::from(format!("extensions-toggle-{id}")))
+                            .subtitle(format!("{} · v{}", manifest.id, manifest.version))
+                            .switch(entry.enabled, move |enabled| {
+                                message(ExtensionCommand::Change(
+                                    revision.clone(),
+                                    id.clone(),
+                                    Some(enabled),
+                                ))
+                            })
+                            .into_element()
+                    )
                 ]
                 .align_y(iced::Alignment::Center)
                 .spacing(6),
