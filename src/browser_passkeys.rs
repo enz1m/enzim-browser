@@ -373,7 +373,7 @@ impl App {
         match &pending.stage {
             Stage::Looking if !state.unlocked && !state.busy => {
                 body = body.push(
-                    text("Unlock your passwords to continue.")
+                    text(crate::i18n::tr("browser-unlock-your-passwords-to-continue"))
                         .size(14)
                         .color(palette(&self.theme()).text_muted),
                 );
@@ -381,12 +381,12 @@ impl App {
                 actions = actions.push(cancel());
             }
             Stage::Looking | Stage::Working(_) => {
-                body = body.push(text("One moment…").size(14));
+                body = body.push(text(crate::i18n::tr("browser-one-moment")).size(14));
                 actions = actions.push(cancel());
             }
             Stage::Missing => {
                 body = body.push(
-                    text("No passkey for this website is saved in your password manager.").size(14),
+                    text(crate::i18n::tr("browser-no-passkey-for-this-website-is-saved-in-your-pas")).size(14),
                 );
                 actions = actions.push(action(
                     "Close",

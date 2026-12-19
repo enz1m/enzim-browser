@@ -231,7 +231,7 @@ impl App {
         let mut bar = row![].spacing(GAP).align_y(iced::Alignment::Center);
         if items.is_empty() {
             bar = bar.push(
-                text("Bookmarks you keep in no folder stand here.")
+                text(crate::i18n::tr("browser-bookmarks-you-keep-in-no-folder-stand-here"))
                     .size(12)
                     .style(|theme| iced::widget::text::Style {
                         color: Some(palette(theme).text_muted),

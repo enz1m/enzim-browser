@@ -7,14 +7,14 @@ impl App {
             let palette = &self.look().palette;
             let body = column![
                 glyph("shield-alert", 38.),
-                text("WebKit could not start")
+                text(crate::i18n::tr("browser-webkit-could-not-start"))
                     .size(28)
                     .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold,
                     )),
                 text(reason).size(14).color(palette.text_muted),
-                text("Restart Browser to run the renderer check again.")
+                text(crate::i18n::tr("browser-restart-browser-to-run-the-renderer-check-again"))
                     .size(14)
                     .color(palette.text_muted),
             ]
@@ -129,10 +129,10 @@ impl App {
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
         let retry = if history.is_some() {
-            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload)
+            enzui_widgets::button::enz_button(crate::i18n::tr("browser-return-to-page"), Message::BrowserReload)
                 .icon("arrow-right")
         } else {
-            enzui_widgets::button::enz_button("Try again", Message::BrowserGo).icon("rotate-cw")
+            enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo).icon("rotate-cw")
         };
         body = body.push(
             row![
@@ -146,7 +146,7 @@ impl App {
         if let Some((target, _)) = local_target {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
-                text("Allows this destination in this container while a tab shows it.")
+                text(crate::i18n::tr("browser-allows-this-destination-in-this-container-while"))
                     .size(12)
                     .color(p.text_muted),
             ]
@@ -170,7 +170,7 @@ impl App {
             && (error.contains("Cleartext") || error.contains("cleartext"))
         {
             body = body.push(
-                text("This address uses HTTP. Try its HTTPS address if one is available.")
+                text(crate::i18n::tr("browser-this-address-uses-http-try-its-https-address-if"))
                     .size(13)
                     .color(p.text_muted),
             );
@@ -184,7 +184,7 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("shield-alert", 38.),
-            text("This connection is not private").size(28).font(
+            text(crate::i18n::tr("browser-this-connection-is-not-private")).size(28).font(
                 enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -196,7 +196,7 @@ impl App {
             .size(14)
             .color(p.text_muted),
             row![
-                enzui_widgets::button::enz_button("Try again", Message::BrowserGo)
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo)
                     .icon("rotate-cw")
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
@@ -209,7 +209,7 @@ impl App {
                     "arrow-right",
                     Command::TrustCertificate
                 ),
-                text("Only for a site or device you know, such as one on your own network. Applies to every tab that shares this site data until Browser quits.")
+                text(crate::i18n::tr("browser-only-for-a-site-or-device-you-know-such-as-one-o"))
                     .size(12)
                     .color(p.text_muted),
             ]
@@ -225,7 +225,7 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("circle-alert", 38.),
-            text("This page stopped working")
+            text(crate::i18n::tr("browser-this-page-stopped-working"))
                 .size(28)
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
@@ -239,7 +239,7 @@ impl App {
             .size(14)
             .color(p.text_muted),
             row![
-                enzui_widgets::button::enz_button("Reload", Message::BrowserReload)
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-reload"), Message::BrowserReload)
                     .icon("rotate-cw")
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element()

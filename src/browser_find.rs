@@ -18,7 +18,7 @@ impl App {
             |q| c(Command::Find(q)),
         )
         .id(iced::advanced::widget::Id::new("page-find"))
-        .aria_label("Find in page")
+        .aria_label(crate::i18n::tr("browser-find-in-page"))
         .leading(glyph("search", 15.))
         .on_submit(c(Command::FindNext(false)))
         .into_element();
@@ -51,8 +51,8 @@ impl App {
                 28.,
                 14.
             ),
-            enzui_widgets::button::enz_button("Done", c(Command::Dismiss))
-                .aria_label("Close find")
+            enzui_widgets::button::enz_button(crate::i18n::tr("browser-done"), c(Command::Dismiss))
+                .aria_label(crate::i18n::tr("browser-close-find"))
                 .kind(enzui_widgets::button::ButtonKind::Quiet)
                 .size(enzui_widgets::button::ButtonSize::Sm)
                 .into_element()

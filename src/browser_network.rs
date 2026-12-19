@@ -215,10 +215,10 @@ impl App {
                         );
                     }
                     if values.is_empty() {
-                        headers = headers.push(text("No allowlisted fields reported.").size(12));
+                        headers = headers.push(text(crate::i18n::tr("browser-no-allowlisted-fields-reported")).size(12));
                     }
                 } else {
-                    headers = headers.push(text("Unavailable").size(12));
+                    headers = headers.push(text(crate::i18n::tr("browser-unavailable")).size(12));
                 }
                 details = details.push(section(label, headers));
             }
@@ -234,7 +234,7 @@ impl App {
             .leading(glyph("search", 12.))
             .quiet(true)
             .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .aria_label("Filter network requests")
+            .aria_label(crate::i18n::tr("browser-filter-network-requests"))
             .into_element();
         let labels: Vec<String> = [
             "All types",
@@ -258,11 +258,11 @@ impl App {
         .selected_index(Some(state.kind))
         .on_select_index(|index| c(Command::Network(NetworkCommand::Kind(index))))
         .id_prefix("network-type")
-        .aria_label("Network resource type")
+        .aria_label(crate::i18n::tr("browser-network-resource-type"))
         .width(108)
         .into_element();
         let failed = iced::widget::checkbox(state.failed_only)
-            .label("Errors")
+            .label(crate::i18n::tr("browser-errors"))
             .size(12)
             .text_size(11)
             .on_toggle(|on| c(Command::Network(NetworkCommand::Failed(on))));
@@ -298,15 +298,15 @@ impl App {
         let mut entries = column![].spacing(0);
         let compact = self.content_width() < 620.;
         let mut header = row![
-            text("Resource").size(11).width(Length::Fill),
-            text("Status").size(11).width(54),
-            text("Time").size(11).width(72)
+            text(crate::i18n::tr("browser-resource")).size(11).width(Length::Fill),
+            text(crate::i18n::tr("browser-status")).size(11).width(54),
+            text(crate::i18n::tr("browser-time")).size(11).width(72)
         ]
         .spacing(8);
         if !compact {
             header = header
                 .push(text("MIME").size(11).width(120))
-                .push(text("Length").size(11).width(80));
+                .push(text(crate::i18n::tr("browser-length")).size(11).width(80));
         }
         entries = entries
             .push(container(header).padding([6, 8]))
@@ -398,7 +398,7 @@ impl App {
                 container(
                     column![
                         glyph("network", 24.),
-                        text("Reload this page to capture native requests.").size(13)
+                        text(crate::i18n::tr("browser-reload-this-page-to-capture-native-requests")).size(13)
                     ]
                     .spacing(10),
                 )

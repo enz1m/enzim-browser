@@ -227,7 +227,7 @@ impl State {
                 details = details.push(choices);
             }
             details = details.push(
-                text("Your address bar searches and new-tab searches will use this choice.")
+                text(crate::i18n::tr("browser-your-address-bar-searches-and-new-tab-searches-w"))
                     .size(12)
                     .color(p.text_muted),
             );
@@ -252,7 +252,7 @@ impl State {
             details = details.push(
                 enzui_widgets::preferences_row::enz_preferences_row("Request blocking")
                     .icon("shield")
-                    .subtitle("Balanced preserves compatibility. Strict uses stronger filtering.")
+                    .subtitle(crate::i18n::tr("browser-balanced-preserves-compatibility-strict-uses-str"))
                     .control(control)
                     .accessory_width(160.)
                     .tokens(compact_row())
@@ -260,8 +260,8 @@ impl State {
             );
             details = details.push(
                 column![
-                    text("Additional controls").size(14),
-                    text("Choose these separately from the blocking level.")
+                    text(crate::i18n::tr("browser-additional-controls")).size(14),
+                    text(crate::i18n::tr("browser-choose-these-separately-from-the-blocking-level"))
                         .size(12)
                         .color(p.text_muted),
                 ]
@@ -370,10 +370,10 @@ impl State {
             };
             details = details.push(text(explanation).size(14).color(p.text_muted));
             if self.passwords == 1 {
-                details=details.push(enzui_widgets::preferences_row::enz_preferences_row("Unlock with my desktop keyring").subtitle("Keep the encrypted vault here and remember its unlock key on this desktop.").switch(self.desktop_unlock,|value|message(Command::Toggle("desktop",value))).into_element());
+                details=details.push(enzui_widgets::preferences_row::enz_preferences_row("Unlock with my desktop keyring").subtitle(crate::i18n::tr("browser-keep-the-encrypted-vault-here-and-remember-its-u")).switch(self.desktop_unlock,|value|message(Command::Toggle("desktop",value))).into_element());
             }
             details = details.push(
-                text("You can add more password managers later in Settings.")
+                text(crate::i18n::tr("browser-you-can-add-more-password-managers-later-in-sett"))
                     .size(13)
                     .color(p.text_muted),
             );

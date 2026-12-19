@@ -274,8 +274,8 @@ impl App {
                         super::inspector::InspectCommand::Pick
                     }))
                 )
-                .aria_label("Pick an element")
-                .tooltip("Pick an element")
+                .aria_label(crate::i18n::tr("browser-pick-an-element"))
+                .tooltip(crate::i18n::tr("browser-pick-an-element"))
                 .size(28., 14.)
                 .active(state.inspector.picking)
                 .into_element(),
@@ -326,7 +326,7 @@ impl App {
         .leading(glyph("search", 12.))
         .quiet(true)
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .aria_label("Filter console messages")
+        .aria_label(crate::i18n::tr("browser-filter-console-messages"))
         .into_element();
         let levels = vec![
             "All levels".into(),
@@ -341,13 +341,13 @@ impl App {
             |_| c(Command::Dev(DevCommand::Level(0))),
         )
         .id_prefix("console-level")
-        .aria_label("Console message level")
+        .aria_label(crate::i18n::tr("browser-console-message-level"))
         .selected_index(Some(state.level))
         .on_select_index(|index| c(Command::Dev(DevCommand::Level(index))))
         .width(104)
         .into_element();
         let keep = iced::widget::checkbox(state.keep_log)
-            .label("Keep log")
+            .label(crate::i18n::tr("browser-keep-log"))
             .size(12)
             .text_size(11)
             .on_toggle(|value| c(Command::Dev(DevCommand::Keep(value))));
@@ -469,7 +469,7 @@ impl App {
             |value| c(Command::Dev(DevCommand::Input(value))),
         )
         .id(iced::advanced::widget::Id::new("dev-console"))
-        .aria_label("Console JavaScript")
+        .aria_label(crate::i18n::tr("browser-console-javascript"))
         .leading(glyph("chevron-right", 13.))
         .quiet(true)
         .subtle_focus(true)
@@ -505,7 +505,7 @@ impl App {
                 } else {
                     "Run JavaScript"
                 })
-                .tooltip("Run JavaScript")
+                .tooltip(crate::i18n::tr("browser-run-javascript"))
                 .enabled(state.evaluation.is_none())
                 .size(28., 14.)
                 .into_element()

@@ -404,7 +404,7 @@ impl App {
                 column![
                     row![
                         enzui_widgets::spinner::enz_spinner().into_element(),
-                        text("Connecting to your password manager…").size(14)
+                        text(crate::i18n::tr("browser-connecting-to-your-password-manager")).size(14)
                     ]
                     .spacing(10)
                     .align_y(iced::Alignment::Center)
@@ -591,7 +591,7 @@ impl App {
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if source.id == default {
-                title = title.push(text("Default").size(12).color(self.look().palette.accent));
+                title = title.push(text(crate::i18n::tr("browser-default")).size(12).color(self.look().palette.accent));
             }
             let mut controls = row![].spacing(6);
             let index = sources
@@ -648,7 +648,7 @@ impl App {
             body = body.push(entry);
             if state.removing_provider.as_deref() == Some(&source.id) {
                 body = body.push(column![
-                    text("Remove this provider from the browser? Saved passwords are kept in its vault.").size(13),
+                    text(crate::i18n::tr("browser-remove-this-provider-from-the-browser-saved-pass")).size(13),
                     row![
                         action("Remove provider", "trash-2", command(CredentialCommand::ProviderRemove(source.id.clone()))),
                         action("Cancel", "x", command(CredentialCommand::Providers)),
@@ -772,7 +772,7 @@ impl App {
                     .id_prefix("bitwarden-lock-policy").selected_index(Some(selected))
                     .on_select_index(|index| message(CredentialCommand::ConnectionTimeout(index)))
                     .into_element(),
-                text("Timed locking uses inactivity. Timed and restart locking require your master password to unlock again, including after browser restart.").size(13),
+                text(crate::i18n::tr("browser-timed-locking-uses-inactivity-timed-and-restart")).size(13),
             ].spacing(8)));
         }
         body = body.push(password_section(

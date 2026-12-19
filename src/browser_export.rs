@@ -234,7 +234,7 @@ impl App {
             |_| c(Command::Export(ExportCommand::Format(0))),
         )
         .id_prefix("export-format")
-        .aria_label("Save page format")
+        .aria_label(crate::i18n::tr("browser-save-page-format"))
         .selected_index(Some(state.format))
         .on_select_index(|i| c(Command::Export(ExportCommand::Format(i))))
         .width(Length::Fill)
@@ -246,7 +246,7 @@ impl App {
             |_| c(Command::Export(ExportCommand::Paper(0))),
         )
         .id_prefix("export-paper")
-        .aria_label("PDF paper size")
+        .aria_label(crate::i18n::tr("browser-pdf-paper-size"))
         .selected_index(Some(state.paper))
         .on_select_index(|i| c(Command::Export(ExportCommand::Paper(i))))
         .width(150)

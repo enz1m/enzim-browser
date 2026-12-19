@@ -244,7 +244,7 @@ impl App {
         use iced::widget::{container, row};
         let mut rows = column![].spacing(8);
         if self.browser.saved.site_permissions.is_empty() {
-            rows = rows.push(text("No remembered permissions. Websites will ask before using your camera, microphone or location. Notification prompts follow your notification settings.").size(13));
+            rows = rows.push(text(crate::i18n::tr("browser-no-remembered-permissions-websites-will-ask-befo")).size(13));
         }
         for choice in &self.browser.saved.site_permissions {
             let container_name = choice
@@ -289,7 +289,7 @@ impl App {
         }
         container(column![
             heading("sliders-horizontal", "Site permissions", "Saved website choices"),
-            text("Reset a saved choice to let the website ask again. Camera and microphone access already in use stops when you reload the page.").size(13),
+            text(crate::i18n::tr("browser-reset-a-saved-choice-to-let-the-website-ask-agai")).size(13),
             iced::widget::container(scrollable(rows).height(Length::Shrink))
                 .height(((self.browser.saved.site_permissions.len().max(1) * 88) as f32).min((self.browser.viewport.height - 210.).clamp(80., 420.))),
         ].spacing(10)).padding(12).width((self.browser.viewport.width - 32.).min(540.))
@@ -375,7 +375,7 @@ impl App {
                     "Browser page",
                     "No website permissions"
                 ),
-                text("This page is part of the browser and does not request website permissions.")
+                text(crate::i18n::tr("browser-this-page-is-part-of-the-browser-and-does-not-re"))
                     .size(13)
             ]
             .spacing(10)

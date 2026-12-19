@@ -227,7 +227,7 @@ impl App {
             );
         }
         if !crate::privacy::encrypted_media_available() {
-            body = body.push(text("Encrypted media is unavailable in this runtime. Widevine and PlayReady are not supported.").size(12).color(self.look().palette.text_muted));
+            body = body.push(text(crate::i18n::tr("browser-encrypted-media-is-unavailable-in-this-runtime-w")).size(12).color(self.look().palette.text_muted));
         }
         body = body.push(settings_divider());
         body = body.push(self.settings_row(
@@ -241,7 +241,7 @@ impl App {
                 |change| c(Command::Privacy(PrivacyCommand::Identity(change))),
             ),
         ));
-        body=body.push(text("User-agent changes do not change the rendering engine or hide your browser fingerprint.").size(12));
+        body=body.push(text(crate::i18n::tr("browser-user-agent-changes-do-not-change-the-rendering-e")).size(12));
         section("Privacy and website compatibility", body)
     }
 }

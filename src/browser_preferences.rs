@@ -101,7 +101,7 @@ impl App {
                     (FOLDER_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenDirectory,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Choose where downloads are saved"),
+                        .title(crate::i18n::tr("browser-choose-where-downloads-are-saved")),
                 ) {
                     self.browser
                         .toasts

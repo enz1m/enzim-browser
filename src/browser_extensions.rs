@@ -302,7 +302,7 @@ impl App {
                     (EXTENSION_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenFile,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Review a local extension package (.json)"),
+                        .title(crate::i18n::tr("browser-review-a-local-extension-package-json")),
                 ) {
                     self.browser
                         .toasts
@@ -427,19 +427,19 @@ impl App {
                 .icon("puzzle")
                 .action("Open package…", message(ExtensionCommand::Choose))
                 .into_element()),
-            text("Each extension shows its sites and actions before you add it, and is on once added. Extensions work in regular tabs, not in containers or private windows.").size(13),
+            text(crate::i18n::tr("browser-new-extensions-start-off-check-the-sites-and-act")).size(13),
         ].spacing(8);
         if self.browser.store_request.is_some() {
             return section(
                 "Extensions",
-                text("Verifying the signed store catalogue and package…"),
+                text(crate::i18n::tr("browser-verifying-the-signed-store-catalogue-and-package")),
             );
         }
         if let Some(review) = &self.browser.extension_review {
             use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
             let m = &review.manifest;
             if review.package.is_some() {
-                rows = column![text("Review store extension").size(20)].spacing(8);
+                rows = column![text(crate::i18n::tr("browser-review-store-extension")).size(20)].spacing(8);
             }
             rows = rows.push(settings_divider()).push(
                 iced::widget::row![
@@ -462,7 +462,7 @@ impl App {
                     .push(text(format!("Publisher · {} · {}", s.publisher, m.id)))
                     .push(text(format!("Network destinations · {network}")).size(14));
                 if cfg!(feature = "store-preview") {
-                    rows = rows.push(text("Preview catalogue · test key only").size(14));
+                    rows = rows.push(text(crate::i18n::tr("browser-preview-catalogue-test-key-only")).size(14));
                 }
             } else {
                 rows = rows.push(text(format!("{} · unsigned local file", m.id)).size(12));
@@ -478,7 +478,7 @@ impl App {
             if review.reset
                 && let Some(old) = registry.entries().iter().find(|e| e.manifest.id == m.id)
             {
-                rows = rows.push(text("Current access").size(15));
+                rows = rows.push(text(crate::i18n::tr("browser-current-access")).size(15));
                 if let Some(source) = &old.store {
                     rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
                     if !source.network.is_empty() {
@@ -494,7 +494,7 @@ impl App {
                 for line in old.manifest.review() {
                     rows = rows.push(text(line).size(13));
                 }
-                rows = rows.push(text("Requested access").size(15));
+                rows = rows.push(text(crate::i18n::tr("browser-requested-access")).size(15));
             }
             for line in m.review() {
                 rows = rows.push(
@@ -540,7 +540,7 @@ impl App {
                 .into_element(),
             );
             rows = rows.push(
-                enz_button("Cancel", message(ExtensionCommand::CancelReview))
+                enz_button(crate::i18n::tr("browser-cancel"), message(ExtensionCommand::CancelReview))
                     .kind(ButtonKind::Quiet)
                     .id(iced::widget::Id::new("extension-cancel-install"))
                     .into_element(),
@@ -549,14 +549,14 @@ impl App {
         }
         if registry.is_empty() {
             rows = rows.push(
-                self.settings_row(crate::browser::settings_search::Section::Extensions, "Installed extensions", text("No extensions installed. Browse the store, or choose a local package to see its permissions first.")
+                self.settings_row(crate::browser::settings_search::Section::Extensions, "Installed extensions", text(crate::i18n::tr("browser-no-extensions-installed-choose-a-local-package-t"))
                     .size(13).into()),
             );
         } else {
             rows = rows.push(self.settings_row(
                 crate::browser::settings_search::Section::Extensions,
                 "Installed extensions",
-                text("Installed extensions").size(14).into(),
+                text(crate::i18n::tr("browser-installed-extensions")).size(14).into(),
             ));
         }
         for entry in registry.entries() {
@@ -590,7 +590,7 @@ impl App {
                 rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
                 if !source.allowed() {
                     rows = rows
-                        .push(text("Disabled by the store or unavailable in this build.").size(13));
+                        .push(text(crate::i18n::tr("browser-disabled-by-the-store-or-unavailable-in-this-bui")).size(13));
                 } else if let Some(req) = self
                     .browser
                     .saved
@@ -636,7 +636,7 @@ impl App {
                 );
             }
             rows = rows.push(
-                enzui_widgets::button::enz_button("Remove", message(remove))
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-remove"), message(remove))
                     .id(iced::widget::Id::from(format!(
                         "extensions-remove-{}",
                         manifest.id

@@ -469,7 +469,7 @@ impl App {
                 SuggestionTarget::Address,
             ),
             enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                .label("Website suggestions"),
+                .label(crate::i18n::tr("browser-website-suggestions")),
         )
         .id(iced::widget::Id::new("address-suggestion-options"));
         scrollable(links)
@@ -502,7 +502,7 @@ impl App {
             &self.browser.query,
             |q| c(Command::Query(q)),
         )
-        .aria_label("New tab address or search")
+        .aria_label(crate::i18n::tr("browser-new-tab-address-or-search"))
         .id(iced::widget::Id::new("new-address"))
         .size(enzui_widgets::text_field::TextFieldSize::Lg)
         .subtle_focus(true)
@@ -532,7 +532,7 @@ impl App {
         let links = enzui_widgets::semantics_container::SemanticsContainer::new(
             links,
             enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                .label("Website suggestions"),
+                .label(crate::i18n::tr("browser-website-suggestions")),
         )
         .id(iced::widget::Id::new("new-tab-suggestion-options"));
         let body = column![
@@ -597,7 +597,7 @@ impl App {
             },
             |q| c(Command::Query(q)),
         )
-        .aria_label("Search the web")
+        .aria_label(crate::i18n::tr("browser-search-the-web"))
         .id(iced::advanced::widget::Id::new("start-search"))
         .size(enzui_widgets::text_field::TextFieldSize::Lg)
         .radius(12.0)
@@ -696,7 +696,7 @@ impl App {
                     SuggestionTarget::StartPage,
                 ),
                 enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                    .label("Website suggestions"),
+                    .label(crate::i18n::tr("browser-website-suggestions")),
             )
             .id(iced::widget::Id::new("start-page-suggestion-options"));
             scrollable(links)
@@ -704,7 +704,7 @@ impl App {
                 .height(Length::Shrink.max((self.browser.viewport.height - 300.).clamp(110., 340.)))
                 .into()
         } else {
-            column![text("Your shortcuts").size(12), tiles]
+            column![text(crate::i18n::tr("browser-your-shortcuts")).size(12), tiles]
                 .spacing(10)
                 .into()
         };
@@ -780,7 +780,7 @@ impl App {
             &self.browser.bookmark_query,
             |q| c(Command::BookmarkSearch(q)),
         )
-        .aria_label("Search bookmarks")
+        .aria_label(crate::i18n::tr("browser-search-bookmarks"))
         .leading(container(glyph("search", 16.0)).width(18).height(18))
         .into_element();
         let mut body = column![search].spacing(12).width(Length::Fill);
@@ -994,7 +994,7 @@ impl App {
                 .width(20)
                 .height(20)
                 .id(iced::widget::Id::new("group-editor-icon")),
-            text("Tab group").size(16),
+            text(crate::i18n::tr("browser-tab-group")).size(16),
             Space::new().width(Length::Fill),
             Space::new().width(28),
         ]
@@ -1010,18 +1010,18 @@ impl App {
                 "group-name"
             ),
             column![
-                text("Color").size(12),
+                text(crate::i18n::tr("browser-color")).size(12),
                 container(colors).center_x(Length::Fill)
             ]
             .spacing(8),
             // Ending the group: its tabs stay, or close with it.
             row![
-                enzui_widgets::button::enz_button("Ungroup", c(Command::RemoveGroup(index)))
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-ungroup"), c(Command::RemoveGroup(index)))
                     .icon("ungroup")
                     .kind(enzui_widgets::button::ButtonKind::Quiet)
                     .into_element(),
                 Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button("Close group", c(Command::CloseGroup(index)))
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-close-group"), c(Command::CloseGroup(index)))
                     .icon("folder-x")
                     .kind(enzui_widgets::button::ButtonKind::DestructiveOutlined)
                     .into_element(),

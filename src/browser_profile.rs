@@ -686,19 +686,19 @@ impl Chooser {
                 .tint(palette.accent)
                 .into_element(),
             column![
-                text("A space for every part of your day").size(28).font(
+                text(crate::i18n::tr("browser-a-space-for-every-part-of-your-day")).size(28).font(
                     enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold
                     )
                 ),
-                text("Choose a browser profile, or make a fresh start.")
+                text(crate::i18n::tr("browser-choose-a-browser-profile-or-make-a-fresh-start"))
                     .size(14)
                     .color(palette.text_muted)
             ]
             .spacing(8),
             enzui_widgets::preferences_group::enz_preferences_group(profiles)
-                .title("Your profiles")
+                .title(crate::i18n::tr("browser-your-profiles"))
                 .bordered(true)
                 .into_element(),
         ]
@@ -708,7 +708,7 @@ impl Chooser {
             body = body.push(text(&self.notice).size(13).color(palette.text_muted));
         }
         let create = column![
-            text("Create a profile").size(16),
+            text(crate::i18n::tr("browser-create-a-profile")).size(16),
             enzui_widgets::text_field::enz_text_field("", "Profile name", &self.name, Event::Name)
                 .id(iced::advanced::widget::Id::new("profile-name"))
                 .submit_action("Create and open", Event::Create)

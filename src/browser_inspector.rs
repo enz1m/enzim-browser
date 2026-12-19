@@ -133,7 +133,7 @@ impl App {
         .on_submit(c(Command::Inspect(InspectCommand::Refresh)))
         .quiet(true)
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .aria_label("Inspect CSS selector")
+        .aria_label(crate::i18n::tr("browser-inspect-css-selector"))
         .into_element();
         let parent = state
             .element
@@ -166,7 +166,7 @@ impl App {
         .spacing(6);
         if state.picking {
             body = body.push(row![
-                text("Click an element · Esc cancels")
+                text(crate::i18n::tr("browser-click-an-element-esc-cancels"))
                     .size(12)
                     .width(Length::Fill),
                 ink_icon(
@@ -187,7 +187,7 @@ impl App {
                     container(
                         column![
                             glyph("mouse-pointer-2", 22.),
-                            text("Pick an element or enter a CSS selector.").size(13)
+                            text(crate::i18n::tr("browser-pick-an-element-or-enter-a-css-selector")).size(13)
                         ]
                         .spacing(10),
                     )
@@ -240,14 +240,14 @@ impl App {
                 dom = dom.push(dom_node(child, depth, false));
             }
             if element["children"].as_u64().unwrap_or_default() > children.len() as u64 {
-                dom = dom.push(text("Showing the first 80 child elements.").size(11));
+                dom = dom.push(text(crate::i18n::tr("browser-showing-the-first-80-child-elements")).size(11));
             }
         }
         let dom: Element<'_, Message> =
             scrollable(container(dom).padding(iced::Padding::new(0.).right(8)))
                 .height(Length::Fill)
                 .into();
-        let mut styles = column![text("Inline styles").size(12)].spacing(5);
+        let mut styles = column![text(crate::i18n::tr("browser-inline-styles")).size(12)].spacing(5);
         let property =
             enzui_widgets::text_field::enz_text_field("", "Property", &state.property, |value| {
                 c(Command::Inspect(InspectCommand::Property(value)))
@@ -295,7 +295,7 @@ impl App {
         }
         styles = styles
             .push(iced::widget::rule::horizontal(1))
-            .push(text("Computed").size(12));
+            .push(text(crate::i18n::tr("browser-computed")).size(12));
         let bounds = &element["bounds"];
         styles = styles.push(
             text(format!(

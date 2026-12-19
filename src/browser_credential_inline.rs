@@ -217,7 +217,7 @@ impl App {
         let mut body = column![
             row![
                 enzui_widgets::icon::enz_icon("key-round").size(14.),
-                text("Saved passwords").size(12)
+                text(crate::i18n::tr("browser-saved-passwords")).size(12)
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)

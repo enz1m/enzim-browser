@@ -206,7 +206,7 @@ pub(crate) fn picker<'a>(
         move |_| on_change(Change::Browser(0)),
     )
     .id_prefix(format!("{prefix}-browser"))
-    .aria_label("User-agent browser")
+    .aria_label(crate::i18n::tr("browser-user-agent-browser"))
     .selected_index(Some(selected))
     .on_select_index(move |index| on_change(Change::Browser(index)))
     .width(170)
@@ -256,7 +256,7 @@ pub(crate) fn picker<'a>(
             move |_| on_change(Change::Platform(platforms[0])),
         )
         .id_prefix(format!("{prefix}-platform"))
-        .aria_label("User-agent operating system")
+        .aria_label(crate::i18n::tr("browser-user-agent-operating-system"))
         .selected_index(Some(index))
         .on_select_index(move |index| {
             on_change(Change::Platform(platforms[index.min(platforms.len() - 1)]))
@@ -275,17 +275,17 @@ pub(crate) fn picker<'a>(
             move |_| on_change(Change::Version(0)),
         )
         .id_prefix(format!("{prefix}-version"))
-        .aria_label("User-agent version")
+        .aria_label(crate::i18n::tr("browser-user-agent-version"))
         .selected_index(Some(identity.version))
         .on_select_index(move |index| on_change(Change::Version(index)))
         .width(Length::Fill)
         .into_element();
         body = body.push(
             row![
-                column![text("Operating system").size(12), platform]
+                column![text(crate::i18n::tr("browser-operating-system")).size(12), platform]
                     .spacing(4)
                     .width(Length::Fill),
-                column![text("Version").size(12), version]
+                column![text(crate::i18n::tr("browser-version")).size(12), version]
                     .spacing(4)
                     .width(Length::Fill)
             ]

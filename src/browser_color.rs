@@ -157,7 +157,7 @@ impl App {
             enzui_widgets::color_picker::enz_color_picker(choosing.value, move |value| {
                 command(ColorCommand::Pick(value))
             })
-            .label("Colour")
+            .label(crate::i18n::tr("browser-colour"))
             .alpha(choosing.request.alpha)
             .hex_text(choosing.hex.clone())
             .on_hex_input(move |text| command(ColorCommand::Hex(text)))

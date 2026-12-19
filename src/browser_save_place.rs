@@ -149,7 +149,7 @@ impl App {
                 (PLACE_TAG, enzui_webkit::page::PageRequestId::new(id)),
                 enzui_core::portal::backend::PortalOperation::SaveFile,
                 enzui_core::portal::chooser::ChooserOptions::new()
-                    .title("Save download")
+                    .title(crate::i18n::tr("browser-save-download"))
                     .current_folder(crate::downloads::folder())
                     .current_name(name),
             ) {
@@ -299,7 +299,7 @@ impl App {
     pub(super) fn download_place_settings(&self) -> Element<'_, Message> {
         enzui_widgets::preferences_row::enz_preferences_row("Ask where to save each download")
             .icon("folder-search")
-            .subtitle("When off, downloads go to the folder above. PDFs opened in the browser are not asked about.")
+            .subtitle(crate::i18n::tr("browser-when-off-downloads-go-to-the-folder-above-pdfs-o"))
             .switch(self.browser.saved.ask_download_place, |value| {
                 c(Command::Preference(PreferenceCommand::AskDownloadPlace(value)))
             })

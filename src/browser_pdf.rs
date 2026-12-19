@@ -495,21 +495,21 @@ impl App {
                 "download",
                 c(Command::Pdf(PdfCommand::Save))
             )
-            .aria_label("Save to downloads")
-            .tooltip("Save to downloads")
+            .aria_label(crate::i18n::tr("browser-save-to-downloads"))
+            .tooltip(crate::i18n::tr("browser-save-to-downloads"))
             .enabled(path.is_some_and(|path| path.starts_with(crate::downloads::incoming())))
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 "external-link",
                 c(Command::Pdf(PdfCommand::OpenExternal))
             )
-            .aria_label("Open in system PDF app")
-            .tooltip("Open in system PDF app")
+            .aria_label(crate::i18n::tr("browser-open-in-system-pdf-app"))
+            .tooltip(crate::i18n::tr("browser-open-in-system-pdf-app"))
             .enabled(path.is_some())
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon("printer", c(Command::Print))
-                .aria_label("Print PDF")
-                .tooltip("Print PDF")
+                .aria_label(crate::i18n::tr("browser-print-pdf"))
+                .tooltip(crate::i18n::tr("browser-print-pdf"))
                 .enabled(page.is_some())
                 .into_element(),
             ink_icon("x", "Close PDF", c(Command::PdfClose), 28., 14.)
@@ -560,7 +560,7 @@ impl App {
             if failed {
                 content = content.push(
                     row![
-                        enzui_widgets::button::enz_button("Open another PDF", c(Command::OpenPdf))
+                        enzui_widgets::button::enz_button(crate::i18n::tr("browser-open-another-pdf"), c(Command::OpenPdf))
                             .icon("folder-open")
                             .into_element(),
                         enzui_widgets::button::enz_button(
@@ -599,7 +599,7 @@ impl App {
                 c(Command::Pdf(PdfCommand::PageInput(s)))
             })
             .id(iced::advanced::widget::Id::new("pdf-page-number"))
-            .aria_label("PDF page number")
+            .aria_label(crate::i18n::tr("browser-pdf-page-number"))
             .on_submit(c(Command::Pdf(PdfCommand::Go)))
             .into_element();
         let navigation = row![

@@ -318,7 +318,7 @@ pub(super) fn year<'a>(target: &Target, value: u16) -> Element<'a, Message> {
     .step(1.)
     .step_marks(false)
     .show_value(false)
-    .aria_label("Capture year")
+    .aria_label(crate::i18n::tr("browser-capture-year"))
     .track_height(7.)
     .thumb_width(17.)
     .thumb_height(17.)

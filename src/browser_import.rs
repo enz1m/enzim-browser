@@ -110,7 +110,7 @@ impl App {
                     (IMPORT_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenDirectory,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Choose browser profile folder"),
+                        .title(crate::i18n::tr("browser-choose-browser-profile-folder")),
                 ) {
                     self.browser
                         .toasts
@@ -321,7 +321,7 @@ impl App {
             |_| c(Command::Import(ImportCommand::Select(0))),
         )
         .id_prefix("import-profile")
-        .aria_label("Source browser profile")
+        .aria_label(crate::i18n::tr("browser-source-browser-profile"))
         .selected_index(state.selected)
         .on_select_index(|i| c(Command::Import(ImportCommand::Select(i))))
         .enabled(!state.busy)
@@ -466,8 +466,8 @@ impl App {
             ));
         }
         body=body.push(column![
-            text("Adds selected website data without replacing existing data or your default search engine.").size(12).color(p.text_muted),
-            text("Passwords, cookies, tabs, autofill, other browser settings are not imported.").size(12).color(p.text_muted),
+            text(crate::i18n::tr("browser-adds-selected-website-data-without-replacing-exi")).size(12).color(p.text_muted),
+            text(crate::i18n::tr("browser-passwords-cookies-tabs-autofill-other-browser-se")).size(12).color(p.text_muted),
         ].spacing(6));
         self.page_document(
             "Import browser data",

@@ -21,7 +21,7 @@ impl App {
         )
         .selected_index(Some(mode))
         .on_select_index(|index| c(Command::Startup(index)))
-        .aria_label("On startup")
+        .aria_label(crate::i18n::tr("browser-on-startup"))
         .id_prefix("settings-startup")
         .width(260)
         .into_element();
@@ -31,7 +31,7 @@ impl App {
                 "On startup",
                 enzui_widgets::preferences_row::enz_preferences_row("On startup")
                     .icon("power")
-                    .subtitle("Choose what opens when the browser restarts.")
+                    .subtitle(crate::i18n::tr("browser-choose-what-opens-when-the-browser-restarts"))
                     .control(select)
                     .accessory_width(280.)
                     .into_element()
@@ -46,12 +46,12 @@ impl App {
                     &self.browser.saved.startup_page,
                     |value| c(Command::StartupPage(value)),
                 )
-                .aria_label("Startup page address")
+                .aria_label(crate::i18n::tr("browser-startup-page-address"))
                 .into_element(),
             );
             if crate::startup::page_url(&self.browser.saved.startup_page).is_none() {
                 body = body.push(
-                    text("Enter a valid website address. An empty new tab opens until one is set.")
+                    text(crate::i18n::tr("browser-enter-a-valid-website-address-an-empty-new-tab-o"))
                         .size(12)
                         .color(palette(&self.theme()).text_muted),
                 );
@@ -73,7 +73,7 @@ impl App {
             |_| c(Command::SelectEngine(0)),
         )
         .id_prefix("settings-search-engine")
-        .aria_label("Default search engine")
+        .aria_label(crate::i18n::tr("browser-default-search-engine"))
         .selected_index(index)
         .on_select_index(|i| c(Command::SelectEngine(i)))
         .width(190)
@@ -86,11 +86,11 @@ impl App {
                 .into_element()),
             self.settings_row(crate::browser::settings_search::Section::Browsing, "Search suggestions", enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
                 .icon("message-circle")
-                .subtitle("Send search text to your search provider for suggestions, where supported. Off in private windows.")
+                .subtitle(crate::i18n::tr("browser-send-search-text-to-your-search-provider-for-sug"))
                 .switch(self.browser.saved.search.suggestions, |value| c(Command::SearchSuggestionsEnabled(value)))
                 .into_element()),
             container(row![Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button("Add custom engine", c(Command::ToggleEngineEditor))
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-add-custom-engine"), c(Command::ToggleEngineEditor))
                     .icon("plus").kind(enzui_widgets::button::ButtonKind::Quiet)
                     .width(Length::Shrink).into_element()
             ]).padding([0, 12])

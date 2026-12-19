@@ -40,13 +40,13 @@ impl App {
                 "venetian-mask",
                 "Private browsing",
                 column![
-                    text("This window does not keep browsing history.")
+                    text(crate::i18n::tr("browser-this-window-does-not-keep-browsing-history"))
                         .size(20)
                         .font(enzui_theme::text_defaults::font(
                             enzui_theme::FontRole::Ui,
                             enzui_theme::WeightRung::Semibold
                         )),
-                    text("Pages from private windows are never added to your regular history.")
+                    text(crate::i18n::tr("browser-pages-from-private-windows-are-never-added-to-yo"))
                         .size(14)
                 ]
                 .spacing(12)
@@ -59,7 +59,7 @@ impl App {
             &self.browser.history_filter,
             |q| c(Command::HistoryFilter(q)),
         )
-        .aria_label("Search history")
+        .aria_label(crate::i18n::tr("browser-search-history"))
         .leading(container(glyph("search", 16.0)).width(18).height(18))
         .into_element();
         let range = enzui_widgets::combo_box::enz_combo_box(
@@ -76,7 +76,7 @@ impl App {
             },
         )
         .id_prefix("history-range")
-        .aria_label("History time range")
+        .aria_label(crate::i18n::tr("browser-history-time-range"))
         .width(180)
         .into_element();
         let clear = enzui_widgets::button::enz_button(
@@ -117,7 +117,7 @@ impl App {
                             enzui_theme::FontRole::Ui,
                             enzui_theme::WeightRung::Semibold
                         )),
-                        text("Try another time range or search.").size(13)
+                        text(crate::i18n::tr("browser-try-another-time-range-or-search")).size(13)
                     ]
                     .spacing(16)
                     .align_x(iced::Alignment::Center),
@@ -206,7 +206,7 @@ impl App {
                         "chevron-left",
                         c(Command::HistoryPage(-1))
                     )
-                    .aria_label("Previous history page")
+                    .aria_label(crate::i18n::tr("browser-previous-history-page"))
                     .enabled(self.browser.history_page > 0)
                     .into_element(),
                     text(format!(
@@ -219,7 +219,7 @@ impl App {
                         "chevron-right",
                         c(Command::HistoryPage(1))
                     )
-                    .aria_label("Next history page")
+                    .aria_label(crate::i18n::tr("browser-next-history-page"))
                     .enabled((self.browser.history_page + 1) * 100 < self.browser.history_total)
                     .into_element()
                 ]
@@ -257,7 +257,7 @@ impl App {
             heading("trash-2","Clear browsing history",scope),
             text(format!("Remove {count} matching visits? Bookmarks and website sign-ins will stay saved.")).size(14),
             row![Space::new().width(Length::Fill),action("Cancel","x",Command::Dismiss),
-                enzui_widgets::button::enz_button("Clear visits",c(Command::HistoryClearConfirm)).icon("trash-2")
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-clear-visits"),c(Command::HistoryClearConfirm)).icon("trash-2")
                     .kind(enzui_widgets::button::ButtonKind::Destructive).into_element()
             ].spacing(10)
         ].spacing(20)).padding(20).width((self.browser.viewport.width-32.0).min(480.0))

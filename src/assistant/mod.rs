@@ -1357,7 +1357,7 @@ impl crate::App {
                     (PICTURES_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenMultiple,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Attach pictures")
+                        .title(crate::i18n::tr("browser-attach-pictures"))
                         .filter(
                             enzui_core::portal::chooser::FileFilter::new("Pictures")
                                 .mime("image/png")

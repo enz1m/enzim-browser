@@ -324,7 +324,7 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Profile(0))),
         )
         .id_prefix("cookies-profile")
-        .aria_label("Cookie container")
+        .aria_label(crate::i18n::tr("browser-cookie-container"))
         .selected_index(Some(selected))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Profile(i))))
         .width(220)
@@ -343,7 +343,7 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Range(0))),
         )
         .id_prefix("cookies-range")
-        .aria_label("Cookie time range")
+        .aria_label(crate::i18n::tr("browser-cookie-time-range"))
         .selected_index(Some(state.range))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
         .width(240)
@@ -379,9 +379,9 @@ impl App {
             .spacing(8)
             .into()
         };
-        body=body.push(tools).push(text("Time filters select cookies for sites visited in that period. Cookie creation dates are not supplied by WebKit.").size(12));
+        body=body.push(tools).push(text(crate::i18n::tr("browser-time-filters-select-cookies-for-sites-visited-in")).size(12));
         if state.busy {
-            body = body.push(text("Working with the native cookie store…").size(13));
+            body = body.push(text(crate::i18n::tr("browser-working-with-the-native-cookie-store")).size(13));
         }
         let entries = match self.matching_cookies() {
             Ok(entries) => entries,
@@ -455,13 +455,13 @@ impl App {
                 container(
                     column![
                         glyph("cookie", 32.),
-                        text("No matching cookies").size(20).font(
+                        text(crate::i18n::tr("browser-no-matching-cookies")).size(20).font(
                             enzui_theme::text_defaults::font(
                                 enzui_theme::FontRole::Ui,
                                 enzui_theme::WeightRung::Semibold
                             )
                         ),
-                        text("Choose a different container or search.").size(13)
+                        text(crate::i18n::tr("browser-choose-a-different-container-or-search")).size(13)
                     ]
                     .spacing(12)
                     .align_x(iced::Alignment::Center),
@@ -493,7 +493,7 @@ impl App {
                 .align_y(iced::Alignment::Center),
             );
         }
-        body=body.push(section("Reset this container",column![text("Remove all cookies, local storage, caches and other website data from the selected container. This can sign you out of websites.").size(13),action("Clear all website data…","eraser",Command::Cookies(CookieCommand::ClearAll))].spacing(12)));
+        body=body.push(section("Reset this container",column![text(crate::i18n::tr("browser-remove-all-cookies-local-storage-caches-and-othe")).size(13),action("Clear all website data…","eraser",Command::Cookies(CookieCommand::ClearAll))].spacing(12)));
         self.page_document(
             "Cookies and site data",
             "cookie",
@@ -567,7 +567,7 @@ impl App {
         let header = row![
             badge,
             column![
-                text("Cookies and site data").size(16).font(semibold),
+                text(crate::i18n::tr("browser-cookies-and-site-data")).size(16).font(semibold),
                 text(summary).size(12).color(p.text_muted),
             ]
             .spacing(2)
@@ -576,14 +576,14 @@ impl App {
                 "refresh-cw",
                 c(Command::Cookies(CookieCommand::Refresh))
             )
-            .aria_label("Refresh")
-            .tooltip("Refresh")
+            .aria_label(crate::i18n::tr("browser-refresh"))
+            .tooltip(crate::i18n::tr("browser-refresh"))
             .enabled(!state.busy)
             .size(30., 15.)
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon("x", c(Command::Dismiss))
-                .aria_label("Close")
-                .tooltip("Close")
+                .aria_label(crate::i18n::tr("browser-close"))
+                .tooltip(crate::i18n::tr("browser-close"))
                 .size(30., 15.)
                 .into_element(),
         ]
@@ -603,7 +603,7 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Range(0))),
         )
         .id_prefix("cookies-dialog-range")
-        .aria_label("Sites visited in")
+        .aria_label(crate::i18n::tr("browser-sites-visited-in"))
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
         .selected_index(Some(state.range))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
@@ -663,7 +663,7 @@ impl App {
                     |_| c(Command::Cookies(CookieCommand::Profile(0))),
                 )
                 .id_prefix("cookies-dialog-profile")
-                .aria_label("Container")
+                .aria_label(crate::i18n::tr("browser-container"))
                 .size(enzui_widgets::text_field::TextFieldSize::Sm)
                 .selected_index(Some(selected))
                 .on_select_index(|i| c(Command::Cookies(CookieCommand::Profile(i))))
@@ -907,7 +907,7 @@ impl App {
                 header,
                 filters,
                 list,
-                text("Clear all data also removes local storage and caches, and can sign you out of websites.")
+                text(crate::i18n::tr("browser-clear-all-data-also-removes-local-storage-and-ca"))
                     .size(11)
                     .color(p.text_subtle),
                 footer

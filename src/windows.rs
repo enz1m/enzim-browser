@@ -770,16 +770,17 @@ impl Windows {
         }
     }
     pub(crate) fn view(&self, id: window::Id) -> Element<'_, Event> {
-        if let Some(chooser) = &self.chooser
-            && chooser.window == id
-        {
-            return chooser.view().map(Event::Profile);
-        }
-        if let Some(app) = self.apps.get(&id) {
-            app.view().map(move |message| Event::App(id, message))
-        } else {
-            iced::widget::Space::new().into()
-        }
+        crate::i18n::localizer().view(|| {
+            if let Some(chooser) = &self.chooser
+                && chooser.window == id
+            {
+                chooser.view().map(Event::Profile)
+            } else if let Some(app) = self.apps.get(&id) {
+                app.view().map(move |message| Event::App(id, message))
+            } else {
+                iced::widget::Space::new().into()
+            }
+        })
     }
     pub(crate) fn title(&self, id: window::Id) -> String {
         if self

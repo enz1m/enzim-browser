@@ -570,7 +570,7 @@ impl App {
             (active, 0) => format!("{active} downloading"),
             (active, paused) => format!("{active} downloading · {paused} paused"),
         };
-        let mut title = column![text("Downloads").size(16)]
+        let mut title = column![text(crate::i18n::tr("browser-downloads")).size(16)]
             .spacing(3)
             .width(Length::Fill);
         if !summary.is_empty() {
@@ -667,7 +667,7 @@ impl App {
                                 .into_element()
                         )
                         .padding([1, 0]),
-                        text("Can run programs. Open only if you trust its source.")
+                        text(crate::i18n::tr("browser-can-run-programs-open-only-if-you-trust-its-sour"))
                             .size(11)
                             .color(p.text_muted)
                             .width(Length::Fill),
@@ -768,8 +768,8 @@ impl App {
             body = body.push(
                 container(
                     column![
-                        text("No downloads yet").size(14),
-                        text("Downloaded files will appear here.")
+                        text(crate::i18n::tr("browser-no-downloads-yet")).size(14),
+                        text(crate::i18n::tr("browser-downloaded-files-will-appear-here"))
                             .size(12)
                             .color(p.text_muted)
                     ]

@@ -170,7 +170,7 @@ impl App {
             |_| c(Command::Shields(ShieldCommand::Mode(1))),
         )
         .id_prefix(format!("{scope}-blocking-mode"))
-        .aria_label("Ad and tracker blocking")
+        .aria_label(crate::i18n::tr("browser-ad-and-tracker-blocking"))
         .selected_index(Some(mode))
         .on_select_index(|i| c(Command::Shields(ShieldCommand::Mode(i))))
         .width(180)
@@ -191,7 +191,7 @@ impl App {
         ]
         .spacing(12);
         enzui_widgets::preferences_group::enz_preferences_group(body)
-            .title("Privacy")
+            .title(crate::i18n::tr("browser-privacy"))
             .id(iced::advanced::widget::Id::from(format!(
                 "{scope}-privacy-group"
             )))
@@ -203,7 +203,7 @@ impl App {
         let has_origin = crate::privacy::Privacy::origin(url).is_some();
         let mut header = row![
             glyph("shield-check", 17.),
-            text("Privacy").size(16),
+            text(crate::i18n::tr("browser-privacy")).size(16),
             Space::new().width(Length::Fill)
         ]
         .spacing(8)
@@ -214,8 +214,8 @@ impl App {
                     "rotate-ccw",
                     c(Command::Privacy(PrivacyCommand::ResetSite)),
                 )
-                .aria_label("Reset site choices")
-                .tooltip("Reset site choices")
+                .aria_label(crate::i18n::tr("browser-reset-site-choices"))
+                .tooltip(crate::i18n::tr("browser-reset-site-choices"))
                 .size(28., 16.)
                 .into_element(),
             );
@@ -231,7 +231,7 @@ impl App {
         .spacing(4);
         if !has_origin {
             return body
-                .push(text("Open a website to adjust its privacy controls.").size(13))
+                .push(text(crate::i18n::tr("browser-open-a-website-to-adjust-its-privacy-controls")).size(13))
                 .into();
         }
 

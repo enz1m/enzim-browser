@@ -129,7 +129,7 @@ impl App {
         .kind(enzui_widgets::menu_button::MenuButtonKind::Quiet(
             enzui_widgets::button::ButtonSize::Sm,
         ))
-        .aria_label("Page zoom")
+        .aria_label(crate::i18n::tr("browser-page-zoom"))
         .menu_id(iced::widget::Id::new("address-zoom"))
         .popup_width(220.)
         .alignment(enzui_core::placement::Alignment::End)
@@ -162,7 +162,7 @@ impl App {
         iced::widget::mouse_area(
             iced::widget::container(
                 row![
-                    text("Zoom").size(13).width(Length::Fill),
+                    text(crate::i18n::tr("browser-zoom")).size(13).width(Length::Fill),
                     control(
                         "minus",
                         "Zoom out",

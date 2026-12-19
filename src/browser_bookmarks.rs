@@ -189,7 +189,7 @@ impl App {
                     (EXPORT_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::SaveFile,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Export bookmarks")
+                        .title(crate::i18n::tr("browser-export-bookmarks"))
                         .current_folder(folder)
                         .current_name("bookmarks.html"),
                 ) {
@@ -244,14 +244,14 @@ impl App {
         Some(
             column![
                 heading("bookmark", "Edit bookmark", site_name(&edit.url)),
-                text("Name").size(12),
+                text(crate::i18n::tr("browser-name")).size(12),
                 field(
                     "Name",
                     &edit.title,
                     move |title| command(BookmarkCommand::Title(title)),
                     "bookmark-title",
                 ),
-                text("Folder").size(12),
+                text(crate::i18n::tr("browser-folder")).size(12),
                 field(
                     "None; for one inside another: Work / Reading",
                     &edit.folder,

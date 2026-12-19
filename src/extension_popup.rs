@@ -488,7 +488,7 @@ impl App {
                 .push(settings_divider())
                 .push(surface::muted(format!("{} · v{}", m.id, m.version)))
                 .push(
-                    enz_button("Turn off everywhere", c(gesture(target, Gesture::Disable)))
+                    enz_button(crate::i18n::tr("browser-turn-off-everywhere"), c(gesture(target, Gesture::Disable)))
                         .icon("power")
                         .id(Id::new("extension-off"))
                         .kind(ButtonKind::QuietDestructive)
@@ -541,7 +541,7 @@ impl App {
                     move |s| message(ExtensionCommand::Filter(epoch, s)),
                 )
                 .leading(glyph("search", 14.))
-                .aria_label("Find an enabled extension")
+                .aria_label(crate::i18n::tr("browser-find-an-enabled-extension"))
                 .id(Id::new("extension-search"));
                 if let Some(first) = filtered.peek() {
                     input = input.on_submit(c(gesture(
