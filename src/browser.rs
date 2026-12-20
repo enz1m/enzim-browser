@@ -4040,6 +4040,18 @@ impl App {
                     .spacing(4),
                 )));
                 }
+                if show(S::About) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::About,
+                            section(
+                                "About",
+                                crate::about::INFO
+                                    .page(|link| c(Command::Navigate(link.url().to_owned()))),
+                            ),
+                        ),
+                    );
+                }
             }
             Panel::Extensions => {
                 // The generic popover maps both Escape and outside presses to

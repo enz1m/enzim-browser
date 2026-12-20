@@ -1,4 +1,5 @@
 //! enzim Browser: native enzUI chrome around independently retained WPE pages.
+mod about;
 mod browser_clipboard;
 mod browser_input;
 mod browser_pdf;

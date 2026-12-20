@@ -19,6 +19,7 @@ pub(crate) enum Section {
     Browsing,
     Memory,
     Documents,
+    About,
 }
 
 impl Section {
@@ -37,6 +38,7 @@ impl Section {
             Self::Browsing => "Browsing",
             Self::Memory => "Memory",
             Self::Documents => "Documents & privacy",
+            Self::About => "About",
         }
     }
     fn key(self) -> &'static str {
@@ -54,6 +56,7 @@ impl Section {
             Self::Browsing => "browsing",
             Self::Memory => "memory",
             Self::Documents => "documents",
+            Self::About => "about",
         }
     }
     fn icon(self) -> &'static str {
@@ -70,9 +73,10 @@ impl Section {
             Self::Browsing => "globe",
             Self::Memory => "memory-stick",
             Self::Documents => "file-text",
+            Self::About => "info",
         }
     }
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Appearance,
         Self::Protection,
         Self::Privacy,
@@ -86,6 +90,7 @@ impl Section {
         Self::Browsing,
         Self::Memory,
         Self::Documents,
+        Self::About,
     ];
     /// The section an `enzim://settings/<key>` address opens at.
     pub(crate) fn from_url(url: &str) -> Option<Self> {
@@ -188,6 +193,7 @@ const SETTINGS: &[Setting] = &[
     s(S::Documents, "Preview PDFs automatically", &["pdf", "documents", "viewer", "reader", "open pdf"]),
     s(S::Documents, "Browsing history", &["history", "clear history", "delete history", "visited", "forget"]),
     s(S::Documents, "Open local network addresses without asking", &["lan", "local network", "nas", "router", "192 168", "intranet", "local"]),
+    s(S::About, "About", &["version", "license", "source code", "website"]),
     s(S::Documents, "Site permissions", &["permissions", "location", "camera", "microphone", "notifications", "allow", "block", "sites"]),
 ];
 
