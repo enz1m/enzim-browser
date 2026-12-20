@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.53
+
+- Clear page searches and filters with the new clear button or Escape.
+
 ## 0.1.52
 
 - Follow desktop light and dark preferences on web pages and improve Arial and Helvetica matching in Flatpak.
