@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.54
+
+- Open About in Settings to see the app version, licence, website and source code.
+
 ## 0.1.53
 
 - Clear page searches and filters with the new clear button or Escape.
