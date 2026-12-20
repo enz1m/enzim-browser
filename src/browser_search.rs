@@ -31,7 +31,9 @@ impl App {
                 "On startup",
                 enzui_widgets::preferences_row::enz_preferences_row("On startup")
                     .icon("power")
-                    .subtitle(crate::i18n::tr("browser-choose-what-opens-when-the-browser-restarts"))
+                    .subtitle(crate::i18n::tr(
+                        "browser-choose-what-opens-when-the-browser-restarts"
+                    ))
                     .control(select)
                     .accessory_width(280.)
                     .into_element()
@@ -51,9 +53,11 @@ impl App {
             );
             if crate::startup::page_url(&self.browser.saved.startup_page).is_none() {
                 body = body.push(
-                    text(crate::i18n::tr("browser-enter-a-valid-website-address-an-empty-new-tab-o"))
-                        .size(12)
-                        .color(palette(&self.theme()).text_muted),
+                    text(crate::i18n::tr(
+                        "browser-enter-a-valid-website-address-an-empty-new-tab-o",
+                    ))
+                    .size(12)
+                    .color(palette(&self.theme()).text_muted),
                 );
             }
         }
@@ -79,22 +83,43 @@ impl App {
         .width(190)
         .into_element();
         let mut body = column![
-            self.settings_row(crate::browser::settings_search::Section::Browsing, "Search engine", enzui_widgets::preferences_row::enz_preferences_row("Search engine")
-                .icon("search")
-                .control(selector)
-                .accessory_width(190.0)
-                .into_element()),
-            self.settings_row(crate::browser::settings_search::Section::Browsing, "Search suggestions", enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
-                .icon("message-circle")
-                .subtitle(crate::i18n::tr("browser-send-search-text-to-your-search-provider-for-sug"))
-                .switch(self.browser.saved.search.suggestions, |value| c(Command::SearchSuggestionsEnabled(value)))
-                .into_element()),
-            container(row![Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button(crate::i18n::tr("browser-add-custom-engine"), c(Command::ToggleEngineEditor))
-                    .icon("plus").kind(enzui_widgets::button::ButtonKind::Quiet)
-                    .width(Length::Shrink).into_element()
-            ]).padding([0, 12])
-        ].spacing(8).width(Length::Fill);
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "Search engine",
+                enzui_widgets::preferences_row::enz_preferences_row("Search engine")
+                    .icon("search")
+                    .control(selector)
+                    .accessory_width(190.0)
+                    .into_element()
+            ),
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "Search suggestions",
+                enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
+                    .icon("message-circle")
+                    .subtitle(crate::i18n::tr(
+                        "browser-send-search-text-to-your-search-provider-for-sug"
+                    ))
+                    .switch(self.browser.saved.search.suggestions, |value| c(
+                        Command::SearchSuggestionsEnabled(value)
+                    ))
+                    .into_element()
+            ),
+            container(row![
+                Space::new().width(Length::Fill),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-add-custom-engine"),
+                    c(Command::ToggleEngineEditor)
+                )
+                .icon("plus")
+                .kind(enzui_widgets::button::ButtonKind::Quiet)
+                .width(Length::Shrink)
+                .into_element()
+            ])
+            .padding([0, 12])
+        ]
+        .spacing(8)
+        .width(Length::Fill);
         for engine in &self.browser.saved.search.custom {
             body = body.push(
                 container(

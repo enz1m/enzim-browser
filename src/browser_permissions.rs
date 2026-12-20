@@ -244,7 +244,12 @@ impl App {
         use iced::widget::{container, row};
         let mut rows = column![].spacing(8);
         if self.browser.saved.site_permissions.is_empty() {
-            rows = rows.push(text(crate::i18n::tr("browser-no-remembered-permissions-websites-will-ask-befo")).size(13));
+            rows = rows.push(
+                text(crate::i18n::tr(
+                    "browser-no-remembered-permissions-websites-will-ask-befo",
+                ))
+                .size(13),
+            );
         }
         for choice in &self.browser.saved.site_permissions {
             let container_name = choice
@@ -287,17 +292,39 @@ impl App {
             );
             rows = rows.push(settings_divider());
         }
-        container(column![
-            heading("sliders-horizontal", "Site permissions", "Saved website choices"),
-            text(crate::i18n::tr("browser-reset-a-saved-choice-to-let-the-website-ask-agai")).size(13),
-            iced::widget::container(scrollable(rows).height(Length::Shrink))
-                .height(((self.browser.saved.site_permissions.len().max(1) * 88) as f32).min((self.browser.viewport.height - 210.).clamp(80., 420.))),
-        ].spacing(10)).padding(12).width((self.browser.viewport.width - 32.).min(540.))
-            .style(|theme| { let p = palette(theme); container::Style {
+        container(
+            column![
+                heading(
+                    "sliders-horizontal",
+                    "Site permissions",
+                    "Saved website choices"
+                ),
+                text(crate::i18n::tr(
+                    "browser-reset-a-saved-choice-to-let-the-website-ask-agai"
+                ))
+                .size(13),
+                iced::widget::container(scrollable(rows).height(Length::Shrink)).height(
+                    ((self.browser.saved.site_permissions.len().max(1) * 88) as f32)
+                        .min((self.browser.viewport.height - 210.).clamp(80., 420.))
+                ),
+            ]
+            .spacing(10),
+        )
+        .padding(12)
+        .width((self.browser.viewport.width - 32.).min(540.))
+        .style(|theme| {
+            let p = palette(theme);
+            container::Style {
                 background: Some(p.surface_elevated.into()),
-                border: iced::Border { radius: 14.into(), width: 1., color: p.border },
+                border: iced::Border {
+                    radius: 14.into(),
+                    width: 1.,
+                    color: p.border,
+                },
                 ..Default::default()
-            }}).into()
+            }
+        })
+        .into()
     }
     pub(super) fn site_permissions_panel(&self) -> Element<'_, Message> {
         let tab = &self.browser.saved.tabs[self.browser.saved.active];
@@ -375,8 +402,10 @@ impl App {
                     "Browser page",
                     "No website permissions"
                 ),
-                text(crate::i18n::tr("browser-this-page-is-part-of-the-browser-and-does-not-re"))
-                    .size(13)
+                text(crate::i18n::tr(
+                    "browser-this-page-is-part-of-the-browser-and-does-not-re"
+                ))
+                .size(13)
             ]
             .spacing(10)
             .into();

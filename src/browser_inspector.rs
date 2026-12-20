@@ -187,7 +187,10 @@ impl App {
                     container(
                         column![
                             glyph("mouse-pointer-2", 22.),
-                            text(crate::i18n::tr("browser-pick-an-element-or-enter-a-css-selector")).size(13)
+                            text(crate::i18n::tr(
+                                "browser-pick-an-element-or-enter-a-css-selector"
+                            ))
+                            .size(13)
                         ]
                         .spacing(10),
                     )
@@ -240,14 +243,20 @@ impl App {
                 dom = dom.push(dom_node(child, depth, false));
             }
             if element["children"].as_u64().unwrap_or_default() > children.len() as u64 {
-                dom = dom.push(text(crate::i18n::tr("browser-showing-the-first-80-child-elements")).size(11));
+                dom = dom.push(
+                    text(crate::i18n::tr(
+                        "browser-showing-the-first-80-child-elements",
+                    ))
+                    .size(11),
+                );
             }
         }
         let dom: Element<'_, Message> =
             scrollable(container(dom).padding(iced::Padding::new(0.).right(8)))
                 .height(Length::Fill)
                 .into();
-        let mut styles = column![text(crate::i18n::tr("browser-inline-styles")).size(12)].spacing(5);
+        let mut styles =
+            column![text(crate::i18n::tr("browser-inline-styles")).size(12)].spacing(5);
         let property =
             enzui_widgets::text_field::enz_text_field("", "Property", &state.property, |value| {
                 c(Command::Inspect(InspectCommand::Property(value)))

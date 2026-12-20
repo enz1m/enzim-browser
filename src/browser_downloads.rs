@@ -667,10 +667,12 @@ impl App {
                                 .into_element()
                         )
                         .padding([1, 0]),
-                        text(crate::i18n::tr("browser-can-run-programs-open-only-if-you-trust-its-sour"))
-                            .size(11)
-                            .color(p.text_muted)
-                            .width(Length::Fill),
+                        text(crate::i18n::tr(
+                            "browser-can-run-programs-open-only-if-you-trust-its-sour"
+                        ))
+                        .size(11)
+                        .color(p.text_muted)
+                        .width(Length::Fill),
                     ]
                     .spacing(6)
                     .align_y(iced::Alignment::Start),

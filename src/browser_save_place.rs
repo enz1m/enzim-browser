@@ -299,9 +299,13 @@ impl App {
     pub(super) fn download_place_settings(&self) -> Element<'_, Message> {
         enzui_widgets::preferences_row::enz_preferences_row("Ask where to save each download")
             .icon("folder-search")
-            .subtitle(crate::i18n::tr("browser-when-off-downloads-go-to-the-folder-above-pdfs-o"))
+            .subtitle(crate::i18n::tr(
+                "browser-when-off-downloads-go-to-the-folder-above-pdfs-o",
+            ))
             .switch(self.browser.saved.ask_download_place, |value| {
-                c(Command::Preference(PreferenceCommand::AskDownloadPlace(value)))
+                c(Command::Preference(PreferenceCommand::AskDownloadPlace(
+                    value,
+                )))
             })
             .into_element()
     }

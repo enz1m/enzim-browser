@@ -379,9 +379,19 @@ impl App {
             .spacing(8)
             .into()
         };
-        body=body.push(tools).push(text(crate::i18n::tr("browser-time-filters-select-cookies-for-sites-visited-in")).size(12));
+        body = body.push(tools).push(
+            text(crate::i18n::tr(
+                "browser-time-filters-select-cookies-for-sites-visited-in",
+            ))
+            .size(12),
+        );
         if state.busy {
-            body = body.push(text(crate::i18n::tr("browser-working-with-the-native-cookie-store")).size(13));
+            body = body.push(
+                text(crate::i18n::tr(
+                    "browser-working-with-the-native-cookie-store",
+                ))
+                .size(13),
+            );
         }
         let entries = match self.matching_cookies() {
             Ok(entries) => entries,
@@ -455,13 +465,16 @@ impl App {
                 container(
                     column![
                         glyph("cookie", 32.),
-                        text(crate::i18n::tr("browser-no-matching-cookies")).size(20).font(
-                            enzui_theme::text_defaults::font(
+                        text(crate::i18n::tr("browser-no-matching-cookies"))
+                            .size(20)
+                            .font(enzui_theme::text_defaults::font(
                                 enzui_theme::FontRole::Ui,
                                 enzui_theme::WeightRung::Semibold
-                            )
-                        ),
-                        text(crate::i18n::tr("browser-choose-a-different-container-or-search")).size(13)
+                            )),
+                        text(crate::i18n::tr(
+                            "browser-choose-a-different-container-or-search"
+                        ))
+                        .size(13)
                     ]
                     .spacing(12)
                     .align_x(iced::Alignment::Center),
@@ -493,7 +506,21 @@ impl App {
                 .align_y(iced::Alignment::Center),
             );
         }
-        body=body.push(section("Reset this container",column![text(crate::i18n::tr("browser-remove-all-cookies-local-storage-caches-and-othe")).size(13),action("Clear all website data…","eraser",Command::Cookies(CookieCommand::ClearAll))].spacing(12)));
+        body = body.push(section(
+            "Reset this container",
+            column![
+                text(crate::i18n::tr(
+                    "browser-remove-all-cookies-local-storage-caches-and-othe"
+                ))
+                .size(13),
+                action(
+                    "Clear all website data…",
+                    "eraser",
+                    Command::Cookies(CookieCommand::ClearAll)
+                )
+            ]
+            .spacing(12),
+        ));
         self.page_document(
             "Cookies and site data",
             "cookie",
@@ -567,7 +594,9 @@ impl App {
         let header = row![
             badge,
             column![
-                text(crate::i18n::tr("browser-cookies-and-site-data")).size(16).font(semibold),
+                text(crate::i18n::tr("browser-cookies-and-site-data"))
+                    .size(16)
+                    .font(semibold),
                 text(summary).size(12).color(p.text_muted),
             ]
             .spacing(2)
@@ -907,9 +936,11 @@ impl App {
                 header,
                 filters,
                 list,
-                text(crate::i18n::tr("browser-clear-all-data-also-removes-local-storage-and-ca"))
-                    .size(11)
-                    .color(p.text_subtle),
+                text(crate::i18n::tr(
+                    "browser-clear-all-data-also-removes-local-storage-and-ca"
+                ))
+                .size(11)
+                .color(p.text_subtle),
                 footer
             ]
             .spacing(12)

@@ -686,15 +686,19 @@ impl Chooser {
                 .tint(palette.accent)
                 .into_element(),
             column![
-                text(crate::i18n::tr("browser-a-space-for-every-part-of-your-day")).size(28).font(
-                    enzui_theme::text_defaults::font(
-                        enzui_theme::FontRole::Ui,
-                        enzui_theme::WeightRung::Semibold
-                    )
-                ),
-                text(crate::i18n::tr("browser-choose-a-browser-profile-or-make-a-fresh-start"))
-                    .size(14)
-                    .color(palette.text_muted)
+                text(crate::i18n::tr(
+                    "browser-a-space-for-every-part-of-your-day"
+                ))
+                .size(28)
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold
+                )),
+                text(crate::i18n::tr(
+                    "browser-choose-a-browser-profile-or-make-a-fresh-start"
+                ))
+                .size(14)
+                .color(palette.text_muted)
             ]
             .spacing(8),
             enzui_widgets::preferences_group::enz_preferences_group(profiles)

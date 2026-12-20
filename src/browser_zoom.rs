@@ -162,7 +162,9 @@ impl App {
         iced::widget::mouse_area(
             iced::widget::container(
                 row![
-                    text(crate::i18n::tr("browser-zoom")).size(13).width(Length::Fill),
+                    text(crate::i18n::tr("browser-zoom"))
+                        .size(13)
+                        .width(Length::Fill),
                     control(
                         "minus",
                         "Zoom out",

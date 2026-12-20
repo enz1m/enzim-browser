@@ -408,7 +408,9 @@ impl App {
             ScriptDialogKind::BeforeUnload => {
                 body = body
                     .push(heading("log-out", "Leave this page?", site))
-                    .push(text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved")).size(14));
+                    .push(
+                        text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved")).size(14),
+                    );
                 (Some(("Stay", "x")), ("Leave", "log-out"))
             }
             kind => {
@@ -454,7 +456,12 @@ impl App {
             body = body.push(text(format!("The site says: “{realm}”")).size(13));
         }
         if challenge.retry {
-            body = body.push(text(crate::i18n::tr("browser-that-user-name-and-password-were-not-accepted")).size(13));
+            body = body.push(
+                text(crate::i18n::tr(
+                    "browser-that-user-name-and-password-were-not-accepted",
+                ))
+                .size(13),
+            );
         }
         let prompt = |command| c(Command::Prompt(command));
         body = body

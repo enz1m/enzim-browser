@@ -215,7 +215,10 @@ impl App {
                         );
                     }
                     if values.is_empty() {
-                        headers = headers.push(text(crate::i18n::tr("browser-no-allowlisted-fields-reported")).size(12));
+                        headers = headers.push(
+                            text(crate::i18n::tr("browser-no-allowlisted-fields-reported"))
+                                .size(12),
+                        );
                     }
                 } else {
                     headers = headers.push(text(crate::i18n::tr("browser-unavailable")).size(12));
@@ -298,7 +301,9 @@ impl App {
         let mut entries = column![].spacing(0);
         let compact = self.content_width() < 620.;
         let mut header = row![
-            text(crate::i18n::tr("browser-resource")).size(11).width(Length::Fill),
+            text(crate::i18n::tr("browser-resource"))
+                .size(11)
+                .width(Length::Fill),
             text(crate::i18n::tr("browser-status")).size(11).width(54),
             text(crate::i18n::tr("browser-time")).size(11).width(72)
         ]
@@ -398,7 +403,10 @@ impl App {
                 container(
                     column![
                         glyph("network", 24.),
-                        text(crate::i18n::tr("browser-reload-this-page-to-capture-native-requests")).size(13)
+                        text(crate::i18n::tr(
+                            "browser-reload-this-page-to-capture-native-requests"
+                        ))
+                        .size(13)
                     ]
                     .spacing(10),
                 )

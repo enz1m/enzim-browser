@@ -560,9 +560,12 @@ impl App {
             if failed {
                 content = content.push(
                     row![
-                        enzui_widgets::button::enz_button(crate::i18n::tr("browser-open-another-pdf"), c(Command::OpenPdf))
-                            .icon("folder-open")
-                            .into_element(),
+                        enzui_widgets::button::enz_button(
+                            crate::i18n::tr("browser-open-another-pdf"),
+                            c(Command::OpenPdf)
+                        )
+                        .icon("folder-open")
+                        .into_element(),
                         enzui_widgets::button::enz_button(
                             "Retry",
                             c(Command::Pdf(PdfCommand::Retry))

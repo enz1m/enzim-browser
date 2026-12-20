@@ -386,7 +386,10 @@ impl App {
             }
             Stage::Missing => {
                 body = body.push(
-                    text(crate::i18n::tr("browser-no-passkey-for-this-website-is-saved-in-your-pas")).size(14),
+                    text(crate::i18n::tr(
+                        "browser-no-passkey-for-this-website-is-saved-in-your-pas",
+                    ))
+                    .size(14),
                 );
                 actions = actions.push(action(
                     "Close",

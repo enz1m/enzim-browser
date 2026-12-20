@@ -227,9 +227,11 @@ impl State {
                 details = details.push(choices);
             }
             details = details.push(
-                text(crate::i18n::tr("browser-your-address-bar-searches-and-new-tab-searches-w"))
-                    .size(12)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-your-address-bar-searches-and-new-tab-searches-w",
+                ))
+                .size(12)
+                .color(p.text_muted),
             );
         } else if self.step == 1 {
             let names = vec!["Balanced".into(), "Strict".into(), "No blocking".into()];
@@ -252,7 +254,9 @@ impl State {
             details = details.push(
                 enzui_widgets::preferences_row::enz_preferences_row("Request blocking")
                     .icon("shield")
-                    .subtitle(crate::i18n::tr("browser-balanced-preserves-compatibility-strict-uses-str"))
+                    .subtitle(crate::i18n::tr(
+                        "browser-balanced-preserves-compatibility-strict-uses-str",
+                    ))
                     .control(control)
                     .accessory_width(160.)
                     .tokens(compact_row())
@@ -261,9 +265,11 @@ impl State {
             details = details.push(
                 column![
                     text(crate::i18n::tr("browser-additional-controls")).size(14),
-                    text(crate::i18n::tr("browser-choose-these-separately-from-the-blocking-level"))
-                        .size(12)
-                        .color(p.text_muted),
+                    text(crate::i18n::tr(
+                        "browser-choose-these-separately-from-the-blocking-level"
+                    ))
+                    .size(12)
+                    .color(p.text_muted),
                 ]
                 .spacing(3)
                 .padding(iced::Padding {
@@ -370,12 +376,25 @@ impl State {
             };
             details = details.push(text(explanation).size(14).color(p.text_muted));
             if self.passwords == 1 {
-                details=details.push(enzui_widgets::preferences_row::enz_preferences_row("Unlock with my desktop keyring").subtitle(crate::i18n::tr("browser-keep-the-encrypted-vault-here-and-remember-its-u")).switch(self.desktop_unlock,|value|message(Command::Toggle("desktop",value))).into_element());
+                details = details.push(
+                    enzui_widgets::preferences_row::enz_preferences_row(
+                        "Unlock with my desktop keyring",
+                    )
+                    .subtitle(crate::i18n::tr(
+                        "browser-keep-the-encrypted-vault-here-and-remember-its-u",
+                    ))
+                    .switch(self.desktop_unlock, |value| {
+                        message(Command::Toggle("desktop", value))
+                    })
+                    .into_element(),
+                );
             }
             details = details.push(
-                text(crate::i18n::tr("browser-you-can-add-more-password-managers-later-in-sett"))
-                    .size(13)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-you-can-add-more-password-managers-later-in-sett",
+                ))
+                .size(13)
+                .color(p.text_muted),
             );
         }
         let mut progress = row![].spacing(8);

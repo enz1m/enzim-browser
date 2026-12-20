@@ -40,14 +40,18 @@ impl App {
                 "venetian-mask",
                 "Private browsing",
                 column![
-                    text(crate::i18n::tr("browser-this-window-does-not-keep-browsing-history"))
-                        .size(20)
-                        .font(enzui_theme::text_defaults::font(
-                            enzui_theme::FontRole::Ui,
-                            enzui_theme::WeightRung::Semibold
-                        )),
-                    text(crate::i18n::tr("browser-pages-from-private-windows-are-never-added-to-yo"))
-                        .size(14)
+                    text(crate::i18n::tr(
+                        "browser-this-window-does-not-keep-browsing-history"
+                    ))
+                    .size(20)
+                    .font(enzui_theme::text_defaults::font(
+                        enzui_theme::FontRole::Ui,
+                        enzui_theme::WeightRung::Semibold
+                    )),
+                    text(crate::i18n::tr(
+                        "browser-pages-from-private-windows-are-never-added-to-yo"
+                    ))
+                    .size(14)
                 ]
                 .spacing(12)
                 .into(),

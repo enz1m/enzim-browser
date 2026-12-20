@@ -488,12 +488,15 @@ impl App {
                 .push(settings_divider())
                 .push(surface::muted(format!("{} · v{}", m.id, m.version)))
                 .push(
-                    enz_button(crate::i18n::tr("browser-turn-off-everywhere"), c(gesture(target, Gesture::Disable)))
-                        .icon("power")
-                        .id(Id::new("extension-off"))
-                        .kind(ButtonKind::QuietDestructive)
-                        .size(ButtonSize::Lg)
-                        .into_element(),
+                    enz_button(
+                        crate::i18n::tr("browser-turn-off-everywhere"),
+                        c(gesture(target, Gesture::Disable)),
+                    )
+                    .icon("power")
+                    .id(Id::new("extension-off"))
+                    .kind(ButtonKind::QuietDestructive)
+                    .size(ButtonSize::Lg)
+                    .into_element(),
                 );
         } else {
             let enabled = registry.entries().iter().filter(|e| e.enabled).count();

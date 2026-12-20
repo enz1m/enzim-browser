@@ -14,9 +14,11 @@ impl App {
                         enzui_theme::WeightRung::Semibold,
                     )),
                 text(reason).size(14).color(palette.text_muted),
-                text(crate::i18n::tr("browser-restart-browser-to-run-the-renderer-check-again"))
-                    .size(14)
-                    .color(palette.text_muted),
+                text(crate::i18n::tr(
+                    "browser-restart-browser-to-run-the-renderer-check-again"
+                ))
+                .size(14)
+                .color(palette.text_muted),
             ]
             .spacing(16)
             .width(Length::Fill);
@@ -129,10 +131,17 @@ impl App {
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
         let retry = if history.is_some() {
-            enzui_widgets::button::enz_button(crate::i18n::tr("browser-return-to-page"), Message::BrowserReload)
-                .icon("arrow-right")
+            enzui_widgets::button::enz_button(
+                crate::i18n::tr("browser-return-to-page"),
+                Message::BrowserReload,
+            )
+            .icon("arrow-right")
         } else {
-            enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo).icon("rotate-cw")
+            enzui_widgets::button::enz_button(
+                crate::i18n::tr("browser-try-again"),
+                Message::BrowserGo,
+            )
+            .icon("rotate-cw")
         };
         body = body.push(
             row![
@@ -146,9 +155,11 @@ impl App {
         if let Some((target, _)) = local_target {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
-                text(crate::i18n::tr("browser-allows-this-destination-in-this-container-while"))
-                    .size(12)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-allows-this-destination-in-this-container-while"
+                ))
+                .size(12)
+                .color(p.text_muted),
             ]
             .spacing(8);
             // Only an address that names a local device by itself; a public
@@ -170,9 +181,11 @@ impl App {
             && (error.contains("Cleartext") || error.contains("cleartext"))
         {
             body = body.push(
-                text(crate::i18n::tr("browser-this-address-uses-http-try-its-https-address-if"))
-                    .size(13)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-this-address-uses-http-try-its-https-address-if",
+                ))
+                .size(13)
+                .color(p.text_muted),
             );
         }
         self.error_page(body.into())
@@ -239,10 +252,13 @@ impl App {
             .size(14)
             .color(p.text_muted),
             row![
-                enzui_widgets::button::enz_button(crate::i18n::tr("browser-reload"), Message::BrowserReload)
-                    .icon("rotate-cw")
-                    .kind(enzui_widgets::button::ButtonKind::Accent)
-                    .into_element()
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-reload"),
+                    Message::BrowserReload
+                )
+                .icon("rotate-cw")
+                .kind(enzui_widgets::button::ButtonKind::Accent)
+                .into_element()
             ],
         ]
         .spacing(16)

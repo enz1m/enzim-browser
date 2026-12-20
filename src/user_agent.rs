@@ -282,9 +282,12 @@ pub(crate) fn picker<'a>(
         .into_element();
         body = body.push(
             row![
-                column![text(crate::i18n::tr("browser-operating-system")).size(12), platform]
-                    .spacing(4)
-                    .width(Length::Fill),
+                column![
+                    text(crate::i18n::tr("browser-operating-system")).size(12),
+                    platform
+                ]
+                .spacing(4)
+                .width(Length::Fill),
                 column![text(crate::i18n::tr("browser-version")).size(12), version]
                     .spacing(4)
                     .width(Length::Fill)

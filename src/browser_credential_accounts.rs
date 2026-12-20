@@ -404,7 +404,10 @@ impl App {
                 column![
                     row![
                         enzui_widgets::spinner::enz_spinner().into_element(),
-                        text(crate::i18n::tr("browser-connecting-to-your-password-manager")).size(14)
+                        text(crate::i18n::tr(
+                            "browser-connecting-to-your-password-manager"
+                        ))
+                        .size(14)
                     ]
                     .spacing(10)
                     .align_y(iced::Alignment::Center)
@@ -591,7 +594,11 @@ impl App {
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if source.id == default {
-                title = title.push(text(crate::i18n::tr("browser-default")).size(12).color(self.look().palette.accent));
+                title = title.push(
+                    text(crate::i18n::tr("browser-default"))
+                        .size(12)
+                        .color(self.look().palette.accent),
+                );
             }
             let mut controls = row![].spacing(6);
             let index = sources
@@ -647,13 +654,25 @@ impl App {
             };
             body = body.push(entry);
             if state.removing_provider.as_deref() == Some(&source.id) {
-                body = body.push(column![
-                    text(crate::i18n::tr("browser-remove-this-provider-from-the-browser-saved-pass")).size(13),
-                    row![
-                        action("Remove provider", "trash-2", command(CredentialCommand::ProviderRemove(source.id.clone()))),
-                        action("Cancel", "x", command(CredentialCommand::Providers)),
-                    ].spacing(8).wrap(),
-                ].spacing(8));
+                body = body.push(
+                    column![
+                        text(crate::i18n::tr(
+                            "browser-remove-this-provider-from-the-browser-saved-pass"
+                        ))
+                        .size(13),
+                        row![
+                            action(
+                                "Remove provider",
+                                "trash-2",
+                                command(CredentialCommand::ProviderRemove(source.id.clone()))
+                            ),
+                            action("Cancel", "x", command(CredentialCommand::Providers)),
+                        ]
+                        .spacing(8)
+                        .wrap(),
+                    ]
+                    .spacing(8),
+                );
             }
             body = body.push(iced::widget::rule::horizontal(1));
         }
@@ -767,13 +786,26 @@ impl App {
                     _ => 1,
                 }
             };
-            body = body.push(password_section("Locking", column![
-                enzui_widgets::combo_box::enz_combo_box("Lock Bitwarden", options.clone(), Some(options[selected].clone()), |_| message(CredentialCommand::ConnectionTimeout(1)))
-                    .id_prefix("bitwarden-lock-policy").selected_index(Some(selected))
+            body = body.push(password_section(
+                "Locking",
+                column![
+                    enzui_widgets::combo_box::enz_combo_box(
+                        "Lock Bitwarden",
+                        options.clone(),
+                        Some(options[selected].clone()),
+                        |_| message(CredentialCommand::ConnectionTimeout(1))
+                    )
+                    .id_prefix("bitwarden-lock-policy")
+                    .selected_index(Some(selected))
                     .on_select_index(|index| message(CredentialCommand::ConnectionTimeout(index)))
                     .into_element(),
-                text(crate::i18n::tr("browser-timed-locking-uses-inactivity-timed-and-restart")).size(13),
-            ].spacing(8)));
+                    text(crate::i18n::tr(
+                        "browser-timed-locking-uses-inactivity-timed-and-restart"
+                    ))
+                    .size(13),
+                ]
+                .spacing(8),
+            ));
         }
         body = body.push(password_section(
             "Account",

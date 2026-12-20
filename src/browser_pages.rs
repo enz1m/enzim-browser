@@ -704,9 +704,12 @@ impl App {
                 .height(Length::Shrink.max((self.browser.viewport.height - 300.).clamp(110., 340.)))
                 .into()
         } else {
-            column![text(crate::i18n::tr("browser-your-shortcuts")).size(12), tiles]
-                .spacing(10)
-                .into()
+            column![
+                text(crate::i18n::tr("browser-your-shortcuts")).size(12),
+                tiles
+            ]
+            .spacing(10)
+            .into()
         };
         let mut content = column![]
             .spacing(if compact { 14 } else { 24 })
@@ -1016,15 +1019,21 @@ impl App {
             .spacing(8),
             // Ending the group: its tabs stay, or close with it.
             row![
-                enzui_widgets::button::enz_button(crate::i18n::tr("browser-ungroup"), c(Command::RemoveGroup(index)))
-                    .icon("ungroup")
-                    .kind(enzui_widgets::button::ButtonKind::Quiet)
-                    .into_element(),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-ungroup"),
+                    c(Command::RemoveGroup(index))
+                )
+                .icon("ungroup")
+                .kind(enzui_widgets::button::ButtonKind::Quiet)
+                .into_element(),
                 Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button(crate::i18n::tr("browser-close-group"), c(Command::CloseGroup(index)))
-                    .icon("folder-x")
-                    .kind(enzui_widgets::button::ButtonKind::DestructiveOutlined)
-                    .into_element(),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-close-group"),
+                    c(Command::CloseGroup(index))
+                )
+                .icon("folder-x")
+                .kind(enzui_widgets::button::ButtonKind::DestructiveOutlined)
+                .into_element(),
             ]
             .align_y(iced::Alignment::Center),
         ]

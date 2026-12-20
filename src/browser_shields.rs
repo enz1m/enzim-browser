@@ -231,7 +231,12 @@ impl App {
         .spacing(4);
         if !has_origin {
             return body
-                .push(text(crate::i18n::tr("browser-open-a-website-to-adjust-its-privacy-controls")).size(13))
+                .push(
+                    text(crate::i18n::tr(
+                        "browser-open-a-website-to-adjust-its-privacy-controls",
+                    ))
+                    .size(13),
+                )
                 .into();
         }
 

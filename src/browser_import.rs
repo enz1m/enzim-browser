@@ -465,10 +465,21 @@ impl App {
                 Command::Import(ImportCommand::Read),
             ));
         }
-        body=body.push(column![
-            text(crate::i18n::tr("browser-adds-selected-website-data-without-replacing-exi")).size(12).color(p.text_muted),
-            text(crate::i18n::tr("browser-passwords-cookies-tabs-autofill-other-browser-se")).size(12).color(p.text_muted),
-        ].spacing(6));
+        body = body.push(
+            column![
+                text(crate::i18n::tr(
+                    "browser-adds-selected-website-data-without-replacing-exi"
+                ))
+                .size(12)
+                .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-passwords-cookies-tabs-autofill-other-browser-se"
+                ))
+                .size(12)
+                .color(p.text_muted),
+            ]
+            .spacing(6),
+        );
         self.page_document(
             "Import browser data",
             "download",
