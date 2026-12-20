@@ -3,3 +3,4 @@ resources/filters/*.txt -whitespace
 resources/filters/scriptlet-source/** -whitespace
 assets/connectors/bitwarden/LICENSE.txt -whitespace
 tests/fixtures/*.pdf binary
+*.ftl linguist-detectable=false
