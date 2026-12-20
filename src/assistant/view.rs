@@ -1563,20 +1563,13 @@ impl crate::App {
             None => rows = rows.push(note("Reading the models…".into(), p.text_muted)),
         }
         let filter = container(
-            enzui_widgets::text_field::enz_text_field(
-                "",
-                "Filter models",
-                &self.assistant.model_query,
-                |query| m(Msg::ModelQuery(query)),
-            )
+            enzui_widgets::search_field::enz_search_field(&self.assistant.model_query, |query| {
+                m(Msg::ModelQuery(query))
+            })
             .id(iced::advanced::widget::Id::new(MODEL_FILTER))
             .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .leading(
-                enz_icon("search")
-                    .size(13.0)
-                    .tint(p.text_muted)
-                    .into_element(),
-            )
+            .placeholder("Filter models")
+            .responsive(false)
             .into_element(),
         )
         .padding(Padding {

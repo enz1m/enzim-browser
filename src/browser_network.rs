@@ -230,15 +230,13 @@ impl App {
                 .height(Length::Fill)
                 .into();
         }
-        let filter =
-            enzui_widgets::text_field::enz_text_field("", "Filter requests", &state.filter, |s| {
-                c(Command::Network(NetworkCommand::Filter(s)))
-            })
-            .leading(glyph("search", 12.))
-            .quiet(true)
-            .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .aria_label(crate::i18n::tr("browser-filter-network-requests"))
-            .into_element();
+        let filter = enzui_widgets::search_field::enz_search_field(&state.filter, |s| {
+            c(Command::Network(NetworkCommand::Filter(s)))
+        })
+        .size(enzui_widgets::text_field::TextFieldSize::Sm)
+        .placeholder(crate::i18n::tr("browser-filter-network-requests"))
+        .responsive(false)
+        .into_element();
         let labels: Vec<String> = [
             "All types",
             "Documents",

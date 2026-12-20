@@ -57,15 +57,13 @@ impl App {
                 .into(),
             );
         }
-        let search = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Search history",
-            &self.browser.history_filter,
-            |q| c(Command::HistoryFilter(q)),
-        )
-        .aria_label(crate::i18n::tr("browser-search-history"))
-        .leading(container(glyph("search", 16.0)).width(18).height(18))
-        .into_element();
+        let search =
+            enzui_widgets::search_field::enz_search_field(&self.browser.history_filter, |q| {
+                c(Command::HistoryFilter(q))
+            })
+            .placeholder(crate::i18n::tr("browser-search-history"))
+            .responsive(false)
+            .into_element();
         let range = enzui_widgets::combo_box::enz_combo_box(
             "",
             Range::OPTIONS.iter().map(|r| r.label().into()).collect(),

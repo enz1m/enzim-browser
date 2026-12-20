@@ -1,6 +1,6 @@
 [package]
 name = "enzim-browser"
-version = "0.1.52"
+version = "0.1.53"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -37,7 +37,7 @@ openssl-sys = "0.9"
 crc32fast = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 iced = { workspace = true, features = ["x11", "wayland", "image-without-codecs"] }
-iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "af26fe52f3364426c38cf929478b09a05a86df50", default-features = false, features = ["fira-sans"] }
+iced_renderer = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e", default-features = false, features = ["fira-sans"] }
 enzui-core = { workspace = true, features = ["accesskit", "portal-dbus", "notification-freedesktop", "activation-native-iced", "desktop-font-portal"] }
 enzui-security = { workspace = true }
 enzui-activity = { workspace = true }
@@ -72,7 +72,7 @@ wayland-protocols = { version = "0.32", default-features = false, features = ["c
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 
 [dev-dependencies]
-iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "af26fe52f3364426c38cf929478b09a05a86df50" }
+iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e" }
 tempfile = "3"
 enzui-security = { workspace = true, features = ["secret-observer"] }
 # The scratch-directory cleanup tests arm the shared fault injector.
@@ -138,18 +138,18 @@ format_push_string = "warn"
 redundant_type_annotations = "warn"
 
 [workspace.dependencies]
-enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "c224473914e19d1a8df6e222466007b9f5a1c084" }
-enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "c224473914e19d1a8df6e222466007b9f5a1c084" }
-enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5", default-features = false }
-enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5", default-features = false }
-enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-external-image = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-enzui-agent = { git = "https://github.com/enz1m/enzui.git", rev = "e6557ca73d5b61803c374fbd6378ba5e782ea3a5" }
-iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "af26fe52f3364426c38cf929478b09a05a86df50", default-features = false, features = [
+enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "529e64e5db86e5c47e8d5aeb6059ef07cd591e92" }
+enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "529e64e5db86e5c47e8d5aeb6059ef07cd591e92" }
+enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125", default-features = false }
+enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125", default-features = false }
+enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-external-image = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+enzui-agent = { git = "https://github.com/enz1m/enzui.git", rev = "86f4b8af84561a910a677822a212c0999a447125" }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2857313c6471d819067157bf516a7635365e187e", default-features = false, features = [
     "wgpu",
     "tiny-skia",
     "crisp",

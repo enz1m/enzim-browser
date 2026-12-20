@@ -777,15 +777,13 @@ impl App {
     }
     fn bookmarks_page(&self) -> Element<'_, Message> {
         let query = self.browser.bookmark_query.to_lowercase();
-        let search = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Search bookmarks",
-            &self.browser.bookmark_query,
-            |q| c(Command::BookmarkSearch(q)),
-        )
-        .aria_label(crate::i18n::tr("browser-search-bookmarks"))
-        .leading(container(glyph("search", 16.0)).width(18).height(18))
-        .into_element();
+        let search =
+            enzui_widgets::search_field::enz_search_field(&self.browser.bookmark_query, |q| {
+                c(Command::BookmarkSearch(q))
+            })
+            .placeholder(crate::i18n::tr("browser-search-bookmarks"))
+            .responsive(false)
+            .into_element();
         let mut body = column![search].spacing(12).width(Length::Fill);
         let entries: Vec<_> = self
             .browser

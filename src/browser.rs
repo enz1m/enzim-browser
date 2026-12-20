@@ -4065,12 +4065,15 @@ impl App {
                         "Find in page",
                         format!("{}% zoom", self.browser.zoom),
                     ))
-                    .push(field(
-                        "Search this page",
-                        &self.browser.find,
-                        |s| c(Command::Find(s)),
-                        "page-find",
-                    ));
+                    .push(
+                        enzui_widgets::search_field::enz_search_field(&self.browser.find, |s| {
+                            c(Command::Find(s))
+                        })
+                        .id(iced::advanced::widget::Id::new("page-find"))
+                        .placeholder("Search this page")
+                        .responsive(false)
+                        .into_element(),
+                    );
                 body = body.push(
                     row![
                         text(self.browser.find_status.clone()).size(12),

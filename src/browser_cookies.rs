@@ -348,12 +348,13 @@ impl App {
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
         .width(240)
         .into_element();
-        let search = field(
-            "Search cookie name, domain or path",
-            &state.filter,
-            |q| c(Command::Cookies(CookieCommand::Filter(q))),
-            "cookie-search",
-        );
+        let search = enzui_widgets::search_field::enz_search_field(&state.filter, |q| {
+            c(Command::Cookies(CookieCommand::Filter(q)))
+        })
+        .id(iced::advanced::widget::Id::new("cookie-search"))
+        .placeholder("Search cookie name, domain or path")
+        .responsive(false)
+        .into_element();
         let mut body = column![profile, search].spacing(14);
         let tools: Element<'_, Message> = if self.content_width() < 600. {
             column![
@@ -642,20 +643,13 @@ impl App {
             Length::FillPortion(2)
         })
         .into_element();
-        let search = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Search sites and cookies",
-            &state.filter,
-            |q| c(Command::Cookies(CookieCommand::Filter(q))),
-        )
+        let search = enzui_widgets::search_field::enz_search_field(&state.filter, |q| {
+            c(Command::Cookies(CookieCommand::Filter(q)))
+        })
         .id(iced::advanced::widget::Id::new("cookie-dialog-search"))
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .leading(
-            enzui_widgets::icon::enz_icon("search")
-                .size(14.)
-                .tint(p.text_subtle)
-                .into_element(),
-        )
+        .placeholder("Search sites and cookies")
+        .responsive(false)
         .into_element();
         let mut filters: Vec<Element<'_, Message>> = vec![
             container(search)

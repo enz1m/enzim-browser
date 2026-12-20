@@ -317,16 +317,12 @@ impl App {
     }
     fn console_panel(&self) -> Element<'_, Message> {
         let state = &self.browser.devtools;
-        let filter = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Filter console",
-            &state.filter,
-            |value| c(Command::Dev(DevCommand::Filter(value))),
-        )
-        .leading(glyph("search", 12.))
-        .quiet(true)
+        let filter = enzui_widgets::search_field::enz_search_field(&state.filter, |value| {
+            c(Command::Dev(DevCommand::Filter(value)))
+        })
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .aria_label(crate::i18n::tr("browser-filter-console-messages"))
+        .placeholder(crate::i18n::tr("browser-filter-console-messages"))
+        .responsive(false)
         .into_element();
         let levels = vec![
             "All levels".into(),

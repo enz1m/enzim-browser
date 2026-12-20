@@ -11,16 +11,13 @@ impl App {
         10. + if self.find_bar_stacked() { 94. } else { 52. }
     }
     pub(super) fn find_bar(&self) -> Element<'_, Message> {
-        let input = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Find in page",
-            &self.browser.find,
-            |q| c(Command::Find(q)),
-        )
+        let input = enzui_widgets::search_field::enz_search_field(&self.browser.find, |q| {
+            c(Command::Find(q))
+        })
         .id(iced::advanced::widget::Id::new("page-find"))
-        .aria_label(crate::i18n::tr("browser-find-in-page"))
-        .leading(glyph("search", 15.))
         .on_submit(c(Command::FindNext(false)))
+        .placeholder(crate::i18n::tr("browser-find-in-page"))
+        .responsive(false)
         .into_element();
         let controls = row![
             text(self.browser.find_status.clone()).size(12),

@@ -537,15 +537,13 @@ impl App {
                     })
                     .peekable();
                 let epoch = popup.epoch;
-                let mut input = enzui_widgets::text_field::enz_text_field(
-                    "",
-                    "Find a tool",
-                    &popup.query,
-                    move |s| message(ExtensionCommand::Filter(epoch, s)),
-                )
-                .leading(glyph("search", 14.))
-                .aria_label(crate::i18n::tr("browser-find-an-enabled-extension"))
-                .id(Id::new("extension-search"));
+                let mut input =
+                    enzui_widgets::search_field::enz_search_field(&popup.query, move |s| {
+                        message(ExtensionCommand::Filter(epoch, s))
+                    })
+                    .placeholder(crate::i18n::tr("browser-find-an-enabled-extension"))
+                    .responsive(false)
+                    .id(Id::new("extension-search"));
                 if let Some(first) = filtered.peek() {
                     input = input.on_submit(c(gesture(
                         &self.popup_target(&first.manifest.id),
