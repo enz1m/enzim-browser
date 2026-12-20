@@ -30,12 +30,19 @@ address (OpenAI, OpenRouter, Ollama and LM Studio fill it in) and the API key.
   (record `assistant-api-key-{id}`; a service from before the list keeps
   `assistant-api-key`), never in the profile's files; removing a service
   removes its key.
+- **enzimOS** lists the chat models offered by enabled ChatGPT and
+  OpenAI-compatible providers in the system gateway. Choosing one turns off
+  automatic selection. The Browser sends the request to the gateway through
+  its local socket. The gateway keeps the credentials and contacts the
+  chosen provider. No second sign-in is needed.
 - **ChatGPT**: sign in with a ChatGPT plan. The sign-in page opens in a tab;
   the browser listens on a loopback port (1455, or any free one) for the
-  return, lets that tab reach this one loopback address (public pages may not
-  reach local ones otherwise) until the sign-in ends, exchanges the code
+  return, temporarily allows that loopback origin in default-container tabs
+  across matching windows until sign-in ends, exchanges the code
   (PKCE) and keeps the tokens in the desktop keyring
-  (record `assistant-chatgpt`). OpenAI may refuse the first code of a new
+  (record `assistant-chatgpt`). Use **Copy link** to finish in another
+  browser on the same computer or **Try again** to start a fresh attempt.
+  The link omits the account email and ID token. OpenAI may refuse the first code of a new
   registration (`invalid_grant`); the browser then keeps the client id it was
   issued and sends the same tab through the sign-in once more. Requests go to the plan's Responses API,
   streamed and not stored; the conversation is translated to and from it.
@@ -43,7 +50,7 @@ address (OpenAI, OpenRouter, Ollama and LM Studio fill it in) and the API key.
 The model under the message field opens a menu of the services; the one under
 the pointer shows its models beside it (read from the service when first
 shown), the one in use first, in a list that scrolls and filters as you type.
-A name the list lacks can still be used. Choosing a model also chooses its
+Manually configured services also accept a model name outside the list. Choosing a model also chooses its
 service; each service remembers its model.
 
 Replies arrive a paragraph at a time rather than per token; a long paragraph

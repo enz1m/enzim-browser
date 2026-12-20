@@ -34,6 +34,10 @@ pub(crate) enum Source {
         model: String,
         key: String,
     },
+    Gateway {
+        provider: String,
+        model: String,
+    },
     ChatGpt {
         model: String,
     },
@@ -293,7 +297,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             Err(error) => return finish(turn.messages, Some(error)),
         };
         let model = match &turn.source {
-            Source::Compatible { model, .. } | Source::ChatGpt { model } => model.as_str(),
+            Source::Compatible { model, .. }
+            | Source::Gateway { model, .. }
+            | Source::ChatGpt { model } => model.as_str(),
             Source::PreferSystem { .. } => "",
         };
         let body = provider::body(&endpoint, model, &turn.messages, &turn.tools);
@@ -832,6 +838,7 @@ fn endpoint(source: &Source) -> Result<Endpoint, String> {
         Source::ChatGpt { .. } => {
             super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token })
         }
+        Source::Gateway { provider, .. } => Ok(Endpoint::Gateway(provider.clone())),
         Source::PreferSystem { .. } => Ok(Endpoint::System),
     }
 }

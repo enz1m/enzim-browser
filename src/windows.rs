@@ -166,6 +166,7 @@ impl Windows {
                 Message::Assistant(
                     crate::assistant::Msg::Set(_)
                     | crate::assistant::Msg::SignInProgress(
+                        _,
                         crate::assistant::chatgpt::Progress::Done(Ok(_)),
                     )
                     | crate::assistant::Msg::SignOut

@@ -387,7 +387,10 @@ impl Worker {
                         worker.developer_tools,
                     );
                     let _ = if let Some(url) = &retry_url {
-                        worker.session.begin_load_uri(url)
+                        worker.session.begin_load_uri_with_color_scheme(
+                            url,
+                            super::navigation_color_scheme(url, worker.preferred_dark),
+                        )
                     } else {
                         worker.session.restore_discarded(&page)
                     };

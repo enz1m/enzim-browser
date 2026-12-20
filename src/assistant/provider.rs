@@ -13,6 +13,7 @@ use std::time::Duration;
 #[derive(Clone, Debug)]
 pub(crate) enum Endpoint {
     System,
+    Gateway(String),
     /// `{base}/chat/completions` with a bearer key (empty: none).
     Compatible {
         base: String,
@@ -201,8 +202,11 @@ fn error_text(error: &Value) -> String {
 /// The request body. `messages` are Chat Completions messages, system first.
 pub(crate) fn body(endpoint: &Endpoint, model: &str, messages: &[Value], tools: &[Value]) -> Value {
     match endpoint {
-        Endpoint::Compatible { .. } => {
+        Endpoint::Compatible { .. } | Endpoint::Gateway(_) => {
             let mut body = json!({"model": model, "messages": messages, "stream": true});
+            if let Endpoint::Gateway(provider) = endpoint {
+                body["provider"] = json!(provider);
+            }
             if !tools.is_empty() {
                 body["tools"] = json!(tools);
             }
@@ -333,12 +337,17 @@ pub(crate) fn stream(
             key.as_str(),
         ),
         Endpoint::ChatGpt { token } => (CHATGPT_RESPONSES.to_owned(), token.as_str()),
+        Endpoint::Gateway(_) => ("http://localhost/v1/chat/completions".to_owned(), ""),
         Endpoint::System => return super::system_ai::stream(body, cancel, event),
     };
     let raw = serde_json::to_vec(body).map_err(|_| "The request could not be written.")?;
     let mut easy = curl::easy::Easy::new();
     let mut setup = || -> Result<(), curl::Error> {
         easy.url(&url)?;
+        if matches!(endpoint, Endpoint::Gateway(_)) {
+            easy.proxy("")?;
+            easy.unix_socket_path(Some(gateway_socket().ok_or_else(|| curl::Error::new(7))?))?;
+        }
         easy.post(true)?;
         easy.post_fields_copy(&raw)?;
         let mut headers = curl::easy::List::new();
@@ -470,9 +479,10 @@ pub(crate) fn models(endpoint: &Endpoint) -> Result<Vec<String>, String> {
             key.as_str(),
         ),
         Endpoint::ChatGpt { token } => ("https://api.openai.com/v1/models".into(), token.as_str()),
+        Endpoint::Gateway(_) => return gateway_models(),
         Endpoint::System => return Ok(Vec::new()),
     };
-    let (code, body) = get(&url, token)?;
+    let (code, body) = get(&url, token, None)?;
     if code != 200 {
         return Err(format!("The service answered HTTP {code}."));
     }
@@ -491,12 +501,85 @@ pub(crate) fn models(endpoint: &Endpoint) -> Result<Vec<String>, String> {
     Ok(models)
 }
 
-fn get(url: &str, token: &str) -> Result<(u32, Vec<u8>), String> {
+fn gateway_socket() -> Option<std::path::PathBuf> {
+    Some(
+        std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?)
+            .join("enzimos-ai-gateway/service.sock"),
+    )
+}
+
+pub(super) fn gateway_models() -> Result<Vec<String>, String> {
+    let path = gateway_socket().ok_or("AI service unavailable")?;
+    gateway_models_at(&path)
+}
+
+fn gateway_models_at(socket: &std::path::Path) -> Result<Vec<String>, String> {
+    let read = |route: &str| -> Result<Value, String> {
+        let (code, body) = get(&format!("http://localhost/v1/{route}"), "", Some(socket))
+            .map_err(|_| "AI service unavailable")?;
+        if code != 200 {
+            return Err("System models unavailable.".into());
+        }
+        serde_json::from_slice(&body).map_err(|_| "Invalid system model list.".into())
+    };
+    let mut models = Vec::new();
+    for entry in read("providers")?["providers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = entry["id"].as_str() else {
+            continue;
+        };
+        if entry["enabled"] != true
+            || !matches!(
+                entry["kind"].as_str(),
+                Some("chatgpt-login" | "openai-compatible")
+            )
+            || entry["capabilities"]
+                .as_array()
+                .is_some_and(|caps| !caps.is_empty() && !caps.iter().any(|c| c == "chat"))
+            || id.is_empty()
+            || id.contains('/')
+            || id.chars().any(char::is_control)
+        {
+            continue;
+        }
+        let query = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+        let Ok(list) = read(&format!("models?provider={query}")) else {
+            continue;
+        };
+        for model in list["data"].as_array().into_iter().flatten() {
+            if let Some(name) = model["id"].as_str()
+                && !name.is_empty()
+                && model["kind"] != "speech"
+                && model.get("visibility").is_none_or(|v| v == "list")
+                && !name.chars().any(char::is_control)
+                && id.len() + name.len() < 200
+            {
+                models.push(format!("{id}/{name}"));
+            }
+        }
+    }
+    models.sort();
+    models.dedup();
+    Ok(models)
+}
+
+fn get(
+    url: &str,
+    token: &str,
+    gateway: Option<&std::path::Path>,
+) -> Result<(u32, Vec<u8>), String> {
     crate::startup::renderer_probe::wait()?;
     let mut easy = curl::easy::Easy::new();
     let mut body = Vec::new();
     let run = |easy: &mut curl::easy::Easy, body: &mut Vec<u8>| -> Result<(), curl::Error> {
         easy.url(url)?;
+        if let Some(socket) = gateway {
+            easy.proxy("")?;
+            easy.unix_socket_path(Some(socket))?;
+        }
         let mut headers = curl::easy::List::new();
         if !token.is_empty() {
             headers.append(&format!("Authorization: Bearer {token}"))?;
@@ -521,6 +604,66 @@ fn get(url: &str, token: &str) -> Result<(u32, Vec<u8>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_lists_enabled_cloud_models_and_routes_selection() {
+        use std::io::{BufRead as _, Write as _};
+        let root = tempfile::tempdir().expect("private directory");
+        let socket = root.path().join("service.sock");
+        assert_eq!(
+            gateway_models_at(&socket),
+            Err("AI service unavailable".into())
+        );
+        let listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
+        let fixture = std::thread::spawn(move || {
+            for (route, reply) in [
+                (
+                    "providers",
+                    json!({"providers":[
+                        {"id":"local","kind":"local","enabled":true},
+                        {"id":"off","kind":"chatgpt-login","enabled":false},
+                        {"id":"plan","kind":"chatgpt-login","enabled":true},
+                        {"id":"api","kind":"openai-compatible","enabled":true}
+                    ]}),
+                ),
+                (
+                    "models?provider=plan",
+                    json!({"data":[{"id":"chat"},{"id":"hidden","visibility":"hide"}]}),
+                ),
+                (
+                    "models?provider=api",
+                    json!({"data":[{"id":"cloud"},{"id":"cloud"},{"id":"voice","kind":"speech"}]}),
+                ),
+            ] {
+                let (mut client, _) = listener.accept().expect("request");
+                let mut lines = std::io::BufReader::new(&client).lines();
+                assert_eq!(
+                    lines.next().expect("line").expect("read"),
+                    format!("GET /v1/{route} HTTP/1.1")
+                );
+                for line in lines {
+                    let line = line.expect("header");
+                    if line.is_empty() {
+                        break;
+                    }
+                    assert!(!line.to_ascii_lowercase().starts_with("authorization:"));
+                }
+                let data = reply.to_string();
+                write!(
+                    client,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",
+                    data.len()
+                )
+                .expect("reply");
+            }
+        });
+        let models = gateway_models_at(&socket).expect("models");
+        assert_eq!(models, ["api/cloud", "plan/chat"]);
+        fixture.join().expect("fixture");
+        let request = body(&Endpoint::Gateway("plan".into()), "chat", &[], &[]);
+        assert_eq!(request["provider"], "plan");
+        assert_eq!(request["model"], "chat");
+    }
 
     #[test]
     fn responses_events_and_requests_translate() {

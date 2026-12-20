@@ -692,7 +692,7 @@ impl App {
     }
 
     pub(crate) fn sync_web_theme(&self) {
-        let dark = self.look().palette.is_dark();
+        let dark = self.look().mode() == enzui_theme::EnzThemeMode::Dark;
         for host in std::iter::once(&self.webview)
             .chain(self.browser.sleeping.iter().flatten().map(|tab| &tab.host))
             .chain(self.browser.download_hosts.iter())

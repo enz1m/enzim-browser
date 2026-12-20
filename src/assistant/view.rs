@@ -266,6 +266,19 @@ impl crate::App {
                 .align(enzui_widgets::text::TextAlign::Center)
                 .into_element(),
             );
+            if let Some(link) = &self.assistant.sign_in_url {
+                content = content.push(
+                    row![
+                        enz_button(crate::i18n::tr("browser-try-again"), m(Msg::RetrySignIn))
+                            .size(ButtonSize::Sm)
+                            .into_element(),
+                        enz_button("Copy link", m(Msg::Copy(link.clone())))
+                            .size(ButtonSize::Sm)
+                            .into_element()
+                    ]
+                    .spacing(6),
+                );
+            }
             content = content.push(
                 enz_button(crate::i18n::tr("browser-cancel"), m(Msg::CancelSignIn))
                     .kind(ButtonKind::Secondary)
@@ -1432,6 +1445,16 @@ impl crate::App {
         if !s.chatgpt_email.is_empty() {
             services.push((CHATGPT.to_owned(), "ChatGPT".to_owned(), "message-circle"));
         }
+        if self.assistant.loading.contains(super::GATEWAY)
+            || self
+                .assistant
+                .models
+                .get(super::GATEWAY)
+                .is_some_and(|list| list.as_ref().is_ok_and(|models| !models.is_empty()))
+            || s.service == super::GATEWAY
+        {
+            services.push((super::GATEWAY.into(), "enzimOS".into(), "message-circle"));
+        }
         let mut list = enz_menu()
             .width(SERVICES_WIDTH)
             .id_prefix("assistant-services");
@@ -1513,6 +1536,8 @@ impl crate::App {
                 if !shown_any {
                     rows = rows.push(if query.is_empty() {
                         note("This service lists no models.".into(), p.text_muted)
+                    } else if shown == super::GATEWAY {
+                        note("No matching system models.".into(), p.text_muted)
                     } else {
                         // A model the list does not name can still be used.
                         enz_menu_row(
@@ -1718,6 +1743,16 @@ impl crate::App {
                 "Finish signing in on the page that opened.".into(),
                 false,
                 vec![
+                    enz_button(crate::i18n::tr("browser-try-again"), m(Msg::RetrySignIn))
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                    enz_button(
+                        "Copy link",
+                        m(Msg::Copy(a.sign_in_url.clone().unwrap_or_default())),
+                    )
+                    .enabled(a.sign_in_url.is_some())
+                    .size(ButtonSize::Sm)
+                    .into_element(),
                     enz_button(crate::i18n::tr("browser-cancel"), m(Msg::CancelSignIn))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
@@ -1733,10 +1768,17 @@ impl crate::App {
                     .unwrap_or_else(|| "Use your ChatGPT plan.".into()),
                 false,
                 vec![
-                    enz_button(crate::i18n::tr("browser-sign-in"), m(Msg::SignIn))
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
+                    enz_button(
+                        crate::i18n::tr(if a.sign_in_error.is_some() {
+                            "browser-try-again"
+                        } else {
+                            "browser-sign-in-with-chatgpt"
+                        }),
+                        m(Msg::SignIn),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
                 ],
             )
         };

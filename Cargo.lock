@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "enzim-browser"
-version = "0.1.51"
+version = "0.1.52"
 dependencies = [
  "adblock",
  "argon2",
@@ -1321,6 +1321,7 @@ dependencies = [
  "toml_edit",
  "tree_magic_mini",
  "url",
+ "uuid",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-plasma",
@@ -1518,7 +1519,7 @@ dependencies = [
 [[package]]
 name = "enzui-webkit"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=58d2cb94e5674a795664dfa83a78303536336136#58d2cb94e5674a795664dfa83a78303536336136"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=c224473914e19d1a8df6e222466007b9f5a1c084#c224473914e19d1a8df6e222466007b9f5a1c084"
 dependencies = [
  "enzui-security",
  "memchr",
@@ -1532,7 +1533,7 @@ dependencies = [
 [[package]]
 name = "enzui-webview"
 version = "0.2.0"
-source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=58d2cb94e5674a795664dfa83a78303536336136#58d2cb94e5674a795664dfa83a78303536336136"
+source = "git+https://github.com/enz1m/enzim-webkit-rs.git?rev=c224473914e19d1a8df6e222466007b9f5a1c084#c224473914e19d1a8df6e222466007b9f5a1c084"
 dependencies = [
  "enzui-core",
  "enzui-external-image",

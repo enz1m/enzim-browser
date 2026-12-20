@@ -1,5 +1,35 @@
 //! Native page workers and browser actions.
 
+// Google Search advertises Accept-CH and renders the initial document on the server.
+fn navigation_color_scheme(uri: &str, dark: Option<bool>) -> Option<bool> {
+    let url = url::Url::parse(uri).ok()?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && matches!(url.host_str(), Some("www.google.com" | "google.com"))
+        && matches!(url.path(), "/" | "/search"))
+    .then_some(dark)
+    .flatten()
+}
+
+#[test]
+fn color_hint_is_limited_to_search_origins() {
+    for dark in [true, false] {
+        assert_eq!(
+            navigation_color_scheme("https://www.google.com/search?q=text", Some(dark)),
+            Some(dark)
+        );
+    }
+    for uri in [
+        "http://www.google.com/",
+        "https://www.google.com.example.org/",
+        "https://www.google.com:8000/",
+        "https://www.google.com/maps",
+        "https://www.google.com@example.org/",
+    ] {
+        assert_eq!(navigation_color_scheme(uri, Some(true)), None);
+    }
+}
+
 #[cfg(feature = "benchmark")]
 pub(crate) fn trace_navigation(stage: &str) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2119,18 +2149,17 @@ mod real {
     fn shared_display() -> Result<std::rc::Rc<HeadlessDisplay>, String> {
         crate::startup::renderer_probe::wait()?;
         std::thread_local! {
-            static DISPLAY: std::cell::RefCell<std::rc::Weak<HeadlessDisplay>> = const { std::cell::RefCell::new(std::rc::Weak::new()) };
+            // WebKit observes the first display's settings for the lifetime of the process.
+            static DISPLAY: std::cell::OnceCell<std::rc::Rc<HeadlessDisplay>> = const { std::cell::OnceCell::new() };
         }
         DISPLAY.with(|slot| {
-            let current = slot.borrow().upgrade();
-            if let Some(display) = current {
-                return Ok(display);
+            if let Some(display) = slot.get() {
+                return Ok(std::rc::Rc::clone(display));
             }
             let display = std::rc::Rc::new(
                 HeadlessDisplay::new().map_err(|error| format!("headless display: {error}"))?,
             );
-            *slot.borrow_mut() = std::rc::Rc::downgrade(&display);
-            Ok(display)
+            Ok(std::rc::Rc::clone(slot.get_or_init(|| display)))
         })
     }
 
@@ -4986,7 +5015,10 @@ mod real {
                                 #[cfg(feature = "benchmark")]
                                 super::trace_navigation("load-uri");
                                 let frames = worker.session.acknowledged_frames();
-                                let result = worker.session.begin_load_uri(&url);
+                                let result = worker.session.begin_load_uri_with_color_scheme(
+                                    &url,
+                                    super::navigation_color_scheme(&url, worker.preferred_dark),
+                                );
                                 if result.is_ok() && worker.gpu_process {
                                     worker.first_frame.start(frames);
                                     worker.gpu_retry_url = Some(url);

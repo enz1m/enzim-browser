@@ -71,7 +71,7 @@ pub(crate) struct Settings {
     pub(crate) prefer_system_ai: bool,
     /// Services reached with an API key, in the order they were added.
     pub(crate) services: Vec<Service>,
-    /// The service in use: one of `services`, or [`CHATGPT`].
+    pub(crate) gateway_model: String,
     pub(crate) service: String,
     /// Before services: the one service's kind, address and model, read
     /// once by [`Settings::migrate`].
@@ -108,6 +108,7 @@ impl Default for Settings {
             prefer_system_ai: true,
             services: Vec::new(),
             service: String::new(),
+            gateway_model: String::new(),
             provider: ProviderKind::Compatible,
             base_url: String::new(),
             model: String::new(),
@@ -125,7 +126,7 @@ impl Default for Settings {
     }
 }
 
-/// The ChatGPT sign-in, as a [`Settings::service`].
+const GATEWAY: &str = "enzimos-gateway";
 pub(crate) const CHATGPT: &str = "chatgpt";
 
 /// An OpenAI-compatible service and the API key kept for it.
@@ -169,7 +170,8 @@ impl Settings {
                 key: KEY_RECORD.into(),
             });
         }
-        let known = self.service == CHATGPT && !self.chatgpt_email.is_empty()
+        let known = self.service == GATEWAY
+            || self.service == CHATGPT && !self.chatgpt_email.is_empty()
             || self
                 .services
                 .iter()
@@ -205,7 +207,9 @@ impl Settings {
 
     /// The model in use, whichever the service.
     pub(crate) fn current_model(&self) -> &str {
-        if self.service == CHATGPT {
+        if self.service == GATEWAY {
+            &self.gateway_model
+        } else if self.service == CHATGPT {
             &self.chatgpt_model
         } else {
             self.current().map_or("", |service| service.model.as_str())
@@ -443,6 +447,7 @@ pub(crate) struct Panel {
     /// The model menu, while it is open: the service whose models show.
     pub(crate) picker: Option<String>,
     pub(crate) signing_in: Option<Arc<std::sync::atomic::AtomicBool>>,
+    pub(crate) sign_in_url: Option<String>,
     /// The loopback origin a running sign-in returns to.
     pub(crate) sign_in_return: Option<String>,
     pub(crate) sign_in_error: Option<String>,
@@ -640,7 +645,8 @@ pub(crate) enum Msg {
     /// A service and one of its models, chosen from the menu.
     Pick(String, String),
     SignIn,
-    SignInProgress(chatgpt::Progress),
+    SignInProgress(Arc<std::sync::atomic::AtomicBool>, chatgpt::Progress),
+    RetrySignIn,
     CancelSignIn,
     SignOut,
     LoadModels(String),
@@ -1034,6 +1040,16 @@ impl crate::App {
 
     fn configured(&self) -> Result<worker::Source, String> {
         let s = &self.browser.saved.assistant;
+        if s.service == GATEWAY {
+            let (provider, model) = s
+                .gateway_model
+                .split_once('/')
+                .ok_or("Choose a system model.")?;
+            return Ok(worker::Source::Gateway {
+                provider: provider.into(),
+                model: model.into(),
+            });
+        }
         if s.service == CHATGPT {
             if s.chatgpt_email.is_empty() {
                 return Err("Sign in to ChatGPT in Settings → Assistant.".into());
@@ -1129,6 +1145,18 @@ impl crate::App {
             context.push_str(&others.join("; "));
         }
         context
+    }
+
+    fn clear_sign_in_grant(&mut self) {
+        if let Some(callback) = self.assistant.sign_in_return.take()
+            && let Some(index) = self
+                .browser
+                .local_grants
+                .iter()
+                .rposition(|(owner, origin)| owner.is_none() && *origin == callback)
+        {
+            self.browser.local_grants.remove(index);
+        }
     }
 
     pub(crate) fn assistant_update(&mut self, msg: Msg) -> Task<Message> {
@@ -1809,7 +1837,12 @@ impl crate::App {
                     return Task::none();
                 }
                 let s = &self.browser.saved.assistant;
-                let shown = if s.service.is_empty() {
+                let shown = if s.service.is_empty()
+                    && s.services.is_empty()
+                    && s.chatgpt_email.is_empty()
+                {
+                    GATEWAY.into()
+                } else if s.service.is_empty() {
                     s.services
                         .first()
                         .map(|service| service.id.clone())
@@ -1820,7 +1853,12 @@ impl crate::App {
                 self.assistant.model_query.clear();
                 self.assistant.picker = Some(shown.clone());
                 Task::batch([
-                    if shown.is_empty() {
+                    if !self.assistant.loading.contains(GATEWAY) {
+                        self.assistant_update(Msg::LoadModels(GATEWAY.into()))
+                    } else {
+                        Task::none()
+                    },
+                    if shown.is_empty() || shown == GATEWAY {
                         Task::none()
                     } else {
                         self.assistant_models(&shown)
@@ -1839,7 +1877,10 @@ impl crate::App {
             Msg::Pick(id, model) => {
                 let s = &mut self.browser.saved.assistant;
                 let model: String = model.chars().take(200).collect();
-                if id == CHATGPT {
+                if id == GATEWAY {
+                    s.gateway_model = model;
+                    s.prefer_system_ai = false;
+                } else if id == CHATGPT {
                     s.chatgpt_model = model;
                 } else if let Some(service) = s.services.iter_mut().find(|service| service.id == id)
                 {
@@ -1852,11 +1893,16 @@ impl crate::App {
                 self.browser.save();
                 iced::widget::operation::focus(view::COMPOSER)
             }
+            Msg::RetrySignIn => {
+                let _ = self.assistant_update(Msg::CancelSignIn);
+                self.assistant_update(Msg::SignIn)
+            }
             Msg::SignIn => {
                 if self.assistant.signing_in.is_some() {
                     return Task::none();
                 }
                 let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let attempt = Arc::clone(&cancel);
                 self.assistant.signing_in = Some(Arc::clone(&cancel));
                 self.assistant.sign_in_error = None;
                 Task::run(
@@ -1879,25 +1925,32 @@ impl crate::App {
                             }
                         },
                     ),
-                    |progress| m(Msg::SignInProgress(progress)),
+                    move |progress| m(Msg::SignInProgress(attempt.clone(), progress)),
                 )
             }
-            Msg::SignInProgress(progress) => match progress {
+            Msg::SignInProgress(attempt, _)
+                if attempt.load(std::sync::atomic::Ordering::Acquire) =>
+            {
+                Task::none()
+            }
+            Msg::SignInProgress(_, progress) => match progress {
+                chatgpt::Progress::Redirect(url) => {
+                    self.assistant.sign_in_url = Some(url);
+                    Task::none()
+                }
                 chatgpt::Progress::Open(url, callback) => {
                     // Public pages may not reach loopback addresses; the
                     // sign-in's return to this one is let through until it
                     // ends.
                     self.browser.local_grants.push((None, callback.clone()));
                     self.assistant.sign_in_return = Some(callback);
+                    self.assistant.sign_in_url = Some(url.clone());
                     self.update(Message::Chrome(crate::browser::Command::ExternalVisit(url)))
                 }
                 chatgpt::Progress::Done(result) => {
+                    self.assistant.sign_in_url = None;
                     self.assistant.signing_in = None;
-                    if let Some(callback) = self.assistant.sign_in_return.take() {
-                        self.browser
-                            .local_grants
-                            .retain(|(owner, origin)| owner.is_some() || *origin != callback);
-                    }
+                    self.clear_sign_in_grant();
                     match result {
                         Ok(email) => {
                             let s = &mut self.browser.saved.assistant;
@@ -1913,6 +1966,8 @@ impl crate::App {
                 }
             },
             Msg::CancelSignIn => {
+                self.assistant.sign_in_url = None;
+                self.clear_sign_in_grant();
                 if let Some(cancel) = self.assistant.signing_in.take() {
                     cancel.store(true, std::sync::atomic::Ordering::Release);
                 }
@@ -1940,7 +1995,7 @@ impl crate::App {
             Msg::LoadModels(id) => {
                 let s = &self.browser.saved.assistant;
                 let service = s.services.iter().find(|service| service.id == id).cloned();
-                if id != CHATGPT && service.is_none() {
+                if id != CHATGPT && id != GATEWAY && service.is_none() {
                     return Task::none();
                 }
                 self.assistant.models.remove(&id);
@@ -1949,6 +2004,9 @@ impl crate::App {
                 Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
+                            if id == GATEWAY {
+                                return provider::gateway_models();
+                            }
                             let endpoint = match service {
                                 Some(service) => provider::Endpoint::Compatible {
                                     base: service.base_url.trim().to_owned(),

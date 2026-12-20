@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.52
+
+- Follow desktop light and dark preferences on web pages and improve Arial and Helvetica matching in Flatpak.
+- Sign in with ChatGPT in Assistant or choose models from the enzimOS AI service.
+
 ## 0.1.51
 
 - Use Grain at 3% intensity by default when no frame style is saved.

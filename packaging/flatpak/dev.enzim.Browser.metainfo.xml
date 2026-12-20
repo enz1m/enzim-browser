@@ -29,6 +29,7 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.52" date="2026-12-20"><description><p>Follow desktop appearance on web pages, improve web font matching and use ChatGPT or enzimOS models in Assistant.</p></description></release>
     <release version="0.1.51" date="2026-12-20"><description><p>Use Grain at 3% intensity by default when no frame style is saved.</p></description></release>
     <release version="0.1.50" date="2026-12-18"><description><p>Use the UI font for Settings buttons, extension actions and spelling languages when the desktop font is unavailable.</p></description></release>
     <release version="0.1.49" date="2026-12-18"><description><p>Launch at a Settings section, see the selected search result highlighted and find extension actions above a separate footer.</p></description></release>
