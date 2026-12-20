@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.51
+
+- Use Grain at 3% intensity by default when no frame style is saved.
+
 ## 0.1.50
 
 - Buttons and spelling languages use the UI font when the desktop font is unavailable.

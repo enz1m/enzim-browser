@@ -4861,7 +4861,7 @@ impl App {
                         .fill(p.background)
                         .clip(true);
                     if metrics.frame == crate::appearance::Frame::Grain {
-                        page.grain(enzui_theme::GrainSpec::Theme)
+                        page.grain(crate::appearance::frame_grain(self.look()))
                     } else {
                         page
                     }

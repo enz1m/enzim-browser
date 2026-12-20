@@ -22,6 +22,17 @@ pub(crate) enum Frame {
     /// A see-through fill the compositor blurs what is behind.
     Glass(Glass),
 }
+impl Frame {
+    fn resolve(frame: WindowFrame, intensity: f32) -> Self {
+        match frame {
+            WindowFrame::Glass(style) => Self::Glass(Glass::of(style)),
+            WindowFrame::Opaque => Self::Solid,
+            WindowFrame::App if intensity == 0.0 => Self::Solid,
+            WindowFrame::App => Self::Grain,
+        }
+    }
+}
+
 /// How much of what is behind a glass frame shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Glass {
@@ -460,7 +471,7 @@ pub(crate) const SIDEBAR: (f32, f32, f32) = (180.0, 360.0, 224.0);
 pub(crate) const RAIL: (f32, f32, f32) = (44.0, 76.0, 48.0);
 pub(crate) const TAB: (f32, f32, f32) = (26.0, 44.0, 32.0);
 pub(crate) const RADIUS: (f32, f32) = (0.0, 32.0);
-pub(crate) const GRAIN: (f32, f32, f32) = (0.02, 0.10, 0.05);
+pub(crate) const GRAIN: (f32, f32, f32) = (0.02, 0.10, 0.03);
 
 /// The schema's defaults for the tokens the chrome reads. A resolved theme
 /// does not say whether a file set a token, so a value that differs from
@@ -529,7 +540,7 @@ impl Default for Appearance {
         Self {
             mode: None,
             colours: Colours::Desktop,
-            frame: Frame::Solid,
+            frame: Frame::Grain,
             glass: GlassLook::default(),
             address: AddressBar::default(),
             grain: GRAIN.2,
@@ -553,13 +564,11 @@ impl Appearance {
     /// The choices an application theme document holds.
     pub(crate) fn read(document: &ThemeDocument) -> Self {
         let frame = match document.get("window.frame", EnzThemeMode::Dark) {
-            Some(TokenValue::Enum(name)) => match WindowFrame::from_name(name) {
-                Some(WindowFrame::Glass(style)) => Some(Frame::Glass(Glass::of(style))),
-                _ => None,
-            },
-            _ => None,
+            Some(TokenValue::Enum(name)) => WindowFrame::from_name(name).unwrap_or_default(),
+            _ => WindowFrame::App,
         };
-        let grain = number(document, "grain.intensity").filter(|strength| *strength > 0.0);
+        let intensity = number(document, "grain.intensity").unwrap_or(GRAIN.2);
+        let grain = if intensity > 0.0 { intensity } else { GRAIN.2 };
         Self {
             mode: document
                 .declares_mode()
@@ -570,14 +579,10 @@ impl Appearance {
                 })
                 .flatten(),
             colours: Self::colours_of(document),
-            frame: match (frame, grain) {
-                (Some(glass), _) => glass,
-                (None, Some(_)) => Frame::Grain,
-                (None, None) => Frame::Solid,
-            },
+            frame: Frame::resolve(frame, intensity),
             glass: GlassLook::read(&document.to_toml()),
             address: AddressBar::read(&document.to_toml()),
-            grain: ((grain.unwrap_or(GRAIN.2) * 100.0).round() / 100.0).clamp(GRAIN.0, GRAIN.1),
+            grain: ((grain * 100.0).round() / 100.0).clamp(GRAIN.0, GRAIN.1),
             radius: number(document, "window.radius"),
             toolbar: number(document, "sizing.toolbar_height").map(f32::round),
             sidebar: number(document, "sizing.sidebar_width").map(f32::round),
@@ -660,7 +665,14 @@ impl Appearance {
                         TokenValue::Enum(glass.token().to_owned()),
                     );
                 }
-                Frame::Solid | Frame::Grain => {
+                Frame::Solid => {
+                    accepted &= document.set(
+                        "window.frame",
+                        common,
+                        TokenValue::Enum(WindowFrame::Opaque.name().to_owned()),
+                    );
+                }
+                Frame::Grain => {
                     let _ = document.clear("window.frame", common);
                 }
             }
@@ -739,6 +751,15 @@ pub(crate) struct Metrics {
     pub(crate) tab: f32,
     pub(crate) frame: Frame,
 }
+
+pub(crate) fn frame_grain(theme: &EnzTheme) -> enzui_theme::Grain {
+    let mut grain = theme.grain;
+    if grain.intensity == SCHEMA_GRAIN {
+        grain.intensity = GRAIN.2;
+    }
+    grain
+}
+
 impl Metrics {
     pub(crate) fn of(theme: &EnzTheme) -> Self {
         // A sizing token moves the chrome only once a theme file has set it:
@@ -752,15 +773,7 @@ impl Metrics {
         };
         let sizing = &theme.sizing;
         let [toolbar, sidebar, rail, tab] = SCHEMA_SIZES;
-        let frame = match theme.window_frame {
-            WindowFrame::Glass(style) => Frame::Glass(Glass::of(style)),
-            _ if (theme.grain.intensity - SCHEMA_GRAIN).abs() > 0.001
-                && theme.grain.intensity > 0.0 =>
-            {
-                Frame::Grain
-            }
-            _ => Frame::Solid,
-        };
+        let frame = Frame::resolve(theme.window_frame, theme.grain.intensity);
         Self {
             toolbar: chosen(sizing.toolbar_height, toolbar, TOOLBAR),
             sidebar: chosen(sizing.sidebar_width, sidebar, SIDEBAR),
@@ -877,6 +890,50 @@ pub(crate) fn path() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grain_is_the_default_and_frame_choices_survive_reload() {
+        let mut document = ThemeDocument::empty();
+        assert_eq!(Appearance::default().frame, Frame::Grain);
+        assert_eq!(Appearance::read(&document).frame, Frame::Grain);
+        assert_eq!(Appearance::read(&document).grain, 0.03);
+        assert_eq!(frame_grain(&EnzTheme::dark()).intensity, 0.03);
+        for frame in [
+            Frame::Grain,
+            Frame::Solid,
+            Frame::Glass(Glass::Clear),
+            Frame::Grain,
+        ] {
+            let values = Appearance {
+                frame,
+                ..Appearance::default()
+            };
+            assert!(values.write(&mut document));
+            document = ThemeDocument::parse(&document.to_toml()).expect("saved theme");
+            assert_eq!(Appearance::read(&document).frame, frame);
+            for mut theme in [EnzTheme::light(), EnzTheme::dark()] {
+                let mode = theme.mode();
+                document.apply(&mut theme, mode);
+                assert_eq!(Metrics::of(&theme).frame, frame);
+            }
+        }
+    }
+
+    #[test]
+    fn saved_grain_strength_overrides_the_default() {
+        let mut document = ThemeDocument::empty();
+        assert!(
+            Appearance {
+                grain: 0.05,
+                ..Appearance::default()
+            }
+            .write(&mut document)
+        );
+        assert_eq!(Appearance::read(&document).grain, 0.05);
+        let mut theme = EnzTheme::light();
+        document.apply(&mut theme, EnzThemeMode::Light);
+        assert_eq!(frame_grain(&theme).intensity, 0.05);
+    }
 
     #[test]
     fn old_desktop_theme_link_is_removed_and_own_files_stay() {
