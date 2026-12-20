@@ -8,7 +8,12 @@ mod filter_rules;
 use sha2::Digest;
 
 use std::{
-    collections::BTreeSet, env, fmt::Write as FmtWrite, fs, io::Write as IoWrite, path::PathBuf,
+    collections::BTreeSet,
+    env,
+    fmt::Write as FmtWrite,
+    fs,
+    io::Write as IoWrite,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -28,7 +33,7 @@ fn is_valid_bcp47(tag: &str) -> bool {
     true
 }
 
-fn generate_embedded_locales(root: &PathBuf, out: &PathBuf) {
+fn generate_embedded_locales(root: &Path, out: &Path) {
     let locales_dir = root.join("assets/locales");
     println!("cargo:rerun-if-changed=assets/locales");
     let mut seen = BTreeSet::new();
