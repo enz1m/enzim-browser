@@ -30,14 +30,6 @@ pub(crate) fn localizer() -> &'static Localizer {
     })
 }
 
-pub(crate) fn current() -> Localizer {
-    localization::scoped().unwrap_or_else(|| localizer().clone())
-}
-
-pub(crate) fn text(key: &str) -> String {
-    current().text(key)
-}
-
 /// Static-lifetime translated label for the active locale (cached per process locale).
 pub(crate) fn tr(key: &'static str) -> &'static str {
     static CACHE: OnceLock<BTreeMap<&'static str, String>> = OnceLock::new();
