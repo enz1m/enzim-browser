@@ -152,7 +152,7 @@ use Section as S;
 const SETTINGS: &[Setting] = &[
     s(S::Appearance, "Tab layout", &["tabs", "vertical tabs", "sidebar", "top bar", "icons", "tab bar", "layout"]),
     s(S::Appearance, "Sidebar position", &["left", "right", "side", "move sidebar"]),
-    s(S::Appearance, "Colours, frame and sizes", &["theme", "dark", "dark mode", "light", "light mode", "night", "color", "colour", "accent", "appearance", "look", "font size", "text size", "zoom", "corners", "transparency", "glass"]),
+    s(S::Appearance, "Colors, frame and sizes", &["theme", "dark", "dark mode", "light", "light mode", "night", "color", "colour", "accent", "appearance", "look", "font size", "text size", "zoom", "corners", "transparency", "glass"]),
     s(S::Protection, "Protection level", &["ad blocker", "adblock", "block ads", "trackers", "shields", "strict", "balanced", "blocking", "ublock"]),
     s(S::Privacy, "Block ads", &["adblock", "ad blocker", "advertisements", "ads", "ublock"]),
     s(S::Privacy, "Block trackers", &["tracking", "trackers", "analytics", "fingerprinting"]),

@@ -444,7 +444,7 @@ impl App {
         .into_element();
         let mut body = column![picker].spacing(12);
         let detail = if system {
-            "Your desktop keyring stores the logins. GNOME Keyring and oo7 authorize access; no browser vault is created."
+            "Your desktop keyring stores the logins and authorizes access; no browser vault is created."
         } else if browser {
             if create {
                 "Choose a unique vault password of at least 12 characters. Keep it for recovery."

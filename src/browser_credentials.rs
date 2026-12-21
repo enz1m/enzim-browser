@@ -2474,7 +2474,7 @@ impl App {
             for (title, detail, key, enabled) in [
                 (
                     "Remember browser-vault unlock",
-                    "Use GNOME Keyring or oo7 for this browser vault. Keep its password for recovery.",
+                    "Use your desktop keyring for this browser vault. Keep its password for recovery.",
                     "desktop",
                     state.settings.desktop_unlock,
                 ),

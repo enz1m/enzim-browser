@@ -1291,7 +1291,7 @@ impl crate::App {
         let apps = enz_preferences_row("Use other apps")
             .icon("blocks")
             .subtitle(if !center {
-                "Install the enzUI agent center to let the assistant use other apps.".to_owned()
+                "Install the Agent Center to let the assistant use other apps.".to_owned()
             } else if let Some(error) = &a.enroll_error {
                 error.clone()
             } else if enrolled {

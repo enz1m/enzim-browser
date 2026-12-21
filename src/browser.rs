@@ -3808,6 +3808,25 @@ impl App {
                 use enzui_widgets::inline_view_switcher::{
                     InlineSwitcherPage as Page, enz_inline_view_switcher,
                 };
+                use enzui_widgets::view_switcher::{SwitcherPolicy, SwitcherTokens};
+                let segmented = SwitcherPolicy {
+                    label_weight: enzui_widgets::tab_pill::TabLabelWeight::AlwaysRegular,
+                    compact_fallback: false,
+                    width_floors: false,
+                    tokens: SwitcherTokens {
+                        strip_height: 32.0,
+                        tab_height: 26.0,
+                        strip_radius: 10.0,
+                        tab_radius: 7.0,
+                        padding: 3.0,
+                        tab_padding_x: 10.0,
+                        label_size: 12.0,
+                        tab_min_width: 0.0,
+                        auto_floor: 0.0,
+                        ..SwitcherTokens::PILL_STRIP
+                    },
+                    ..SwitcherPolicy::PILL_STRIP
+                };
                 let placement = enz_inline_view_switcher(
                     vec![
                         Page::new("top", "Top").with_icon("panel-top"),
@@ -3827,6 +3846,8 @@ impl App {
                         }))
                     },
                 )
+                .policy(segmented)
+                .stretch(true)
                 .tab_id_prefix("settings-layout")
                 .into_element();
                 let side = enz_inline_view_switcher(
@@ -3837,6 +3858,8 @@ impl App {
                     usize::from(self.browser.saved.right),
                     |i| c(Command::Right(i == 1)),
                 )
+                .policy(segmented)
+                .stretch(true)
                 .tab_id_prefix("settings-side")
                 .into_element();
                 if show(S::Appearance) {
@@ -3872,15 +3895,15 @@ impl App {
                                     settings_divider(),
                                     self.settings_row(
                                         S::Appearance,
-                                        "Colours, frame and sizes",
+                                        "Colors, frame and sizes",
                                         enzui_widgets::preferences_row::enz_preferences_row(
-                                            "Colours, frame and sizes"
+                                            "Colors, frame and sizes"
                                         )
                                         .icon("palette")
                                         .subtitle(
-                                            "Follow your enzUI theme until you change them here."
+                                            "Follow your system theme until you change them here."
                                         )
-                                        .action("Customise…", c(Command::Panel(Panel::Theme)))
+                                        .action("Customize…", c(Command::Panel(Panel::Theme)))
                                         .into_element()
                                     )
                                 ]
