@@ -276,9 +276,14 @@ impl App {
             .with((
                 self.window_id,
                 self.browser.chooser.is_fallback_open(),
-                // Extension panels route Escape inside the anchored overlay.
+                // Anchored popovers route Escape inside the overlay.
                 // The global shortcut must not dispatch a second copy.
                 self.browser.panel == crate::browser::Panel::Extensions
+                    || (self.browser.panel == crate::browser::Panel::Theme
+                        && matches!(
+                            self.effective_tab_layout(),
+                            Some(crate::browser::Layout::Sidebar | crate::browser::Layout::Icons)
+                        ))
                     || self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()

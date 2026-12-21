@@ -1054,6 +1054,7 @@ impl App {
                 Menu(_)
                     | MenuZoom(_)
                     | MenuZoomHover
+                    | Dismiss
                     | Pointer(_)
                     | Viewport(_)
                     | Context(_)
