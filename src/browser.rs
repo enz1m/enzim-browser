@@ -3191,7 +3191,7 @@ fn menu_commands() -> Vec<(
         ),
         (
             "other-profile",
-            "Open other Profile",
+            "Open other profile",
             "users-round",
             "",
             ChooseProfile,
@@ -3608,7 +3608,7 @@ impl App {
             } else {
                 "browser-container-menu-row"
             })
-            .width(if root { 300. } else { 260. })
+            .width(if root { 336. } else { 260. })
             .active_maybe(model.active().cloned())
             .on_hover(|id| c(Command::Menu(E::Highlight(id))));
         for entry in model.entries() {
@@ -5461,5 +5461,18 @@ mod password_review_menu_tests {
             check: enzui_core::menu_model::CheckState::None,
         }));
         assert_eq!(app.browser.library, Some(InternalPage::Containers));
+    }
+}
+
+#[cfg(test)]
+mod menu_copy_tests {
+    use super::*;
+
+    #[test]
+    fn browser_menu_uses_sentence_case_labels() {
+        let labels: Vec<&str> = menu_commands().into_iter().map(|(_, label, ..)| label).collect();
+        assert!(labels.contains(&"Open other profile"));
+        assert!(!labels.contains(&"Open other Profile"));
+        assert!(labels.contains(&"New private window"));
     }
 }
