@@ -4202,15 +4202,33 @@ impl App {
             .enabled(false)
             .into_element();
         }
+        let open = self.browser.panel == panel;
         enzui_widgets::popover::enz_popover(
             if panel == Panel::Extensions {
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("puzzle", c(Command::Panel(panel)))
                     .id(iced::widget::Id::new("extensions-toolbar"))
                     .aria_label("Extensions")
-                    .tooltip("Extensions (Ctrl+Shift+X)")
+                    .tooltip(if open { "" } else { "Extensions (Ctrl+Shift+X)" })
+                    .active(open)
+                    .expanded(open)
+                    .into_element()
+            } else if panel == Panel::Downloads {
+                enzui_widgets::toolbar_icon::enz_toolbar_icon("download", c(Command::Panel(panel)))
+                    .id(iced::widget::Id::new("downloads-toolbar"))
+                    .aria_label("Downloads")
+                    .tooltip(if open { "" } else { "Downloads (Ctrl+J)" })
+                    .active(open)
+                    .expanded(open)
                     .into_element()
             } else {
-                icon(
+                let button_label = match panel {
+                    Panel::Security => "Site information",
+                    Panel::Passwords => "Passwords",
+                    Panel::Shields => "Privacy",
+                    Panel::Permissions => "Site permissions",
+                    _ => "Browser menu",
+                };
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
                     match panel {
                         Panel::Security => {
                             let service = self.webview.borrow();
@@ -4234,21 +4252,16 @@ impl App {
                         Panel::Passwords => "key-round",
                         Panel::Shields => "shield-check",
                         Panel::Permissions => "sliders-horizontal",
-                        Panel::Downloads => "download",
                         _ => "ellipsis-vertical",
-                    },
-                    match panel {
-                        Panel::Security => "Site information",
-                        Panel::Passwords => "Passwords",
-                        Panel::Shields => "Privacy",
-                        Panel::Permissions => "Site permissions",
-                        Panel::Downloads => "Downloads",
-                        _ => "Browser menu",
                     },
                     c(Command::Panel(panel)),
                 )
+                .aria_label(button_label)
+                .tooltip(if open { "" } else { button_label })
+                .active(open)
+                .into_element()
             },
-            (self.browser.panel == panel).then(|| self.panel_body(panel)),
+            open.then(|| self.panel_body(panel)),
             || c(Command::Dismiss),
         )
         .width(

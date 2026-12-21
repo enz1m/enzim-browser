@@ -605,13 +605,7 @@ impl App {
             } else {
                 format!("{} · {transferred}", phase.word())
             };
-            let date = chrono::DateTime::from_timestamp(entry.date, 0)
-                .filter(|_| entry.date > 0)
-                .map(|date| {
-                    date.with_timezone(&chrono::Local)
-                        .format("%e %b · %H:%M")
-                        .to_string()
-                });
+            let date = format_download_time(entry.date, system_clock_24h());
             let status = if !entry.error.is_empty() {
                 format!("{detail} · {}", entry.error)
             } else if entry.open_when_finished {
@@ -952,5 +946,86 @@ mod pdf_open_tests {
         assert!(open_request_pending(false, reading));
         assert!(!open_request_pending(true, reading));
         assert!(!open_request_pending(false, Duration::from_secs(600)));
+    }
+}
+
+fn system_clock_24h() -> bool {
+    enzui_core::desktop_settings::clock_24h().unwrap_or_else(|| {
+        matches!(
+            enzui_core::localization::Locale::default().hour_cycle(),
+            Ok(enzui_core::time_of_day::HourCycle::H23
+                | enzui_core::time_of_day::HourCycle::H24)
+        )
+    })
+}
+
+fn format_download_time_in<Tz: chrono::TimeZone>(
+    timestamp: i64,
+    tz: &Tz,
+    use_24h: bool,
+) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if timestamp <= 0 {
+        return None;
+    }
+    let dt = chrono::DateTime::from_timestamp(timestamp, 0)?.with_timezone(tz);
+    let fmt = if use_24h {
+        "%-d %b · %H:%M"
+    } else {
+        "%-d %b · %-I:%M %p"
+    };
+    Some(dt.format(fmt).to_string())
+}
+
+fn format_download_time(timestamp: i64, use_24h: bool) -> Option<String> {
+    format_download_time_in(timestamp, &chrono::Local, use_24h)
+}
+
+#[cfg(test)]
+mod download_toolbar_tests {
+    use super::*;
+    use crate::browser::browser_tests;
+
+    #[test]
+    fn download_time_follows_clock_format() {
+        // 2026-12-21 17:23:00 UTC
+        let ts = 1_797_873_780;
+        assert_eq!(
+            format_download_time_in(ts, &chrono::Utc, true).as_deref(),
+            Some("21 Dec · 17:23")
+        );
+        assert_eq!(
+            format_download_time_in(ts, &chrono::Utc, false).as_deref(),
+            Some("21 Dec · 5:23 PM")
+        );
+        assert_eq!(format_download_time_in(0, &chrono::Utc, false), None);
+    }
+
+    #[test]
+    fn downloads_toolbar_button_opens_and_closes_popover() {
+        let mut app = browser_tests::app();
+        app.browser_mode = true;
+        app.browser.viewport = iced::Size::new(1280.0, 800.0);
+        let _scope = enzui_core::widget_runtime::WidgetRuntimeScope::new();
+
+        let mut ui = iced_test::Simulator::with_size(
+            Default::default(),
+            iced::Size::new(1280.0, 800.0),
+            app.chrome_view(),
+        );
+        ui.click(iced_test::selector::id("downloads-toolbar"))
+            .expect("downloads toolbar button should be clickable");
+        let msgs: Vec<_> = ui.into_messages().collect();
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::Chrome(Command::Panel(Panel::Downloads)))),
+            "clicking downloads toolbar button should open downloads panel"
+        );
+        for m in msgs {
+            let _ = app.update(m);
+        }
+        assert_eq!(app.browser.panel, Panel::Downloads);
     }
 }
