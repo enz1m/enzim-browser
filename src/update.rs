@@ -93,6 +93,7 @@ impl App {
         self.reconcile_prepared_tab();
         self.settle_page_prompts();
         self.settle_color();
+        self.settle_find();
         self.settle_date();
         self.settle_fullscreen();
         task = Task::batch([task, self.refresh_search_suggestions()]);

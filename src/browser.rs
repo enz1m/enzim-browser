@@ -670,6 +670,10 @@ pub(crate) struct Browser {
     pub(crate) download_hosts: Vec<RefCell<WebViewService>>,
     pub(crate) find: String,
     pub(crate) find_case: bool,
+    /// Whether the selected tab has a search that is not finished yet.
+    find_active: bool,
+    pub(crate) find_total: Option<u32>,
+    pub(crate) find_index: Option<u32>,
     pub(crate) find_status: String,
     pub(crate) chrome_revision: u64,
 }
@@ -877,6 +881,9 @@ impl Browser {
             muted: std::collections::BTreeSet::new(),
             find: String::new(),
             find_case: false,
+            find_active: false,
+            find_total: None,
+            find_index: None,
             find_status: String::new(),
             chrome_revision: 0,
         }
@@ -1573,9 +1580,6 @@ impl App {
                     self.deny_permission(&request);
                     self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
                 }
-                if self.browser.panel == crate::browser::Panel::Find {
-                    self.submit_browser_action(BrowserAction::FindFinish);
-                }
                 self.browser.tabs_open = false;
                 if self.browser.panel == crate::browser::Panel::Script {
                     return self.browser_command(AnswerDialog(false));
@@ -1833,28 +1837,33 @@ impl App {
                 task = iced::exit();
             }
             Find(q) => {
-                self.browser.find.clone_from(&q);
-                self.browser.find_status.clear();
-                self.submit_browser_action(BrowserAction::Find(q, self.browser.find_case));
+                self.browser.find = q;
+                self.start_find();
             }
             FindCase => {
                 self.browser.find_case = !self.browser.find_case;
-                self.submit_browser_action(BrowserAction::Find(
-                    self.browser.find.clone(),
-                    self.browser.find_case,
-                ));
+                self.start_find();
             }
             FindNext(back) => {
-                if self.browser.panel != crate::browser::Panel::Find
-                    && !self.browser.find.is_empty()
-                {
+                if !self.browser.find_active && !self.browser.find.is_empty() {
                     self.browser.panel = crate::browser::Panel::Find;
-                    self.submit_browser_action(BrowserAction::Find(
-                        self.browser.find.clone(),
-                        self.browser.find_case,
-                    ));
+                    self.start_find();
                     task = focus("page-find");
                 } else {
+                    if let (Some(total), Some(index)) =
+                        (self.browser.find_total, self.browser.find_index)
+                        && total > 1
+                    {
+                        let next = if back {
+                            if index <= 1 { total } else { index - 1 }
+                        } else if index >= total {
+                            1
+                        } else {
+                            index + 1
+                        };
+                        self.browser.find_index = Some(next);
+                        self.browser.find_status = format_find_status(Some(total), Some(next));
+                    }
                     self.submit_browser_action(BrowserAction::FindNext(back));
                 }
             }
@@ -2237,6 +2246,35 @@ impl App {
         }
     }
 
+    fn start_find(&mut self) {
+        self.browser.find_active = !self.browser.find.is_empty();
+        self.browser.find_total = None;
+        self.browser.find_index = None;
+        self.browser.find_status.clear();
+        self.submit_browser_action(BrowserAction::Find(
+            self.browser.find.clone(),
+            self.browser.find_case,
+        ));
+    }
+
+    fn finish_find(&mut self) {
+        if !std::mem::take(&mut self.browser.find_active) {
+            return;
+        }
+        self.browser.find_total = None;
+        self.browser.find_index = None;
+        self.browser.find_status.clear();
+        self.submit_browser_action(BrowserAction::FindFinish);
+    }
+
+    /// Ends the search once Find is no longer on show, however it was
+    /// closed. Runs after every message.
+    pub(crate) fn settle_find(&mut self) {
+        if self.browser.panel != Panel::Find || self.browser.library.is_some() {
+            self.finish_find();
+        }
+    }
+
     fn select_tab(&mut self, i: usize) {
         self.browser.extension_menu.begin();
         if self.browser.saved.active != i {
@@ -2266,6 +2304,7 @@ impl App {
         self.pending_navigation = None;
         self.pending_native_open = false;
         let old = self.browser.saved.active;
+        self.finish_find();
         self.submit_browser_action(BrowserAction::DeveloperTools(false));
         self.webview.borrow_mut().hide_view();
         if let Some(request) = self.browser.permission.take() {
@@ -2762,11 +2801,12 @@ impl App {
                         self.browser.panel = Panel::None;
                     }
                 }
-                PageEvent::FindMatches(n) => {
-                    self.browser.find_status = format!(
-                        "{} matches",
-                        n.map_or_else(|| "Many".into(), |n| n.to_string())
-                    );
+                PageEvent::FindMatches(n) if self.browser.find_active => {
+                    self.browser.find_total = n;
+                    self.browser.find_index = n.and_then(|total| {
+                        (total > 0).then(|| self.browser.find_index.unwrap_or(1).clamp(1, total))
+                    });
+                    self.browser.find_status = format_find_status(n, self.browser.find_index);
                 }
                 PageEvent::HoveredLink(link) => {
                     let target = link.as_ref().map(|url| url.as_str().to_owned());
@@ -2775,7 +2815,11 @@ impl App {
                     }
                     self.browser.input.hovered_link = target;
                 }
-                PageEvent::FindFailed => self.browser.find_status = "No matches".into(),
+                PageEvent::FindFailed if self.browser.find_active => {
+                    self.browser.find_total = Some(0);
+                    self.browser.find_index = None;
+                    self.browser.find_status = "No matches".into();
+                }
                 PageEvent::Load(enzui_webkit::page::LoadStage::Started)
                     if self.browser.panel == Panel::Extensions =>
                 {
@@ -2932,10 +2976,7 @@ impl App {
             self.refresh_history();
         }
         if refresh_find {
-            self.submit_browser_action(BrowserAction::Find(
-                self.browser.find.clone(),
-                self.browser.find_case,
-            ));
+            self.start_find();
         }
         for json in resources {
             self.native_resource_events(&json);
@@ -5375,6 +5416,8 @@ mod profile_isolation_checks {
             .expect("sentinel bytes");
         drop(file);
         let mut app = browser_tests::app();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        app.address = "https://example.org/".into();
         app.browser.private = false;
         app.browser.history_ready = true;
         app.browser.saved.tabs[0].url = "https://fixture.example/".into();
@@ -5438,6 +5481,8 @@ mod password_review_menu_tests {
         use enzui_core::menu_model::{EntryId, EntryKind, OpenCause};
         use enzui_widgets::menu_button::MenuButtonEvent as E;
         let mut app = browser_tests::app();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        app.address = "https://example.org/".into();
         let id = app.browser.saved.containers[0].id;
         let _ = app.browser_command(Command::Menu(E::Open(OpenCause::Pointer)));
         let parent = EntryId::from("containers");
@@ -5497,5 +5542,116 @@ mod menu_copy_tests {
         assert!(labels.contains(&"Open other profile"));
         assert!(!labels.contains(&"Open other Profile"));
         assert!(labels.contains(&"New private window"));
+    }
+}
+
+fn format_find_status(total: Option<u32>, index: Option<u32>) -> String {
+    match total {
+        Some(0) => "No matches".into(),
+        Some(1) => "1 match".into(),
+        Some(n) => format!("{} of {n}", index.unwrap_or(1).clamp(1, n)),
+        None => "Many matches".into(),
+    }
+}
+
+#[cfg(test)]
+mod find_status_tests {
+    use super::*;
+    use enzui_webkit::page::PageEvent;
+
+    #[test]
+    fn find_status_formats_singular_plural_and_index() {
+        assert_eq!(format_find_status(Some(0), None), "No matches");
+        assert_eq!(format_find_status(Some(1), Some(1)), "1 match");
+        assert_eq!(format_find_status(Some(4), Some(1)), "1 of 4");
+        assert_eq!(format_find_status(Some(4), Some(3)), "3 of 4");
+        assert_eq!(format_find_status(None, None), "Many matches");
+    }
+
+    #[test]
+    fn find_next_and_previous_step_and_wrap_match_index() {
+        let mut app = browser_tests::app();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        app.address = "https://example.org/".into();
+        app.browser_mode = true;
+        let _ = app.update(c(Command::Panel(Panel::Find)));
+        let _ = app.update(c(Command::Find("alpha".into())));
+
+        app.webview
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::FindMatches(Some(4)));
+        app.sync_browser();
+        assert_eq!(app.browser.find_status, "1 of 4");
+
+        for expected in ["2 of 4", "3 of 4", "4 of 4", "1 of 4"] {
+            let _ = app.update(c(Command::FindNext(false)));
+            app.webview
+                .borrow_mut()
+                .page_events
+                .push(PageEvent::FindMatches(Some(4)));
+            app.sync_browser();
+            assert_eq!(app.browser.find_status, expected);
+        }
+
+        let _ = app.update(c(Command::FindNext(true)));
+        app.webview
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::FindMatches(Some(4)));
+        app.sync_browser();
+        assert_eq!(app.browser.find_status, "4 of 4");
+
+        let _ = app.update(c(Command::Find("unique".into())));
+        app.webview
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::FindMatches(Some(1)));
+        app.sync_browser();
+        assert_eq!(app.browser.find_status, "1 match");
+
+        app.webview
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::FindFailed);
+        app.sync_browser();
+        assert_eq!(app.browser.find_status, "No matches");
+        assert_eq!(app.browser.find_index, None);
+    }
+
+    #[test]
+    fn leaving_find_ends_the_search() {
+        for leave in [
+            Command::Dismiss,
+            Command::Panel(Panel::Downloads),
+            Command::Panel(Panel::History),
+            Command::New,
+        ] {
+            let name = format!("{leave:?}");
+            let mut app = browser_tests::app();
+            app.browser.saved.tabs[0].url = "https://example.org/".into();
+            app.address = "https://example.org/".into();
+            app.browser_mode = true;
+            let _ = app.update(c(Command::Panel(Panel::Find)));
+            let _ = app.update(c(Command::Find("alpha".into())));
+            assert!(app.browser.find_active);
+            app.webview
+                .borrow_mut()
+                .page_events
+                .push(PageEvent::FindMatches(Some(4)));
+            app.sync_browser();
+            assert_eq!(app.browser.find_status, "1 of 4");
+
+            let _ = app.update(c(leave));
+            assert!(!app.browser.find_active, "{name}");
+            assert_eq!(app.browser.find_status, "", "{name}");
+
+            app.webview
+                .borrow_mut()
+                .page_events
+                .push(PageEvent::FindMatches(Some(4)));
+            app.sync_browser();
+            assert_eq!(app.browser.find_status, "", "{name}");
+        }
     }
 }

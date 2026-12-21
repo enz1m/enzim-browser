@@ -5308,6 +5308,14 @@ mod real {
                                 if text.is_empty() {
                                     worker.session.find_finish();
                                 } else {
+                                    // WebKit starts at the selection and does not say
+                                    // which match it chose, so start at the first one.
+                                    let _ = worker.session.evaluate_script(
+                                        "getSelection()?.removeAllRanges()",
+                                        &enzui_webkit::page::ScriptWorld::Isolated(
+                                            "enzim-find".into(),
+                                        ),
+                                    );
                                     worker.session.find(&text, case, 10000);
                                 }
                                 Ok(())
