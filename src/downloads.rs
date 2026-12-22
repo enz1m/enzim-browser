@@ -410,7 +410,7 @@ impl Store {
             .filter_map(|e| {
                 let complete = e.model.phase == Phase::Complete;
                 let stopped = e.active() || e.owner.is_none();
-                if !complete && !(stopped && e.network_source()) {
+                if !(complete || stopped && e.network_source()) {
                     return None;
                 }
                 Some(Archive {

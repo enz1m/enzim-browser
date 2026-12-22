@@ -1925,7 +1925,12 @@ impl crate::App {
                             }
                         },
                     ),
-                    move |progress| m(Msg::SignInProgress(attempt.clone(), progress)),
+                    move |progress| {
+                        m(Msg::SignInProgress(
+                            std::sync::Arc::clone(&attempt),
+                            progress,
+                        ))
+                    },
                 )
             }
             Msg::SignInProgress(attempt, _)
