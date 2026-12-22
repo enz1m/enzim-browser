@@ -296,7 +296,9 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
             "Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network."
         ),
         Refusal::NotFound => {
-            format!("Browser could not find {host}. Check the address for a typing mistake.")
+            format!(
+                "Browser could not find {host}. Check the address and your internet connection."
+            )
         }
         Refusal::Cleartext => {
             format!(

@@ -365,6 +365,45 @@ impl Refusal {
     }
 }
 
+/// The failure behind a 403 for `url` when the network guard's last word on
+/// its host was a refusal. A site that answers 403 itself was let through.
+#[cfg_attr(not(feature = "wpe"), allow(dead_code))]
+fn guard_failure(
+    events: &[enzui_webkit::destination_guard::GuardEvent],
+    url: &str,
+) -> Option<NativeWorkerError> {
+    use enzui_webkit::{destination_guard::GuardEvent, web::policy::DenyReason};
+    let host = |url: &str| {
+        url::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+    };
+    let wanted = host(url)?;
+    let last = events.iter().rev().find(|event| {
+        let (GuardEvent::Allowed { target, .. }
+        | GuardEvent::Denied { target, .. }
+        | GuardEvent::SeamPanicked { target }
+        | GuardEvent::SeamUnavailable { target }) = event
+        else {
+            return false;
+        };
+        host(target.as_str()).as_deref() == Some(wanted.as_str())
+    })?;
+    match last {
+        GuardEvent::Denied { cause, .. } => Some(NativeWorkerError::DestinationRefused {
+            url: url.to_owned(),
+            why: Refusal::of(DenyReason::DestinationRefused(*cause), url),
+        }),
+        GuardEvent::SeamPanicked { .. } | GuardEvent::SeamUnavailable { .. } => {
+            Some(NativeWorkerError::Command {
+                operation: "load page",
+                detail: "The address could not be looked up.".into(),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Whether the address's host spells an address on this computer or the
 /// local network in a form the local-name check does not take: a mapped
 /// IPv6 or unspecified address, or a name that embeds such an address or
@@ -3132,6 +3171,13 @@ mod real {
                 .last()
         }
 
+        /// Why `url` did not load when the answer came from this view's own
+        /// network guard instead of the site, which the engine reports as an
+        /// HTTP error like any other.
+        fn guard_failure(&self, url: &str) -> Option<NativeWorkerError> {
+            super::guard_failure(&self.session.destination_guard_events(), url)
+        }
+
         /// Whether a grant on this view's network session lets `url` reach
         /// the local network.
         fn local_destination_allowed(&self, url: &str) -> bool {
@@ -3910,11 +3956,18 @@ mod real {
                         }
                     }
                     enzui_webkit::page::PageEvent::LoadFailed {
+                        url,
                         message,
                         cancelled: false,
-                        ..
                     } => {
-                        error.get_or_insert_with(|| NativeWorkerError::load_failure(message));
+                        error.get_or_insert_with(|| {
+                            match NativeWorkerError::load_failure(message) {
+                                NativeWorkerError::Http { status: 403 } => self
+                                    .guard_failure(url.as_str())
+                                    .unwrap_or(NativeWorkerError::Http { status: 403 }),
+                                failure => failure,
+                            }
+                        });
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,
@@ -6237,5 +6290,49 @@ mod permission_update_tests {
         assert_eq!(sink.origin_resets, 1);
         assert_eq!(sink.notification_resets, 1);
         assert_eq!(sink.applied.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod guard_failure_tests {
+    use super::*;
+    use enzui_webkit::{
+        destination_guard::{GuardEvent, SetupTiming},
+        web::{DestinationDenial, PolicyUrl},
+    };
+
+    #[test]
+    fn a_refusal_of_the_network_guard_is_not_blamed_on_the_site() {
+        let unresolved = |host: &str| GuardEvent::Denied {
+            target: PolicyUrl::new(format!("https://{host}:443/")),
+            cause: DestinationDenial::Unresolvable,
+        };
+        let allowed = |host: &str| GuardEvent::Allowed {
+            target: PolicyUrl::new(format!("https://{host}:443/")),
+            addr: ([203, 0, 113, 1], 443).into(),
+            setup: SetupTiming {
+                queue: Default::default(),
+                header: Default::default(),
+                dns: Default::default(),
+                connect: Default::default(),
+                total: Default::default(),
+            },
+        };
+        let page = "https://typo.example/page";
+        assert_eq!(
+            guard_failure(
+                &[unresolved("typo.example"), allowed("other.example")],
+                page
+            ),
+            Some(NativeWorkerError::DestinationRefused {
+                url: page.into(),
+                why: Refusal::NotFound,
+            })
+        );
+        // The site was reached since, so its own 403 stands.
+        assert_eq!(
+            guard_failure(&[unresolved("typo.example"), allowed("typo.example")], page),
+            None
+        );
     }
 }
