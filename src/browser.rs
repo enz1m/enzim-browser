@@ -4587,6 +4587,13 @@ impl App {
         // field keeps only the bookmark star, and the site's tools get a
         // row of their own.
         let immersive = self.immersive();
+        let control = enzui_widgets::window_controls::default_control_size();
+        // The eleven buttons of the top bar with their gaps and its padding.
+        let buttons = 11.0 * control + 64.0;
+        // Large text leaves no room for all of them in a narrow window: the
+        // tools get a row of their own there too, and the window controls
+        // stay in reach.
+        let tools_apart = immersive || self.browser.viewport.width < buttons;
         let bookmark = self
             .browser
             .saved
@@ -4676,7 +4683,7 @@ impl App {
             let trailing = row![self.address_zoom_button(), star]
                 .spacing(2)
                 .align_y(iced::Alignment::Center);
-            if immersive {
+            if tools_apart {
                 trailing
             } else {
                 site_tools()
@@ -4756,7 +4763,10 @@ impl App {
         };
         // Only a bar beside the buttons is narrowed; on a row of its own, in
         // a narrow window, it keeps the row.
-        let share = if self.browser.viewport.width < 640.0 {
+        // The address bar gets a row of its own once less than this is left
+        // for it beside the buttons.
+        let narrow = self.browser.viewport.width < buttons + 268.0;
+        let share = if narrow {
             crate::appearance::ADDRESS_WIDTH.1
         } else {
             bar.width()
@@ -4855,7 +4865,7 @@ impl App {
         };
         let downloads: Element<'_, Message> = row![
             self.assistant_button(),
-            (!self.browser.private && self.browser.viewport.width >= 820.)
+            (!self.browser.private && self.browser.viewport.width >= buttons + 448.0)
                 .then(|| self.extension_pins()),
             (!self.browser.private).then(|| self.pop("Extensions", Panel::Extensions)),
             self.pop("Downloads", Panel::Downloads)
@@ -4881,19 +4891,32 @@ impl App {
                 controls,
             });
             iced::widget::Space::new().into()
-        } else if self.browser.viewport.width < 640.0 {
+        } else if narrow {
+            let (above, tools) = if tools_apart {
+                let tools = site_tools()
+                    .into_iter()
+                    .fold(row![], iced::widget::Row::push)
+                    .push(iced::widget::Space::new().width(Length::Fill))
+                    .push(downloads)
+                    .spacing(2)
+                    .align_y(iced::Alignment::Center);
+                (None, Some(tools))
+            } else {
+                (Some(downloads), None)
+            };
             column![
                 row![
                     switcher,
                     navigation,
                     iced::widget::Space::new().width(Length::Fill),
-                    row![downloads, menu, controls]
+                    row![above, menu, controls]
                         .spacing(3)
                         .align_y(iced::Alignment::Center)
                 ]
                 .align_y(iced::Alignment::Center)
                 .spacing(4),
-                address
+                address,
+                tools
             ]
             .spacing(6)
             .into()
@@ -5227,17 +5250,19 @@ fn navigation_button<'a>(
     message: Message,
     enabled: bool,
 ) -> Element<'a, Message> {
+    let control = enzui_widgets::window_controls::default_control_size();
+    let glyph = icon_px(16.0);
     enzui_widgets::focus_button::focus_button_maybe(
         enzui_widgets::icon::enz_icon(symbol)
-            .size(16.)
+            .size(glyph)
             .tint_resolved(|theme| palette(theme).text)
             .opacity(if enabled { 1. } else { 0.22 })
             .into_element(),
         enabled.then_some(message),
     )
-    .width(28)
-    .height(28)
-    .padding(6)
+    .width(control)
+    .height(control)
+    .padding((control - glyph) / 2.0)
     .semantics(
         enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button).label(label),
     )
@@ -5260,7 +5285,7 @@ fn navigation_button<'a>(
                 None
             },
             border: iced::Border {
-                radius: 14.into(),
+                radius: (control / 2.0).into(),
                 ..Default::default()
             },
             ..Default::default()

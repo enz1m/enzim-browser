@@ -340,7 +340,8 @@ impl App {
     pub(crate) fn appearance_open(&mut self) {
         let metrics = self.chrome_metrics();
         let strip = match self.effective_tab_layout() {
-            Some(Layout::Icons) if !self.immersive() => metrics.rail,
+            _ if self.immersive() => self.immersive_width(),
+            Some(Layout::Icons) => metrics.rail,
             _ => metrics.sidebar,
         };
         let state = &mut self.browser.appearance;

@@ -577,7 +577,13 @@ impl App {
             }
             let metrics = self.chrome_metrics();
             container(strip)
-                .width(if icons { metrics.rail } else { metrics.sidebar })
+                .width(if icons {
+                    metrics.rail
+                } else if self.immersive() {
+                    self.immersive_width()
+                } else {
+                    metrics.sidebar
+                })
                 .height(Length::Fill)
                 .padding(if icons {
                     iced::Padding::from([4, 2])
@@ -798,16 +804,23 @@ impl App {
                 } else {
                     InternalPage::from_url(&tab.url).map(InternalPage::icon)
                 };
+                let mark = icon_px(16.0);
                 let mut favicon: Element<'_, Message> = if let Some(symbol) = symbol {
-                    container(glyph(symbol, 16.)).width(16).height(16).into()
+                    container(glyph(symbol, 16.0))
+                        .width(mark)
+                        .height(mark)
+                        .into()
                 } else if let Some(handle) = tab
                     .favicon
                     .clone()
                     .or_else(|| self.browser.favicons.get(&tab.url))
                 {
-                    iced::widget::image(handle).width(16).height(16).into()
+                    iced::widget::image(handle).width(mark).height(mark).into()
                 } else {
-                    container(glyph("globe", 16.)).width(16).height(16).into()
+                    container(glyph("globe", 16.0))
+                        .width(mark)
+                        .height(mark)
+                        .into()
                 };
                 let mut label = row![]
                     .spacing(if icons || top { 4 } else { 8 })

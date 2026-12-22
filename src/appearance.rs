@@ -776,7 +776,9 @@ impl Metrics {
         let frame = Frame::resolve(theme.window_frame, theme.grain.intensity);
         Self {
             toolbar: chosen(sizing.toolbar_height, toolbar, TOOLBAR),
-            sidebar: chosen(sizing.sidebar_width, sidebar, SIDEBAR),
+            // Never narrower than the five buttons above its tabs.
+            sidebar: chosen(sizing.sidebar_width, sidebar, SIDEBAR)
+                .max(5.0 * enzui_widgets::window_controls::default_control_size() + 24.0),
             rail: chosen(sizing.sidebar_min_width, rail, RAIL),
             // A larger text size needs a taller row than either.
             tab: chosen(sizing.sidebar_row_height, tab, TAB)
