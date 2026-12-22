@@ -442,7 +442,7 @@ impl App {
             body = body.push(section(
                 "",
                 row![
-                    container(glyph("cookie", 18.)).width(24),
+                    container(glyph("cookie", 18.)).width(icon_px(24.0)),
                     column![
                         text(cookie.key.name.clone()).size(ui_px(14.0)),
                         text(format!("{}{}", cookie.key.domain, cookie.key.path)).size(ui_px(12.0)),
@@ -565,7 +565,7 @@ impl App {
         let (soft, accent) = (p.accent_soft, p.accent);
         let badge = container(
             enzui_widgets::icon::enz_icon("cookie")
-                .size(18.)
+                .size(icon_px(18.0))
                 .tint(accent)
                 .into_element(),
         )

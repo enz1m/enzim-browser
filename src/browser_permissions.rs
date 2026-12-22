@@ -536,11 +536,11 @@ impl App {
             row![
                 container(
                     enzui_widgets::icon::enz_icon(icon)
-                        .size(18.0)
+                        .size(icon_px(18.0))
                         .tint_theme_tone(enzui_widgets::icon::IconTone::Accent)
                         .into_element()
                 )
-                .center(36)
+                .center(icon_px(36.0))
                 .style(move |_| container::Style {
                     background: Some(accent.scale_alpha(0.16).into()),
                     border: iced::border::rounded(18),

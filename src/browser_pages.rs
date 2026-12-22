@@ -247,7 +247,9 @@ impl App {
                 .push(action);
         }
         let heading = row![
-            container(glyph(symbol, 26.0)).width(28).height(28),
+            container(glyph(symbol, 26.0))
+                .width(icon_px(28.0))
+                .height(icon_px(28.0)),
             column![title_row, text(subtitle.into()).size(ui_px(13.0))]
                 .spacing(5)
                 .width(Length::Fill)
@@ -280,15 +282,10 @@ impl App {
     }
     pub(super) fn site_icon(&self, url: &str, size: u16) -> Element<'static, Message> {
         if let Some(handle) = self.browser.favicons.get(url) {
-            iced::widget::image(handle)
-                .width(u32::from(size))
-                .height(u32::from(size))
-                .into()
+            let size = icon_px(f32::from(size));
+            iced::widget::image(handle).width(size).height(size).into()
         } else {
-            container(glyph("globe", f32::from(size)))
-                .width(u32::from(size))
-                .height(u32::from(size))
-                .into()
+            glyph("globe", f32::from(size))
         }
     }
     /// The start page's shortcuts. A private window shows only the sites
@@ -718,7 +715,7 @@ impl App {
         if !compact {
             let mark = if self.browser.private {
                 enzui_widgets::icon::enz_icon("venetian-mask")
-                    .size(32.)
+                    .size(icon_px(32.0))
                     .tint(super::containers::private_ink(
                         self.look().palette.is_dark(),
                     ))

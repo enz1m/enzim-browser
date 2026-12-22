@@ -676,7 +676,7 @@ impl App {
                     row![
                         iced::widget::container(
                             enzui_widgets::icon::enz_icon("triangle-alert")
-                                .size(12.)
+                                .size(icon_px(12.0))
                                 .tint_theme_tone(enzui_widgets::icon::IconTone::Warning)
                                 .into_element()
                         )

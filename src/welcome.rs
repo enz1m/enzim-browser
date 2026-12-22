@@ -1,6 +1,6 @@
 use crate::{
     App, Message,
-    browser::{Command as BrowserCommand, c},
+    browser::{Command as BrowserCommand, c, icon_px},
     credentials,
 };
 use enzui_theme::text_scale::ui_px;
@@ -163,7 +163,7 @@ impl State {
                                 } else {
                                     "circle"
                                 })
-                                .size(16.)
+                                .size(icon_px(16.0))
                                 .tint(if selected { p.accent } else { p.text_muted })
                                 .into_element(),
                             ]
@@ -421,7 +421,7 @@ impl State {
             row![
                 enzui_widgets::motion::animated(
                     enzui_widgets::icon::enz_icon(symbol)
-                        .size(28.)
+                        .size(icon_px(28.0))
                         .tint(p.accent)
                         .into_element()
                 )
@@ -490,7 +490,7 @@ impl State {
             .into_element();
         let header: Element<'_, Message> = row![
             enzui_widgets::icon::enz_icon("compass")
-                .size(18.)
+                .size(icon_px(18.0))
                 .tint(p.accent)
                 .into_element(),
             text("enzim Browser").size(ui_px(14.0)),

@@ -109,7 +109,9 @@ impl App {
             body = body.push(
                 container(
                     column![
-                        container(glyph("history", 32.0)).width(36).height(36),
+                        container(glyph("history", 32.0))
+                            .width(icon_px(36.0))
+                            .height(icon_px(36.0)),
                         text(if self.browser.history_filter.is_empty() {
                             "No visits in this period"
                         } else {

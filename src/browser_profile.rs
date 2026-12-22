@@ -683,7 +683,7 @@ impl Chooser {
         }
         let mut body = column![
             enzui_widgets::icon::enz_icon("users-round")
-                .size(36.)
+                .size(crate::browser::icon_px(36.0))
                 .tint(palette.accent)
                 .into_element(),
             column![
@@ -763,7 +763,7 @@ impl Chooser {
             .into_element();
             let header: iced::Element<'_, Event> = iced::widget::row![
                 enzui_widgets::icon::enz_icon("compass")
-                    .size(18.)
+                    .size(crate::browser::icon_px(18.0))
                     .tint(self.theme.theme().palette.accent)
                     .into_element(),
                 iced::widget::text("enzim Browser").size(ui_px(14.0)),

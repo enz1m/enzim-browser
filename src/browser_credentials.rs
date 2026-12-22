@@ -3065,7 +3065,7 @@ impl App {
         } else {
             body = body.push(
                 row![
-                    enzui_widgets::icon::enz_icon("key-round").size(17.),
+                    enzui_widgets::icon::enz_icon("key-round").size(icon_px(17.0)),
                     text("Passwords").size(ui_px(16.0)),
                     iced::widget::Space::new().width(Length::Fill),
                     enzui_widgets::toolbar_icon::enz_toolbar_icon(

@@ -551,7 +551,7 @@ impl App {
     fn private_badge(&self) -> Element<'static, Message> {
         let ink = private_ink(self.look().palette.is_dark());
         let mask = enzui_widgets::icon::enz_icon("venetian-mask")
-            .size(15.)
+            .size(icon_px(15.0))
             .tint(ink)
             .into_element();
         let content: Element<'static, Message> = if self.browser.viewport.width < 720.0 {
@@ -582,7 +582,7 @@ impl App {
         size: f32,
     ) -> Element<'static, Message> {
         enzui_widgets::icon::enz_icon(entry.icon_name())
-            .size(size)
+            .size(icon_px(size))
             .tint(group_ink(entry.color, self.look().palette.is_dark()))
             .into_element()
     }

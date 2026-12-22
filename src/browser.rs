@@ -3307,9 +3307,13 @@ fn dot<'a>(color: iced::Color, size: f32) -> Element<'a, Message> {
         })
         .into()
 }
+/// The size of an icon beside text, which grows with the text size.
+pub(crate) fn icon_px(size: f32) -> f32 {
+    enzui_theme::text_scale::effective().apply_px(size)
+}
 pub(crate) fn glyph<'a>(name: &str, size: f32) -> Element<'a, Message> {
     enzui_widgets::icon::enz_icon(name)
-        .size(size)
+        .size(icon_px(size))
         .into_element()
 }
 fn action<'a>(label: impl Into<String>, name: &str, command: Command) -> Element<'a, Message> {
@@ -3387,8 +3391,8 @@ fn popup_row_tokens() -> enzui_widgets::preferences_row::PreferencesRowTokens {
         padding_x: 2.,
         gap: 8.,
         wrap_vertical_padding: 6.,
-        icon_size: 16.,
-        icon_slot: 18.,
+        icon_size: icon_px(16.0),
+        icon_slot: icon_px(18.0),
         title_size: ui_px(13.0),
         subtitle_size: ui_px(11.0),
         switch_width: 32.,
@@ -4385,7 +4389,7 @@ impl App {
                                 } else {
                                     "circle"
                                 })
-                                .size(18.0)
+                                .size(icon_px(18.0))
                                 .tint(color)
                                 .into_element(),
                                 text(name).size(ui_px(12.0))

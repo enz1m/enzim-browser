@@ -736,7 +736,8 @@ impl App {
             list = list.push(
                 enzui_widgets::focus_button::focus_button(
                     row![
-                        container(glyph(row_icon(hit.section, &hit.title), 16.)).width(20),
+                        container(glyph(row_icon(hit.section, &hit.title), 16.))
+                            .width(icon_px(20.0)),
                         column![title, text(detail).size(ui_px(12.0)).color(muted)].spacing(2),
                         iced::widget::Space::new().width(Length::Fill),
                         glyph("arrow-right", 14.),

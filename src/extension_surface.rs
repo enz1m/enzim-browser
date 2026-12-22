@@ -154,14 +154,13 @@ pub(super) fn title<'a>(enabled: usize) -> Element<'a, Message> {
 /// way to get them.
 pub(super) fn empty<'a>(title: String, detail: &'a str, installed: bool) -> Element<'a, Message> {
     use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
-    let badge =
-        container(glyph("puzzle", 22.))
-            .center(44)
-            .style(|theme| iced::widget::container::Style {
-                background: Some(palette(theme).accent_soft.into()),
-                border: iced::border::rounded(22.),
-                ..Default::default()
-            });
+    let badge = container(glyph("puzzle", 22.))
+        .center(icon_px(44.0))
+        .style(|theme| iced::widget::container::Style {
+            background: Some(palette(theme).accent_soft.into()),
+            border: iced::border::rounded(icon_px(22.0)),
+            ..Default::default()
+        });
     let mut body = column![
         badge,
         strong(title, 15.),
