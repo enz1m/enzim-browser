@@ -461,9 +461,19 @@ impl App {
                 .center_y(24)
                 .into();
         }
-        let mut identity = row![self.pop("Site information", Panel::Security)]
-            .spacing(4)
-            .align_y(iced::Alignment::Center);
+        let question = self.permission_question();
+        let about = enzui_widgets::popover::enz_popover(
+            self.pop("Site information", Panel::Security),
+            question,
+            || c(Command::Dismiss),
+        )
+        .width((self.browser.viewport.width - 24.0).min(enzui_theme::text_scale::ui_px(340.0)))
+        .padding(16.0)
+        .alignment(enzui_core::placement::Alignment::Start)
+        .label("Permission question")
+        .scope(iced::advanced::widget::Id::new(permissions::QUESTION))
+        .into_element();
+        let mut identity = row![about].spacing(4).align_y(iced::Alignment::Center);
         if self.browser.private {
             identity = identity.push(enzui_widgets::tooltip::FadeTooltip::new(
                 self.private_badge(),

@@ -211,6 +211,8 @@ pub(crate) enum Command {
     BookmarkMore,
     RemoveBookmark(String),
     Modal(enzui_widgets::modal_host::ModalHostEvent),
+    /// Moves the keyboard through a permission question; backwards when set.
+    QuestionFocus(bool),
     Dismiss,
     Escape,
     Submit,
@@ -310,6 +312,8 @@ pub(crate) enum Panel {
     Security,
     Passwords,
     Permissions,
+    /// A site's request for a permission.
+    PermissionQuestion,
     Shields,
     Settings,
     Export,
@@ -615,10 +619,10 @@ pub(crate) struct Browser {
     pub(crate) engine_template: String,
     pub(crate) engine_edit: bool,
     pub(crate) engine_error: String,
-    pub(crate) permission: Option<enzui_webkit::site_permissions::SitePermissionRequest>,
-    /// Requests the person blocked or dismissed in this session; the same
-    /// request is refused without asking until the browser restarts or the
-    /// site's permissions change.
+    pub(crate) questions: permissions::Questions,
+    /// Requests the person blocked in this session; the same request is
+    /// refused without asking until the browser restarts or the site's
+    /// permissions change.
     pub(crate) permission_denied: Vec<crate::browser::permissions::Denial>,
     pub(crate) private: bool,
     pub(crate) private_profiles:
@@ -847,7 +851,7 @@ impl Browser {
             engine_template: String::new(),
             engine_edit: false,
             engine_error: String::new(),
-            permission: None,
+            questions: Default::default(),
             permission_denied: Vec::new(),
             private,
             private_profiles: Default::default(),
@@ -1486,6 +1490,21 @@ impl App {
                 }
             }
             StartupPage(value) => self.browser.saved.startup_page = value,
+            QuestionFocus(back) => {
+                use enzui_widgets::modal_host::{ModalHostEvent, scoped_focus_operation};
+                if self.browser.panel == crate::browser::Panel::PermissionQuestion
+                    && let Some(op) = scoped_focus_operation(
+                        if back {
+                            ModalHostEvent::FocusPrevious
+                        } else {
+                            ModalHostEvent::FocusNext
+                        },
+                        iced::advanced::widget::Id::new(permissions::QUESTION),
+                    )
+                {
+                    task = iced::advanced::widget::operate(op);
+                }
+            }
             Modal(event) => {
                 if let Some(op) = enzui_widgets::modal_host::scoped_focus_operation(
                     event,
@@ -1596,11 +1615,8 @@ impl App {
                     self.browser.suggestion_highlight = None;
                 }
                 self.browser.address_suggestions_open = false;
-                if self.browser.panel == crate::browser::Panel::Permissions
-                    && let Some(request) = self.browser.permission.take()
-                {
-                    self.deny_permission(&request);
-                    self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
+                if self.browser.panel == crate::browser::Panel::PermissionQuestion {
+                    self.put_off_question();
                 }
                 self.browser.tabs_open = false;
                 if self.dialog_unseen() {
@@ -2332,11 +2348,8 @@ impl App {
         self.finish_find();
         self.submit_browser_action(BrowserAction::DeveloperTools(false));
         self.webview.borrow_mut().hide_view();
-        if let Some(request) = self.browser.permission.take() {
+        for request in self.browser.questions.drain() {
             self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
-            if self.browser.panel == Panel::Permissions {
-                self.browser.panel = Panel::None;
-            }
         }
         let next = self.browser.sleeping[i].take();
         let (host, pdf) = next.map_or_else(
@@ -2807,29 +2820,18 @@ impl App {
                         });
                     if let Some(allow) = qa_answer {
                         qa_answers.push(BrowserAction::PermissionAnswer(request.id, allow));
-                    } else if self
-                        .browser
-                        .permission_denied
-                        .contains(&permissions::Denial::new(current.container, &request))
-                    {
-                        qa_answers.push(BrowserAction::PermissionAnswer(request.id, false));
                     } else {
-                        self.browser.permission = Some(request);
-                        self.browser.panel = Panel::Permissions;
+                        let denial = permissions::Denial::new(current.container, &request);
+                        if self.browser.permission_denied.contains(&denial)
+                            || self.browser.questions.quiet(&denial)
+                        {
+                            qa_answers.push(BrowserAction::PermissionAnswer(request.id, false));
+                        } else {
+                            self.browser.questions.push(request);
+                        }
                     }
                 }
-                PageEvent::PermissionCancelled { id }
-                    if self
-                        .browser
-                        .permission
-                        .as_ref()
-                        .is_some_and(|request| request.id == id) =>
-                {
-                    self.browser.permission = None;
-                    if self.browser.panel == Panel::Permissions {
-                        self.browser.panel = Panel::None;
-                    }
-                }
+                PageEvent::PermissionCancelled { id } => self.browser.questions.cancel(id),
                 PageEvent::FindMatches(n) if self.browser.find_active => {
                     self.browser.find_total = n;
                     self.browser.find_index = n.and_then(|total| {

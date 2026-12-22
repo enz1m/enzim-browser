@@ -1,14 +1,78 @@
 use super::*;
 use enzui_webkit::{
-    page::PageRequestId, site_permissions::PermissionOrigin, web::policy::PermissionKind,
+    page::PageRequestId,
+    site_permissions::{PermissionOrigin, SitePermissionRequest},
+    web::policy::PermissionKind,
 };
 use iced::widget::{column, text};
 #[derive(Clone, Debug)]
 pub(crate) enum PermissionCommand {
     Answer(PageRequestId, bool),
-    Remember(PageRequestId, bool),
+    Remember(bool),
     Choice(&'static str, usize),
     Reset(crate::site_permissions::Choice),
+}
+/// The question's focus scope.
+pub(super) const QUESTION: &str = "browser-permission-question";
+/// How often a page may ask again for what was put off, until it is loaded
+/// again.
+const PUT_OFF_LIMIT: usize = 2;
+/// What the open tab's sites wait to be told, one question at a time.
+#[derive(Default)]
+pub(crate) struct Questions {
+    /// The first one is asked; the others follow it.
+    waiting: Vec<SitePermissionRequest>,
+    /// The question asked now, and since when.
+    asked: Option<(PageRequestId, std::time::Instant)>,
+    remember: bool,
+    /// Closed without an answer on this load of the page.
+    put_off: Vec<Denial>,
+    loading: bool,
+}
+impl Questions {
+    pub(super) fn push(&mut self, request: SitePermissionRequest) {
+        self.waiting.push(request);
+    }
+    pub(super) fn cancel(&mut self, id: PageRequestId) {
+        self.waiting.retain(|request| request.id != id);
+    }
+    /// Takes every waiting question away, unanswered.
+    pub(super) fn drain(&mut self) -> Vec<SitePermissionRequest> {
+        self.put_off.clear();
+        std::mem::take(&mut self.waiting)
+    }
+    /// Whether the page was told "not now" too often to ask again.
+    pub(super) fn quiet(&self, denial: &Denial) -> bool {
+        self.put_off.iter().filter(|other| *other == denial).count() >= PUT_OFF_LIMIT
+    }
+}
+/// A site as people know it: its host, and its port when it names one.
+fn site_label(origin: &PermissionOrigin) -> String {
+    let origin = origin.as_str();
+    url::Url::parse(origin)
+        .ok()
+        .and_then(|url| {
+            let host = url.host_str()?.to_owned();
+            Some(match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host,
+            })
+        })
+        .unwrap_or_else(|| origin.to_owned())
+}
+/// The icon and the wording of a question about `kind`.
+fn question(kind: PermissionKind) -> (&'static str, &'static str) {
+    let (icon, wording) = match kind {
+        PermissionKind::Camera => ("camera", "browser-asks-for-camera"),
+        PermissionKind::Microphone => ("mic", "browser-asks-for-microphone"),
+        PermissionKind::CameraAndMicrophone => ("video", "browser-asks-for-camera-and-microphone"),
+        PermissionKind::Geolocation => ("map-pin", "browser-asks-for-location"),
+        PermissionKind::Notifications => ("bell", "browser-asks-for-notifications"),
+        PermissionKind::MediaKeySystem => ("film", "browser-asks-for-protected-media"),
+        PermissionKind::ScreenCapture => ("monitor", "browser-asks-for-screen"),
+        _ => ("usb", "browser-asks-for-device"),
+    };
+    (icon, crate::i18n::tr(wording))
 }
 /// A request refused for the rest of the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,14 +82,14 @@ pub(crate) struct Denial {
     top: String,
     kind: PermissionKind,
 }
-/// The remembered choices a block of `kind` stands for; kinds without
-/// a remembered choice are refused for the session only.
 fn origin_for_denials(url: &str) -> Option<String> {
     url::Url::parse(url)
         .ok()
         .and_then(|url| PermissionOrigin::parse(&url.origin().ascii_serialization()))
         .map(|origin| origin.as_str().to_owned())
 }
+/// The saved choices an answer about `kind` stands for; the other kinds are
+/// answered for the session only.
 fn remembered_kinds(kind: PermissionKind) -> &'static [&'static str] {
     match kind {
         PermissionKind::Camera => &["camera"],
@@ -37,10 +101,7 @@ fn remembered_kinds(kind: PermissionKind) -> &'static [&'static str] {
     }
 }
 impl Denial {
-    pub(super) fn new(
-        container: Option<u64>,
-        request: &enzui_webkit::site_permissions::SitePermissionRequest,
-    ) -> Self {
+    pub(super) fn new(container: Option<u64>, request: &SitePermissionRequest) -> Self {
         Self {
             container,
             requesting: request.permission.requesting_origin.as_str().to_owned(),
@@ -50,20 +111,72 @@ impl Denial {
     }
 }
 impl App {
-    fn denial(&self, request: &enzui_webkit::site_permissions::SitePermissionRequest) -> Denial {
+    fn denial(&self, request: &SitePermissionRequest) -> Denial {
         Denial::new(
             self.browser.saved.tabs[self.browser.saved.active].container,
             request,
         )
     }
     /// Refuses `request` for the rest of the session.
-    pub(super) fn deny_permission(
-        &mut self,
-        request: &enzui_webkit::site_permissions::SitePermissionRequest,
-    ) {
+    fn deny_permission(&mut self, request: &SitePermissionRequest) {
         let denial = self.denial(request);
         if !self.browser.permission_denied.contains(&denial) {
             self.browser.permission_denied.push(denial);
+        }
+    }
+    /// Shows the next question once nothing else holds the window. Runs after
+    /// every message, before the next view is drawn.
+    pub(crate) fn settle_permission_questions(&mut self) {
+        let loading = self.webview.borrow().loading;
+        let questions = &mut self.browser.questions;
+        if loading && !questions.loading {
+            questions.put_off.clear();
+        }
+        questions.loading = loading;
+        let Some(id) = questions.waiting.first().map(|request| request.id) else {
+            questions.asked = None;
+            if self.browser.panel == Panel::PermissionQuestion {
+                self.browser.panel = Panel::None;
+            }
+            return;
+        };
+        if matches!(self.browser.panel, Panel::None | Panel::Find)
+            && self.browser.library.is_none()
+            && !self.browser.address_suggestions_open
+            && !self.browser.menu_state.is_open()
+        {
+            self.browser.panel = Panel::PermissionQuestion;
+            self.suspend_webpage_keyboard();
+        }
+        let questions = &mut self.browser.questions;
+        if self.browser.panel != Panel::PermissionQuestion {
+            questions.asked = None;
+        } else if questions.asked.is_none_or(|(asked, _)| asked != id) {
+            questions.asked = Some((id, std::time::Instant::now()));
+            questions.remember = false;
+        }
+    }
+    /// Gives the question asked now one answer, together with the same
+    /// question asked again behind it.
+    fn settle_question(&mut self, allow: bool) -> Option<SitePermissionRequest> {
+        let first = self.browser.questions.waiting.first()?.clone();
+        let denial = self.denial(&first);
+        let (same, others) = std::mem::take(&mut self.browser.questions.waiting)
+            .into_iter()
+            .partition::<Vec<_>, _>(|request| self.denial(request) == denial);
+        self.browser.questions.waiting = others;
+        self.browser.questions.asked = None;
+        for request in same {
+            self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, allow));
+        }
+        Some(first)
+    }
+    /// Closes the question without an answer: the page is told no for now, and
+    /// nothing is kept.
+    pub(super) fn put_off_question(&mut self) {
+        if let Some(request) = self.settle_question(false) {
+            let denial = self.denial(&request);
+            self.browser.questions.put_off.push(denial);
         }
     }
     /// Lets a site of `container` whose choices changed ask again.
@@ -110,50 +223,52 @@ impl App {
                 self.apply_container_permissions(choice.container);
                 self.browser.save();
             }
-            PermissionCommand::Answer(id, allow) | PermissionCommand::Remember(id, allow) => {
-                let remember = matches!(command, PermissionCommand::Remember(..));
-                if let Some(request) = self
-                    .browser
-                    .permission
-                    .as_ref()
-                    .filter(|request| request.id == id)
-                    .cloned()
+            PermissionCommand::Remember(value) => self.browser.questions.remember = value,
+            PermissionCommand::Answer(id, allow) => {
+                // A press meant for the page, or for the question before this
+                // one, answers nothing.
+                if !self.browser.questions.asked.is_some_and(|(asked, since)| {
+                    asked == id && since.elapsed() >= prompts::READING_TIME
+                }) {
+                    return Task::none();
+                }
+                let Some(request) = self.settle_question(allow) else {
+                    return Task::none();
+                };
+                self.browser.panel = Panel::None;
+                if !allow {
+                    self.deny_permission(&request);
+                }
+                let kind = request.permission.kind;
+                // A site that may show notifications does so long after the
+                // page is gone, so that answer is always kept.
+                let kinds = remembered_kinds(kind);
+                if !kinds.is_empty()
+                    && (self.browser.questions.remember || kind == PermissionKind::Notifications)
                 {
-                    self.browser.permission = None;
-                    self.browser.panel = Panel::None;
-                    self.submit_browser_action(BrowserAction::PermissionAnswer(id, allow));
-                    if !allow {
-                        self.deny_permission(&request);
-                    }
-                    // Notifications remember either answer; a device or
-                    // location block is remembered too, so the site cannot
-                    // ask again on its next page. "Allow once" stays once.
-                    let kinds = remembered_kinds(request.permission.kind);
-                    if (remember || !allow) && !kinds.is_empty() {
-                        let container =
-                            self.browser.saved.tabs[self.browser.saved.active].container;
-                        let requesting = request.permission.requesting_origin.as_str().to_owned();
-                        let top = request.permission.top_origin.as_str().to_owned();
-                        for kind in kinds {
-                            self.browser.saved.site_permissions.retain(|choice| {
-                                !(choice.container == container
-                                    && choice.requesting == requesting
-                                    && choice.top == top
-                                    && choice.kind == *kind)
+                    let container = self.browser.saved.tabs[self.browser.saved.active].container;
+                    let requesting = request.permission.requesting_origin.as_str().to_owned();
+                    let top = request.permission.top_origin.as_str().to_owned();
+                    for kind in kinds {
+                        self.browser.saved.site_permissions.retain(|choice| {
+                            !(choice.container == container
+                                && choice.requesting == requesting
+                                && choice.top == top
+                                && choice.kind == *kind)
+                        });
+                        self.browser
+                            .saved
+                            .site_permissions
+                            .push(crate::site_permissions::Choice {
+                                container,
+                                requesting: requesting.clone(),
+                                top: top.clone(),
+                                kind: (*kind).into(),
+                                allowed: allow,
                             });
-                            self.browser.saved.site_permissions.push(
-                                crate::site_permissions::Choice {
-                                    container,
-                                    requesting: requesting.clone(),
-                                    top: top.clone(),
-                                    kind: (*kind).into(),
-                                    allowed: allow,
-                                },
-                            );
-                        }
-                        self.apply_container_permissions(container);
-                        self.browser.save();
                     }
+                    self.apply_container_permissions(container);
+                    self.browser.save();
                 }
             }
             PermissionCommand::Choice(kind, index) => {
@@ -326,6 +441,108 @@ impl App {
         })
         .into()
     }
+    /// The question a site waits for, under the start of the address.
+    pub(super) fn permission_question(&self) -> Option<Element<'_, Message>> {
+        use enzui_theme::text_scale::ui_px;
+        use enzui_widgets::{
+            button::{ButtonKind, ButtonSize, enz_button},
+            checkbox::enz_checkbox,
+        };
+        use iced::widget::{Space, container, row, text::Wrapping};
+        if self.browser.panel != Panel::PermissionQuestion {
+            return None;
+        }
+        let request = self.browser.questions.waiting.first()?;
+        let permission = &request.permission;
+        let (icon, wording) = question(permission.kind);
+        let p = &self.look().palette;
+        let accent = p.accent;
+        // A long name wraps: its end is what tells one site from another.
+        let mut words = column![
+            text(site_label(&permission.requesting_origin))
+                .size(ui_px(15.0))
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold,
+                ))
+                .wrapping(Wrapping::WordOrGlyph),
+            text(wording).size(ui_px(14.0)),
+        ]
+        .spacing(2)
+        .width(Length::Fill);
+        if permission.requesting_origin != permission.top_origin {
+            words = words.push(
+                text(format!(
+                    "{} {}",
+                    crate::i18n::tr("browser-asks-inside-page"),
+                    site_label(&permission.top_origin)
+                ))
+                .size(ui_px(12.0))
+                .wrapping(Wrapping::WordOrGlyph)
+                .color(p.text_muted),
+            );
+        }
+        let mut body = column![
+            row![
+                container(
+                    enzui_widgets::icon::enz_icon(icon)
+                        .size(18.0)
+                        .tint_theme_tone(enzui_widgets::icon::IconTone::Accent)
+                        .into_element()
+                )
+                .center(36)
+                .style(move |_| container::Style {
+                    background: Some(accent.scale_alpha(0.16).into()),
+                    border: iced::border::rounded(18),
+                    ..Default::default()
+                }),
+                words
+            ]
+            .spacing(12)
+        ]
+        .spacing(16);
+        if permission.kind == PermissionKind::ScreenCapture {
+            body = body.push(
+                text(crate::i18n::tr("browser-asks-for-screen-note"))
+                    .size(ui_px(12.0))
+                    .color(p.text_muted),
+            );
+        }
+        if permission.kind != PermissionKind::Notifications
+            && !remembered_kinds(permission.kind).is_empty()
+        {
+            body = body.push(
+                enz_checkbox(
+                    self.browser.questions.remember,
+                    crate::i18n::tr("browser-asks-remember"),
+                    |value| c(Command::Permission(PermissionCommand::Remember(value))),
+                )
+                .into_element(),
+            );
+        }
+        let answer = |label, kind, allow| {
+            enz_button(
+                crate::i18n::tr(label),
+                c(Command::Permission(PermissionCommand::Answer(
+                    request.id, allow,
+                ))),
+            )
+            .kind(kind)
+            .size(ButtonSize::Md)
+            .into_element()
+        };
+        Some(
+            body.push(
+                row![
+                    Space::new().width(Length::Fill),
+                    answer("browser-asks-block", ButtonKind::Secondary, false),
+                    answer("browser-asks-allow", ButtonKind::Accent, true),
+                ]
+                .spacing(8),
+            )
+            .into(),
+        )
+    }
     pub(super) fn site_permissions_panel(&self) -> Element<'_, Message> {
         let tab = &self.browser.saved.tabs[self.browser.saved.active];
         let mut body = column![heading(
@@ -334,63 +551,6 @@ impl App {
             site_name(&tab.url)
         )]
         .spacing(10);
-        if let Some(request) = &self.browser.permission {
-            let kind = match request.permission.kind {
-                PermissionKind::Camera => "camera",
-                PermissionKind::Microphone => "microphone",
-                PermissionKind::CameraAndMicrophone => "camera and microphone",
-                PermissionKind::Geolocation => "location",
-                PermissionKind::Notifications => "notifications",
-                PermissionKind::MediaKeySystem => "encrypted media",
-                PermissionKind::ScreenCapture => "screen",
-                _ => "device",
-            };
-            let question = match request.permission.kind {
-                PermissionKind::Notifications => "Show desktop notifications?".to_owned(),
-                PermissionKind::MediaKeySystem => "Allow encrypted media playback?".to_owned(),
-                PermissionKind::ScreenCapture => "Let this site see your screen?".to_owned(),
-                _ => format!("Allow access to your {kind}?"),
-            };
-            let remembered = request.permission.kind == PermissionKind::Notifications;
-            let answer = |allow| {
-                Command::Permission(if remembered {
-                    PermissionCommand::Remember(request.id, allow)
-                } else {
-                    PermissionCommand::Answer(request.id, allow)
-                })
-            };
-            let mut prompt = column![
-                text(question).size(16),
-                text(format!(
-                    "Requested by {}",
-                    request.permission.requesting_origin.as_str()
-                ))
-                .size(12),
-                text(format!("Page: {}", request.permission.top_origin.as_str())).size(12),
-            ]
-            .spacing(12);
-            if request.permission.kind == PermissionKind::ScreenCapture {
-                prompt = prompt.push(
-                    text(
-                        "It sees only the screen or window chosen in your desktop's own dialog. \
-                         The site has to ask again next time.",
-                    )
-                    .size(12),
-                );
-            }
-            prompt = prompt.push(
-                iced::widget::row![
-                    action("Block", "shield-off", answer(false)),
-                    primary(
-                        if remembered { "Allow" } else { "Allow once" },
-                        "check",
-                        answer(true)
-                    )
-                ]
-                .spacing(10),
-            );
-            body = body.push(popup_section("Permission request", prompt));
-        }
         let origin = url::Url::parse(&tab.url)
             .ok()
             .and_then(|u| PermissionOrigin::parse(&u.origin().ascii_serialization()))
@@ -462,7 +622,7 @@ mod tests {
         let mut app = crate::browser::browser_tests::app();
         let active = app.browser.saved.active;
         app.browser.saved.tabs[active].url = "https://example.test/".into();
-        let request = |id, kind| enzui_webkit::site_permissions::SitePermissionRequest {
+        let request = |id, kind| SitePermissionRequest {
             id: PageRequestId::new(id),
             permission: enzui_webkit::site_permissions::SitePermission {
                 requesting_origin: PermissionOrigin::parse("https://example.test").expect("origin"),
@@ -470,42 +630,72 @@ mod tests {
                 kind,
             },
         };
+        let ask = |app: &mut App, request: &SitePermissionRequest| {
+            app.browser.questions.push(request.clone());
+            app.settle_permission_questions();
+        };
+        let answer = |app: &mut App, id, allow| {
+            let early = app.permission_command(PermissionCommand::Answer(id, allow));
+            drop(early);
+            assert!(
+                app.browser.questions.asked.is_some(),
+                "a press in the first moment answers nothing"
+            );
+            std::thread::sleep(prompts::READING_TIME);
+            let _ = app.permission_command(PermissionCommand::Answer(id, allow));
+            app.settle_permission_questions();
+        };
         let camera = request(1, PermissionKind::Camera);
-        app.browser.permission = Some(camera.clone());
-        let _ = app.permission_command(PermissionCommand::Answer(camera.id, false));
+        ask(&mut app, &camera);
+        let later = request(2, PermissionKind::Geolocation);
+        ask(&mut app, &later);
+        let _ = app.permission_command(PermissionCommand::Remember(true));
+        answer(&mut app, camera.id, false);
         assert!(
             app.browser
                 .saved
                 .site_permissions
                 .iter()
                 .any(|choice| choice.kind == "camera" && !choice.allowed),
-            "a camera block is remembered"
+            "a remembered block is saved"
         );
         assert!(
             app.browser
                 .permission_denied
-                .contains(&app.denial(&request(2, PermissionKind::Camera)))
+                .contains(&app.denial(&request(3, PermissionKind::Camera)))
         );
-        let screen = request(3, PermissionKind::ScreenCapture);
-        app.browser.permission = Some(screen);
-        app.browser.panel = Panel::Permissions;
-        let _ = app.update(c(Command::Dismiss));
+        assert_eq!(
+            app.browser.questions.asked.map(|(id, _)| id),
+            Some(later.id),
+            "the second question follows the first"
+        );
+        assert!(!app.browser.questions.remember);
+        let location = app.denial(&later);
+        for id in [later.id, PageRequestId::new(4)] {
+            assert!(!app.browser.questions.quiet(&location));
+            let _ = app.update(c(Command::Dismiss));
+            assert!(
+                !app.browser.permission_denied.contains(&location),
+                "closing the question is not a block"
+            );
+            if id == later.id {
+                ask(&mut app, &request(4, PermissionKind::Geolocation));
+            }
+        }
         assert!(
-            app.browser
-                .permission_denied
-                .contains(&app.denial(&request(4, PermissionKind::ScreenCapture))),
-            "a dismissed prompt is refused for the session"
+            app.browser.questions.quiet(&location),
+            "a page that keeps asking is not shown again"
         );
         let allowed = request(5, PermissionKind::Geolocation);
-        app.browser.permission = Some(allowed.clone());
-        let _ = app.permission_command(PermissionCommand::Answer(allowed.id, true));
+        ask(&mut app, &allowed);
+        answer(&mut app, allowed.id, true);
         assert!(
             !app.browser
                 .saved
                 .site_permissions
                 .iter()
                 .any(|choice| choice.kind == "location"),
-            "allow once stays once"
+            "an answer is kept only when asked to"
         );
         let _ = app.permission_command(PermissionCommand::Choice("camera", 0));
         assert!(

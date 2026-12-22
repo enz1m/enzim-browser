@@ -30,7 +30,7 @@ pub(crate) enum PromptCommand {
 }
 
 /// How long a script dialog is on show before a key answers it.
-const READING_TIME: std::time::Duration = std::time::Duration::from_millis(500);
+pub(super) const READING_TIME: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The height of one choice in a list, and of the list at most.
 const CHOICE: f32 = 30.0;

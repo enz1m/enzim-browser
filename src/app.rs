@@ -278,12 +278,14 @@ impl App {
                 self.browser.chooser.is_fallback_open(),
                 // Anchored popovers route Escape inside the overlay.
                 // The global shortcut must not dispatch a second copy.
-                self.browser.panel == crate::browser::Panel::Extensions
-                    || (self.browser.panel == crate::browser::Panel::Theme
-                        && matches!(
-                            self.effective_tab_layout(),
-                            Some(crate::browser::Layout::Sidebar | crate::browser::Layout::Icons)
-                        ))
+                matches!(
+                    self.browser.panel,
+                    crate::browser::Panel::Extensions | crate::browser::Panel::PermissionQuestion
+                ) || (self.browser.panel == crate::browser::Panel::Theme
+                    && matches!(
+                        self.effective_tab_layout(),
+                        Some(crate::browser::Layout::Sidebar | crate::browser::Layout::Icons)
+                    ))
                     || self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()
@@ -1015,6 +1017,15 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
         ) {
             return Some(Message::Chrome(crate::browser::Command::Escape));
+        }
+        if matches!(
+            key.as_ref(),
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
+        ) && !modifiers.control()
+        {
+            return Some(Message::Chrome(crate::browser::Command::QuestionFocus(
+                modifiers.shift(),
+            )));
         }
         if matches!(
             key.as_ref(),
