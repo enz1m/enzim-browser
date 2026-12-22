@@ -665,6 +665,8 @@ pub(crate) struct Browser {
     pub(crate) muted: std::collections::BTreeSet<u64>,
     /// The tab whose page raised the dialog, list or sign-in on show.
     pub(crate) prompt_tab: Option<u64>,
+    /// The script dialog that has been drawn, and when.
+    pub(crate) dialog_shown: Option<(enzui_webkit::page::PageRequestId, std::time::Instant)>,
     pub(crate) pdf: Option<crate::pdf::Page>,
     pub(crate) downloads: crate::downloads::Store,
     pub(crate) download_hosts: Vec<RefCell<WebViewService>>,
@@ -868,6 +870,7 @@ impl Browser {
             sign_in: None,
             option_highlight: None,
             prompt_tab: None,
+            dialog_shown: None,
             fullscreen: fullscreen::Fullscreen::default(),
             print_pending: false,
             bookmark_edit: None,
@@ -1581,6 +1584,9 @@ impl App {
                     self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
                 }
                 self.browser.tabs_open = false;
+                if self.dialog_unseen() {
+                    return Task::none();
+                }
                 if self.browser.panel == crate::browser::Panel::Script {
                     return self.browser_command(AnswerDialog(false));
                 }
@@ -2708,6 +2714,7 @@ impl App {
                             String::new()
                         };
                     self.browser.dialog = Some(dialog);
+                    self.browser.dialog_shown = None;
                     self.browser.panel = Panel::Script;
                     self.browser.prompt_tab = Some(current.key);
                 }

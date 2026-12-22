@@ -17,6 +17,8 @@ use iced::widget::{Space, column, container, row, text};
 pub(crate) enum PromptCommand {
     /// Enter: the request's own answer, where it has one.
     Confirm,
+    /// A script dialog has been drawn, so a key can answer it.
+    DialogShown(enzui_webkit::page::PageRequestId),
     User(String),
     Password(Secret),
     /// Send what was typed, or refuse.
@@ -26,6 +28,9 @@ pub(crate) enum PromptCommand {
     /// A letter typed in a list of choices: on to the next that starts so.
     ListType(char),
 }
+
+/// How long a script dialog is on show before a key answers it.
+const READING_TIME: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The height of one choice in a list, and of the list at most.
 const CHOICE: f32 = 30.0;
@@ -188,6 +193,7 @@ impl App {
         }
         self.browser.prompt_tab = None;
         let mut waiting = Vec::new();
+        self.browser.dialog_shown = None;
         if let Some(dialog) = self.browser.dialog.take() {
             waiting.push(PageEvent::ScriptDialog(dialog));
         }
@@ -221,9 +227,22 @@ impl App {
         }
     }
 
+    /// Whether the open script dialog came up only now. Keys pressed until it could be
+    /// read were meant for the page, and some of them arrive after it is drawn.
+    pub(super) fn dialog_unseen(&self) -> bool {
+        let shown = |id| {
+            self.browser
+                .dialog_shown
+                .is_some_and(|(shown, at)| shown == id && at.elapsed() >= READING_TIME)
+        };
+        self.browser.panel == Panel::Script
+            && matches!(&self.browser.dialog, Some(dialog) if !shown(dialog.id))
+    }
+
     pub(super) fn prompt_command(&mut self, command: PromptCommand) -> Task<Message> {
         match command {
             PromptCommand::Confirm => match self.browser.panel {
+                Panel::Script if self.dialog_unseen() => {}
                 Panel::Script => return self.browser_command(Command::AnswerDialog(true)),
                 Panel::SignIn => return self.prompt_command(PromptCommand::SignIn(true)),
                 Panel::Options => {
@@ -237,6 +256,9 @@ impl App {
                 Panel::Color => return self.color_command(ColorCommand::Choose),
                 _ => {}
             },
+            PromptCommand::DialogShown(id) => {
+                self.browser.dialog_shown = Some((id, std::time::Instant::now()));
+            }
             PromptCommand::ListMove(step) => {
                 if let Some(options) = &self.browser.options {
                     self.browser.option_highlight =
@@ -441,7 +463,13 @@ impl App {
             actions = actions.push(action(label, glyph, Command::AnswerDialog(false)));
         }
         actions = actions.push(primary(accept.0, accept.1, Command::AnswerDialog(true)));
-        Some(body.push(actions).into())
+        let id = dialog.id;
+        Some(
+            iced::widget::sensor(body.push(actions))
+                .key(id)
+                .on_show(move |_| c(Command::Prompt(PromptCommand::DialogShown(id))))
+                .into(),
+        )
     }
 
     /// A server's request to sign in. The realm is the server's own text and
@@ -572,10 +600,20 @@ mod tests {
         let _ = app.update(c(Command::Cycle(false)));
         assert_eq!(app.browser.saved.active, 0);
         assert_eq!(app.browser.panel, Panel::Script);
-        assert_eq!(
-            app.browser.dialog.as_ref().map(|dialog| dialog.id),
-            Some(PageRequestId::new(7))
-        );
+        for key in [
+            Command::Prompt(PromptCommand::Confirm),
+            Command::Prompt(PromptCommand::DialogShown(PageRequestId::new(7))),
+            Command::Prompt(PromptCommand::Confirm),
+            Command::Escape,
+        ] {
+            let _ = app.update(c(key));
+            assert_eq!(
+                app.browser.dialog.as_ref().map(|dialog| dialog.id),
+                Some(PageRequestId::new(7)),
+                "a key answered a dialog nobody could have read"
+            );
+        }
+        std::thread::sleep(READING_TIME);
         let _ = app.update(c(Command::Prompt(PromptCommand::Confirm)));
         assert!(app.browser.dialog.is_none());
         assert_eq!(app.browser.prompt_tab, None);

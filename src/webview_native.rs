@@ -2037,6 +2037,8 @@ mod real {
         gpu_retry_url: Option<String>,
         gpu_enabled: bool,
         snapshot_ack: Option<u64>,
+        // A script dialog stops the page until it is answered, and the page paints nothing.
+        open_dialog: bool,
         gpu_last: Option<enzui_webview::gpu::GpuFrame>,
         gpu_formats_set: bool,
         gpu_negotiating_until: Option<std::time::Instant>,
@@ -2725,7 +2727,7 @@ mod real {
                     .is_some_and(enzui_webkit::ffi::runtime::resource_log::ResourceLog::has_events)
                 || self.gpu_pending()
                 || crate::native_interest::snapshot_pending(
-                    self.visible,
+                    self.visible && !self.open_dialog,
                     self.gpu_enabled,
                     self.snapshot_ack,
                     self.session.acknowledged_frames(),
@@ -3448,6 +3450,7 @@ mod real {
                 policy_seen: 0,
                 policy_watch: None,
                 snapshot_ack: None,
+                open_dialog: false,
                 gpu_last: None,
                 gpu_formats_set,
                 gpu_negotiating_until: gpu_formats_set
@@ -3513,25 +3516,35 @@ mod real {
             Ok(())
         }
 
-        fn snapshot(&mut self) -> Result<super::NativeSnapshot, String> {
+        fn snapshot(&mut self) -> Option<Result<super::NativeSnapshot, String>> {
+            if self.open_dialog {
+                return None;
+            }
             self.seq += 1;
             let pixel_scale = self.session.view_scale() as f32;
             let frame = self
                 .session
-                .snapshot(
+                .snapshot_with_drain_cap(
                     enzui_webview::convert::engine_generation(self.generation),
                     FrameSeq(self.seq),
                     1_200,
+                    0,
                 )
                 .map(|frame| super::NativeSnapshot {
                     frame: enzui_webview::convert::media_frame(frame),
                     pixel_scale,
                 })
                 .map_err(|e| format!("snapshot: {e}"));
+            // The page may have opened a dialog meanwhile, which holds back its pixels.
+            // Its events are read before another attempt.
+            if frame.is_err() && self.session.has_page_events() {
+                self.snapshot_ack = None;
+                return None;
+            }
             // Readback can complete its own compositor work. Consume it even on
             // failure rather than scheduling repeated captures of an unchanged page.
             self.snapshot_ack = Some(self.session.acknowledged_frames());
-            frame
+            Some(frame)
         }
 
         fn resize(&mut self, view: ViewId, size: enzui_webkit::ViewportSize) -> NativeUpdate {
@@ -3703,6 +3716,9 @@ mod real {
             for event in &page_events {
                 use enzui_webkit::page::PageEvent;
                 match event {
+                    PageEvent::ScriptDialog(_) => self.open_dialog = true,
+                    PageEvent::Load(enzui_webkit::page::LoadStage::Started)
+                    | PageEvent::WebProcessTerminated(_) => self.open_dialog = false,
                     PageEvent::DownloadStarted { id, .. } => {
                         self.active_downloads.insert(*id);
                     }
@@ -3913,12 +3929,17 @@ mod real {
                 }
             }
             let gpu_frame = self.compositor_frame();
+            let frame = if with_frame && !self.gpu_enabled && self.visible {
+                self.snapshot()
+            } else {
+                None
+            };
             NativeUpdate {
                 page_events,
                 view: self.view,
                 report: self.session.native_ime_report(),
                 metadata: Some(metadata),
-                frame: (with_frame && !self.gpu_enabled && self.visible).then(|| self.snapshot()),
+                frame,
                 gpu_frame,
                 tab_reply,
                 view_focused: Some(self.session.view_has_focus()),
@@ -5090,6 +5111,8 @@ mod real {
                             }
                             super::BrowserAction::Dialog(id, answer) => {
                                 let _ = worker.session.answer_script_dialog(id, &answer);
+                                worker.open_dialog = false;
+                                worker.snapshot_ack = None;
                                 Ok(())
                             }
                             super::BrowserAction::TrustCertificate(host) => {
