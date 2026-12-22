@@ -284,6 +284,7 @@ impl App {
                     |name| name.to_string_lossy().into_owned(),
                 );
                 entry.path = Some(path);
+                entry.error.clear();
             }
             // It is whole and still in the incoming folder: say so there.
             Err(error) => {

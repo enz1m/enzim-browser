@@ -111,22 +111,45 @@ pub(crate) fn incoming() -> PathBuf {
         .join("incoming-downloads")
 }
 
+/// Whole downloads of an earlier run that never reached their place.
+static UNSAVED: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+
+/// Notes which files in the incoming folder an earlier run finished but could
+/// not save, before [`prepare_incoming`] empties it. Returns whether this was
+/// the first call: a later window shares its downloads with a running one.
+pub(crate) fn note_unsaved(archive: &[Archive]) -> bool {
+    UNSAVED.set(unsaved(archive, &incoming())).is_ok()
+}
+
+fn unsaved(archive: &[Archive], incoming: &std::path::Path) -> Vec<PathBuf> {
+    archive
+        .iter()
+        .filter(|saved| saved.stopped.is_none() && saved.path.parent() == Some(incoming))
+        .map(|saved| saved.path.clone())
+        .collect()
+}
+
 /// Creates the incoming folder for the owner alone. What an earlier run left
 /// there is removed once: shown PDFs and downloads cut short, which may be a
-/// private window's, are not kept.
+/// private window's, are not kept. A listed download that could not be saved
+/// may be the only copy, so it stays.
 pub(crate) fn prepare_incoming(folder: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     static EMPTIED: std::sync::Once = std::sync::Once::new();
-    EMPTIED.call_once(|| {
-        for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let _ = std::fs::remove_file(file.path());
-        }
-    });
+    EMPTIED.call_once(|| empty_incoming(folder, UNSAVED.get().map_or(&[], Vec::as_slice)));
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(folder)?;
     std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+}
+
+fn empty_incoming(folder: &std::path::Path, keep: &[PathBuf]) {
+    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !keep.contains(&file.path()) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
 }
 
 /// A path in `folder` for `name` that names no file yet.
@@ -342,6 +365,20 @@ impl Store {
             store.restore(saved);
         }
         store
+    }
+    /// Sends the whole downloads still in the `incoming` folder to the
+    /// downloads folder again.
+    pub(crate) fn save_unsaved(&mut self, incoming: &std::path::Path) {
+        for entry in &mut self.entries {
+            if entry.model.phase == Phase::Complete
+                && entry
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.parent() == Some(incoming) && path.is_file())
+            {
+                entry.place = Place::ToFolder;
+            }
+        }
     }
     pub(crate) fn restore(&mut self, saved: &Archive) {
         if let Some(url) = &saved.stopped {
@@ -978,6 +1015,30 @@ mod tests {
         after.accept(router.create(2), &request(2));
         assert_eq!(after.entries.len(), 1);
         assert_eq!(after.running(), 1);
+    }
+
+    #[test]
+    fn a_whole_download_that_could_not_be_saved_outlives_a_restart() {
+        let incoming = std::env::temp_dir().join(format!("enzim-unsaved-{}", std::process::id()));
+        std::fs::create_dir_all(&incoming).expect("folder");
+        let whole = incoming.join("whole.zip");
+        std::fs::write(&whole, b"whole").expect("whole");
+        std::fs::write(incoming.join("cut.zip"), b"cu").expect("cut short");
+        let mut before = Store::default();
+        before.completed(whole.clone(), 5, "example.com".into());
+        before.completed("/downloads/saved.zip".into(), 5, "example.com".into());
+        let archive = before.archive();
+
+        empty_incoming(&incoming, &unsaved(&archive, &incoming));
+        assert!(whole.is_file());
+        assert!(!incoming.join("cut.zip").exists());
+
+        let mut after = Store::from_archive(&archive);
+        after.save_unsaved(&incoming);
+        let moves = after.ready_to_move();
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].1, whole);
+        std::fs::remove_dir_all(&incoming).expect("cleanup");
     }
 
     #[test]

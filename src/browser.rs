@@ -730,6 +730,7 @@ impl Browser {
         }
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
+        let first_window = crate::downloads::note_unsaved(&saved.downloads);
         crate::startup::apply(&mut saved, private);
         saved.assistant.migrate();
         crate::webview_native::set_memory_mode(saved.memory_mode);
@@ -780,7 +781,10 @@ impl Browser {
             let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
             saved.history = history_store.query("", 0).unwrap_or_default();
         }
-        let downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        let mut downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        if first_window {
+            downloads.save_unsaved(&crate::downloads::incoming());
+        }
         let restored_addresses = saved
             .tabs
             .iter()
