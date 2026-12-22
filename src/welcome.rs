@@ -261,7 +261,7 @@ impl State {
                         "browser-balanced-preserves-compatibility-strict-uses-str",
                     ))
                     .control(control)
-                    .accessory_width(160.)
+                    .accessory_width(ui_px(160.0))
                     .tokens(compact_row())
                     .into_element(),
             );
@@ -356,7 +356,7 @@ impl State {
                 enzui_widgets::preferences_row::enz_preferences_row("Password manager")
                     .icon("key-round")
                     .control(choice)
-                    .accessory_width(180.)
+                    .accessory_width(ui_px(180.0))
                     .into_element(),
             );
             let explanation = match self.passwords {

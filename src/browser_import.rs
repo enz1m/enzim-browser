@@ -552,7 +552,7 @@ fn import_option(
         .icon(symbol)
         .subtitle(subtitle)
         .accessory_width(52.)
-        .label_min_width(120.)
+        .label_min_width(ui_px(120.0))
         .switch(value, move |value| {
             c(Command::Import(ImportCommand::Toggle(part, value)))
         })

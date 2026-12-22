@@ -150,8 +150,8 @@ fn permission_row<'a>(
         .icon(icon)
         .tokens(popup_row_tokens())
         .control(select)
-        .accessory_width(110.)
-        .label_min_width(100.)
+        .accessory_width(ui_px(110.0))
+        .label_min_width(ui_px(100.0))
         .into_element()
 }
 /// A request refused for the rest of the session.

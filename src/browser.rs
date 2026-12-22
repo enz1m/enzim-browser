@@ -4120,8 +4120,8 @@ impl App {
                                         )
                                         .icon("panels-top-left")
                                         .control(placement)
-                                        .accessory_width(300.0)
-                                        .label_min_width(130.0)
+                                        .accessory_width(ui_px(300.0))
+                                        .label_min_width(ui_px(100.0))
                                         .into_element()
                                     ),
                                     self.settings_row(
@@ -4132,7 +4132,7 @@ impl App {
                                         )
                                         .icon("panel-left-right-dashed")
                                         .control(side)
-                                        .accessory_width(190.0)
+                                        .accessory_width(ui_px(190.0))
                                         .into_element()
                                     ),
                                     settings_divider(),
@@ -5499,8 +5499,8 @@ impl crate::App {
                 MemoryMode::Relaxed => "Most responsive: the 10 tabs you used last stay ready for 5 minutes, the others for a minute. When memory runs low, tabs are unloaded after 30 minutes instead of 10.",
             })
             .control(choice)
-            .accessory_width(320.0)
-            .label_min_width(130.0)
+            .accessory_width(ui_px(320.0))
+            .label_min_width(ui_px(130.0))
             .into_element()
     }
 }

@@ -985,7 +985,7 @@ impl App {
                 enzui_widgets::preferences_row::enz_preferences_row(title)
                     .icon(symbol)
                     .control(select)
-                    .accessory_width(160.)
+                    .accessory_width(ui_px(160.0))
                     .into_element(),
             );
         }

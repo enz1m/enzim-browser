@@ -183,7 +183,7 @@ impl App {
                         "Balanced for everyday browsing; Strict also blocks first-party requests."
                     )
                     .control(select)
-                    .accessory_width(180.)
+                    .accessory_width(ui_px(180.0))
                     .into_element()
             )
         ]

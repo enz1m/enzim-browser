@@ -14,6 +14,7 @@ use enzui_core::{
         sandbox::{SandboxEvidence, is_sandboxed},
     },
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::{
     page::NotificationRequest,
     web::{ProfileId, ViewId, WebProfile},
@@ -552,7 +553,7 @@ impl crate::App {
             )))
         })
         .into_element();
-        enzui_widgets::preferences_group::enz_preferences_group(self.settings_row(crate::browser::settings_search::Section::Notifications, "Website notifications", enzui_widgets::preferences_row::enz_preferences_row("Website notifications").icon("bell").subtitle("Let websites ask for desktop notifications, or block every request. Your desktop controls Do Not Disturb.").control(control).accessory_width(205.).into_element())).title("Notifications").bordered(true).into_element()
+        enzui_widgets::preferences_group::enz_preferences_group(self.settings_row(crate::browser::settings_search::Section::Notifications, "Website notifications", enzui_widgets::preferences_row::enz_preferences_row("Website notifications").icon("bell").subtitle("Let websites ask for desktop notifications, or block every request. Your desktop controls Do Not Disturb.").control(control).accessory_width(ui_px(205.0)).into_element())).title("Notifications").bordered(true).into_element()
     }
 }
 

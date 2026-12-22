@@ -162,7 +162,7 @@ impl App {
             .icon("folder-down")
             .subtitle(crate::downloads::folder().display().to_string())
             .control(buttons)
-            .accessory_width(220.)
+            .accessory_width(ui_px(220.0))
             .into_element()
     }
 }

@@ -221,7 +221,7 @@ pub(crate) fn picker<'a>(
                 "How the browser identifies itself to websites."
             })
             .control(family)
-            .accessory_width(170.)
+            .accessory_width(ui_px(170.0))
             .into_element()
     ]
     .spacing(8);

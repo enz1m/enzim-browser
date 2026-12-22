@@ -36,7 +36,7 @@ impl App {
                         "browser-choose-what-opens-when-the-browser-restarts"
                     ))
                     .control(select)
-                    .accessory_width(280.)
+                    .accessory_width(ui_px(280.0))
                     .into_element()
             )
         ]
@@ -90,7 +90,7 @@ impl App {
                 enzui_widgets::preferences_row::enz_preferences_row("Search engine")
                     .icon("search")
                     .control(selector)
-                    .accessory_width(190.0)
+                    .accessory_width(ui_px(190.0))
                     .into_element()
             ),
             self.settings_row(
