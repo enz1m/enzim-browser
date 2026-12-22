@@ -29,7 +29,7 @@ fn push(out: &mut Vec<Source>, path: PathBuf, browser: &str, name: String, famil
             path,
             browser: browser.into(),
             name,
-            family,
+            family: Some(family),
         });
     }
 }

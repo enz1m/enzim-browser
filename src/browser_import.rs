@@ -3,11 +3,14 @@ use crate::imports::{Options, Part, Preview, Source};
 use iced::widget::{Space, column, row, text};
 use std::{path::PathBuf, sync::Arc};
 const IMPORT_TAG: u64 = u64::MAX - 3;
+pub(super) const FILE_TAG: u64 = u64::MAX - 14;
 #[derive(Clone, Debug)]
 pub(crate) enum ImportCommand {
     Open,
     Scan,
     Choose,
+    /// Choose a bookmarks file another browser exported.
+    ChooseFile,
     Select(usize),
     Read,
     Cancel,
@@ -45,7 +48,11 @@ fn snapshot_cache() -> PathBuf {
         .join("import-snapshots")
 }
 impl App {
-    pub(super) fn import_folder_chosen(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+    pub(super) fn import_source_chosen(
+        &mut self,
+        paths: Vec<PathBuf>,
+        find: fn(&std::path::Path) -> Result<Vec<Source>, String>,
+    ) -> Task<Message> {
         if self.browser.private || self.browser.importing.applying {
             return Task::none();
         }
@@ -60,7 +67,7 @@ impl App {
         self.browser.importing.completed = false;
         background(
             "find-browser-profile",
-            move || crate::imports::from_folder(&path),
+            move || find(&path),
             move |result| {
                 c(Command::Import(ImportCommand::Found(
                     generation, true, result,
@@ -117,6 +124,25 @@ impl App {
                         .error("import", format!("Could not open chooser: {error:?}"));
                 }
             }
+            ChooseFile => {
+                if self.browser.importing.busy {
+                    return Task::none();
+                }
+                let filter = enzui_core::portal::chooser::FileFilter::new("Bookmarks files")
+                    .glob("*.html")
+                    .glob("*.htm");
+                if let Err(error) = self.browser.chooser.start(
+                    (FILE_TAG, enzui_webkit::page::PageRequestId::new(0)),
+                    enzui_core::portal::backend::PortalOperation::OpenFile,
+                    enzui_core::portal::chooser::ChooserOptions::new()
+                        .title("Choose a bookmarks file")
+                        .filter(filter),
+                ) {
+                    self.browser
+                        .toasts
+                        .error("import", format!("Could not open chooser: {error:?}"));
+                }
+            }
             Found(generation, append, result) => {
                 let state = &mut self.browser.importing;
                 if state.generation != generation {
@@ -140,7 +166,7 @@ impl App {
                         state.review = None;
                         state.completed = false;
                         state.notice = if state.profiles.is_empty() {
-                            "No browser profiles were detected. Choose a profile folder to continue.".into()
+                            "No browser profiles were detected. Choose a profile folder or a bookmarks file.".into()
                         } else {
                             String::new()
                         };
@@ -342,6 +368,12 @@ impl App {
                 "Choose folder…",
                 "folder-open",
                 ImportCommand::Choose,
+                !state.busy
+            ),
+            import_button(
+                "Bookmarks file…",
+                "file",
+                ImportCommand::ChooseFile,
                 !state.busy
             ),
             ink_icon(
@@ -592,7 +624,7 @@ mod tests {
                 browser: "Firefox".into(),
                 name: "Work".into(),
                 path: "/unused".into(),
-                family: crate::imports::Family::Firefox,
+                family: Some(crate::imports::Family::Firefox),
             },
             bookmarks: vec![
                 crate::imports::Bookmark {

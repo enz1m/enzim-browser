@@ -1274,7 +1274,11 @@ impl App {
                     ));
                 }
                 if slot == u64::MAX - 3 {
-                    return self.import_folder_chosen(paths);
+                    return self.import_source_chosen(paths, crate::imports::from_folder);
+                }
+                if slot == import_page::FILE_TAG {
+                    return self
+                        .import_source_chosen(paths, |path| Ok(crate::imports::from_file(path)));
                 }
                 if slot == crate::assistant::PICTURES_TAG {
                     return self.assistant_update(crate::assistant::Msg::PicturesChosen(paths));

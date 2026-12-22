@@ -1170,7 +1170,7 @@ mod tests {
         );
         let data = Arc::new(Preview {
             source: Source {
-                family: Family::Firefox,
+                family: Some(Family::Firefox),
                 browser: "Firefox".into(),
                 name: "Work".into(),
                 path: "/unused".into(),

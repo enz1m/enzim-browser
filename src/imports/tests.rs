@@ -43,7 +43,7 @@ fn source(path: PathBuf, family: Family) -> Source {
         browser: "Fixture".into(),
         name: "Research".into(),
         path,
-        family,
+        family: Some(family),
     }
 }
 fn literal(bytes: &[u8]) -> Vec<u8> {
@@ -140,4 +140,52 @@ fn import_rejects_symlinked_databases_and_bounded_lz4_failures() {
     ] {
         assert!(super::read::decompress_moz(&invalid).is_err());
     }
+}
+#[test]
+fn a_bookmarks_file_keeps_its_folders_and_only_web_addresses() {
+    let scratch = Scratch::new();
+    let path = scratch.0.join("bookmarks.html");
+    std::fs::write(
+        &path,
+        r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<!-- <A HREF="https://comment.example/">No</A> -->
+<H1>Bookmarks Menu</H1>
+<DL><p>
+    <DT><H3 ADD_DATE="1">Work &amp; Play</H3>
+    <DL><p>
+        <DT><A HREF="https://a.example/?x=1&amp;y=2" ICON="data:a>b">Tom &#39;n&#x27; Jerry</A>
+        <DT><A HREF="javascript:alert(1)">Script</A>
+        <DT><H3>Inner</H3>
+        <DL><p>
+            <dt><a add_date="2" href='https://b.example/'></a>
+        </DL><p>
+    </DL><p>
+    <DT><A HREF="https://c.example/">Plain & simple</A>
+</DL><p>
+"#,
+    )
+    .expect("bookmarks file");
+    let source = from_file(&path).remove(0);
+    let found = prepare(source, &scratch.dir("snapshots")).expect("preview");
+    let found = found
+        .bookmarks
+        .iter()
+        .map(|b| (b.url.as_str(), b.title.as_str(), b.folders.join("/")))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found,
+        [
+            (
+                "https://a.example/?x=1&y=2",
+                "Tom 'n' Jerry",
+                "Work & Play".to_owned()
+            ),
+            (
+                "https://b.example/",
+                "https://b.example/",
+                "Work & Play/Inner".to_owned()
+            ),
+            ("https://c.example/", "Plain & simple", String::new()),
+        ]
+    );
 }
