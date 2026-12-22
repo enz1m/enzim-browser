@@ -4312,7 +4312,11 @@ impl App {
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("puzzle", c(Command::Panel(panel)))
                     .id(iced::widget::Id::new("extensions-toolbar"))
                     .aria_label("Extensions")
-                    .tooltip(if open { "" } else { "Extensions (Ctrl+Shift+X)" })
+                    .tooltip(if open {
+                        ""
+                    } else {
+                        "Extensions (Ctrl+Shift+X)"
+                    })
                     .active(open)
                     .expanded(open)
                     .into_element()
@@ -5578,7 +5582,10 @@ mod menu_copy_tests {
 
     #[test]
     fn browser_menu_uses_sentence_case_labels() {
-        let labels: Vec<&str> = menu_commands().into_iter().map(|(_, label, ..)| label).collect();
+        let labels: Vec<&str> = menu_commands()
+            .into_iter()
+            .map(|(_, label, ..)| label)
+            .collect();
         assert!(labels.contains(&"Open other profile"));
         assert!(!labels.contains(&"Open other Profile"));
         assert!(labels.contains(&"New private window"));

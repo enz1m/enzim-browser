@@ -366,9 +366,7 @@ impl State {
                 2 if self.share_available => {
                     "New website logins are shared with Passwords in your Login keyring. The app PIN does not lock Browser. Container logins stay private."
                 }
-                2 => {
-                    "Store your logins in the desktop's Secret Service keyring."
-                }
+                2 => "Store your logins in the desktop's Secret Service keyring.",
                 3 => {
                     "The Bitwarden connector is included. Connect your personal or business accounts later in Passwords."
                 }

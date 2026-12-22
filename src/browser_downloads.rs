@@ -972,8 +972,7 @@ fn system_clock_24h() -> bool {
     enzui_core::desktop_settings::clock_24h().unwrap_or_else(|| {
         matches!(
             enzui_core::localization::Locale::default().hour_cycle(),
-            Ok(enzui_core::time_of_day::HourCycle::H23
-                | enzui_core::time_of_day::HourCycle::H24)
+            Ok(enzui_core::time_of_day::HourCycle::H23 | enzui_core::time_of_day::HourCycle::H24)
         )
     })
 }

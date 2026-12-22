@@ -1020,19 +1020,17 @@ mod appearance_popover_tests {
                 iced::Size::new(1280.0, 800.0),
                 app.chrome_view(),
             );
-            ui.simulate([iced::Event::Keyboard(
-                iced::keyboard::Event::KeyPressed {
-                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                    physical_key: iced::keyboard::key::Physical::Code(
-                        iced::keyboard::key::Code::Escape,
-                    ),
-                    location: iced::keyboard::Location::Standard,
-                    modifiers: iced::keyboard::Modifiers::empty(),
-                    text: None,
-                    repeat: false,
-                },
-            )]);
+            ui.simulate([iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                physical_key: iced::keyboard::key::Physical::Code(
+                    iced::keyboard::key::Code::Escape,
+                ),
+                location: iced::keyboard::Location::Standard,
+                modifiers: iced::keyboard::Modifiers::empty(),
+                text: None,
+                repeat: false,
+            })]);
             let msgs: Vec<_> = ui.into_messages().collect();
             assert!(
                 msgs.iter()
