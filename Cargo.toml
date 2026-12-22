@@ -139,17 +139,17 @@ format_push_string = "warn"
 redundant_type_annotations = "warn"
 
 [workspace.dependencies]
-enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "4e6b07559b92dfac04500a4f05ea699fbd8e654f" }
-enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "4e6b07559b92dfac04500a4f05ea699fbd8e654f" }
-enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9", default-features = false }
-enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9", default-features = false }
-enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-external-image = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
-enzui-agent = { git = "https://github.com/enz1m/enzui.git", rev = "41cdcf5f80ecd9c4c404efda36bcc94e601f96c9" }
+enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "c9b060a8d899abc1b977fa834e7e0b81160f3cf5" }
+enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "c9b060a8d899abc1b977fa834e7e0b81160f3cf5" }
+enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3", default-features = false }
+enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3", default-features = false }
+enzui-services = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-core = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-widgets = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-external-image = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
+enzui-agent = { git = "https://github.com/enz1m/enzui.git", rev = "21f1aa5e796e9ec384622f268b0bb2255d43b8a3" }
 iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "5b47932b597fbb742290489847b4319b779ca885", default-features = false, features = [
     "wgpu",
     "tiny-skia",
