@@ -257,13 +257,11 @@ impl App {
             })
             .into()
         };
-        let header: Element<'_, Message> = enzui_widgets::tooltip::FadeTooltip::new(
+        let header: Element<'_, Message> = enzui_widgets::tooltip::enz_tooltip(
             header,
             label.clone(),
             iced::widget::tooltip::Position::Bottom,
-        )
-        .delay(std::time::Duration::from_millis(600))
-        .into();
+        );
         let id = group.map_or_else(|| "pinned".into(), |g| format!("group:{g}"));
         let target = format!("target:{id}");
         let header = if group.is_some() {
@@ -1150,7 +1148,7 @@ impl App {
             }
         })
         .into_element();
-        let cell = enzui_widgets::tooltip::FadeTooltip::new(
+        let cell = enzui_widgets::tooltip::enz_tooltip(
             cell,
             self.browser
                 .saved
@@ -1168,8 +1166,7 @@ impl App {
             } else {
                 iced::widget::tooltip::Position::Right
             },
-        )
-        .delay(std::time::Duration::from_millis(600));
+        );
         let cell: Element<'_, Message> =
             enzui_widgets::context_target::enz_context_target(cell, move |point| {
                 c(Command::TabContext(i, point))

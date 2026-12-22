@@ -472,9 +472,13 @@ impl App {
         .into_element();
         let mut identity = row![about].spacing(4).align_y(iced::Alignment::Center);
         if self.browser.private {
-            identity = identity.push(enzui_widgets::tooltip::FadeTooltip::new(
+            identity = identity.push(enzui_widgets::tooltip::enz_tooltip(
                 self.private_badge(),
-                "Private browsing",
+                if self.browser.viewport.width < 720.0 {
+                    "Private browsing"
+                } else {
+                    ""
+                },
                 iced::widget::tooltip::Position::Bottom,
             ));
         }
@@ -502,7 +506,7 @@ impl App {
                 .width(Length::Fixed(88.0))
                 .into()
             };
-            identity = identity.push(enzui_widgets::tooltip::FadeTooltip::new(
+            identity = identity.push(enzui_widgets::tooltip::enz_tooltip(
                 badge,
                 format!("{} container", entry.name),
                 iced::widget::tooltip::Position::Bottom,

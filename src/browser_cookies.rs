@@ -608,13 +608,13 @@ impl App {
                 c(Command::Cookies(CookieCommand::Refresh))
             )
             .aria_label(crate::i18n::tr("browser-refresh"))
-            .tooltip(crate::i18n::tr("browser-refresh"))
+            .tooltip("")
             .enabled(!state.busy)
             .size(30., 15.)
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon("x", c(Command::Dismiss))
                 .aria_label(crate::i18n::tr("browser-close"))
-                .tooltip(crate::i18n::tr("browser-close"))
+                .tooltip("")
                 .size(30., 15.)
                 .into_element(),
         ]

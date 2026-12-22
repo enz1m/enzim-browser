@@ -985,7 +985,7 @@ impl App {
                         text_color: palette(theme).text,
                         ..Default::default()
                     });
-            colors = colors.push(enzui_widgets::tooltip::FadeTooltip::new(
+            colors = colors.push(enzui_widgets::tooltip::enz_tooltip(
                 button.into(),
                 name,
                 iced::widget::tooltip::Position::Bottom,

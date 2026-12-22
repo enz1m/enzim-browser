@@ -191,6 +191,7 @@ impl App {
                 },
             )
             .aria_label(if loading { "Stop loading" } else { "Reload" })
+            .tooltip("")
             .into_element(),
             enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
                 .show_minimize(true, c(Command::Minimize))

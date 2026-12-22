@@ -502,7 +502,7 @@ impl App {
                 } else {
                     "Run JavaScript"
                 })
-                .tooltip(crate::i18n::tr("browser-run-javascript"))
+                .tooltip("")
                 .enabled(state.evaluation.is_none())
                 .size(28., 14.)
                 .into_element()

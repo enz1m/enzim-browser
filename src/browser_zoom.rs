@@ -154,6 +154,7 @@ impl App {
         let control = |symbol, label, value, available| {
             enzui_widgets::toolbar_icon::enz_toolbar_icon(symbol, c(Command::MenuZoom(value)))
                 .aria_label(label)
+                .tooltip(hint(symbol, label))
                 .id(iced::widget::Id::from(format!(
                     "browser-menu-zoom-{symbol}"
                 )))

@@ -215,6 +215,7 @@ impl App {
                         c(Command::HistoryPage(-1))
                     )
                     .aria_label(crate::i18n::tr("browser-previous-history-page"))
+                    .tooltip("")
                     .enabled(self.browser.history_page > 0)
                     .into_element(),
                     text(format!(
@@ -228,6 +229,7 @@ impl App {
                         c(Command::HistoryPage(1))
                     )
                     .aria_label(crate::i18n::tr("browser-next-history-page"))
+                    .tooltip("")
                     .enabled((self.browser.history_page + 1) * 100 < self.browser.history_total)
                     .into_element()
                 ]

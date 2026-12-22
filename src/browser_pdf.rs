@@ -510,7 +510,7 @@ impl App {
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon("printer", c(Command::Print))
                 .aria_label(crate::i18n::tr("browser-print-pdf"))
-                .tooltip(crate::i18n::tr("browser-print-pdf"))
+                .tooltip("")
                 .enabled(page.is_some())
                 .into_element(),
             ink_icon("x", "Close PDF", c(Command::PdfClose), 28., 14.)

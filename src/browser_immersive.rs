@@ -331,7 +331,7 @@ impl App {
         // menu stay with the library buttons at the foot.
         let new_tab = enzui_widgets::toolbar_icon::enz_toolbar_icon("plus", c(Command::New))
             .aria_label(crate::i18n::tr("browser-new-tab"))
-            .tooltip(crate::i18n::tr("browser-new-tab"))
+            .tooltip("")
             .into_element();
         let tools_row = tools
             .into_iter()

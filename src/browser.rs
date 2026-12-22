@@ -3265,8 +3265,17 @@ pub(crate) fn c(cmd: Command) -> Message {
 fn icon<'a>(name: &str, label: &str, msg: Message) -> Element<'a, Message> {
     enzui_widgets::toolbar_icon::enz_toolbar_icon(name, msg)
         .aria_label(label)
-        .tooltip(label)
+        .tooltip(hint(name, label))
         .into_element()
+}
+/// Hover text for an icon button, left out where the icon is familiar.
+pub(crate) fn hint<'a>(icon: &str, label: &'a str) -> &'a str {
+    match icon {
+        "x" | "plus" | "minus" | "check" | "copy" | "pencil" | "square-pen" | "trash-2"
+        | "play" | "pause" | "refresh-cw" | "rotate-cw" | "arrow-left" | "arrow-right"
+        | "chevron-up" | "chevron-down" | "chevrons-right" => "",
+        _ => label,
+    }
 }
 fn field<'a>(
     placeholder: &'a str,
@@ -3291,6 +3300,7 @@ pub(crate) fn ink_icon<'a>(
 ) -> Element<'a, Message> {
     enzui_widgets::toolbar_icon::enz_toolbar_icon(name, message)
         .aria_label(label)
+        .tooltip(hint(name, label))
         .variant(enzui_widgets::toolbar_icon::ToolbarIconVariant::InkOnly)
         .size(control, glyph)
         .into_element()
@@ -3815,6 +3825,7 @@ impl App {
         )
         .id(iced::widget::Id::new("browser-menu"))
         .aria_label("Browser menu")
+        .tooltip("")
         .expanded(open)
         .into_element();
         let anchored: Element<'_, Message> =
@@ -4609,7 +4620,7 @@ impl App {
             vec![
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("copy", c(Command::CopyUrl))
                     .aria_label("Copy page URL")
-                    .tooltip("Copy page URL")
+                    .tooltip("")
                     .enabled(
                         self.browser.library.is_some()
                             || !self.browser.saved.tabs[self.browser.saved.active]
@@ -4819,6 +4830,7 @@ impl App {
             } else {
                 "Reload"
             })
+            .tooltip("")
             .enabled(web)
             .into_element()
         ]

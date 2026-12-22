@@ -194,11 +194,11 @@ impl crate::App {
                 .into_element(),
             enz_toolbar_icon("settings", m(Msg::OpenSettings))
                 .aria_label(crate::i18n::tr("browser-assistant-settings"))
-                .tooltip(crate::i18n::tr("browser-settings"))
+                .tooltip("")
                 .into_element(),
             enz_toolbar_icon("x", m(Msg::Close))
                 .aria_label(crate::i18n::tr("browser-close-the-assistant"))
-                .tooltip(crate::i18n::tr("browser-close"))
+                .tooltip("")
                 .into_element(),
         ]
         .spacing(6)
@@ -368,7 +368,7 @@ impl crate::App {
                 enz_toolbar_icon("trash-2", m(Msg::DeleteChat(saved.id.clone())))
                     .size(22.0, 13.0)
                     .aria_label(crate::i18n::tr("browser-delete-this-chat"))
-                    .tooltip(crate::i18n::tr("browser-delete"))
+                    .tooltip("")
                     .into_element()
             } else {
                 space().width(22).height(22).into()
@@ -688,7 +688,7 @@ impl crate::App {
                                 enz_toolbar_icon("copy", m(Msg::Copy(text.clone())))
                                     .size(22.0, 13.0)
                                     .aria_label(crate::i18n::tr("browser-copy-the-reply"))
-                                    .tooltip(crate::i18n::tr("browser-copy"))
+                                    .tooltip("")
                                     .into_element()
                             ]
                             .spacing(4),
@@ -1069,7 +1069,7 @@ impl crate::App {
             composer = composer.rail_trailing(vec![
                 enz_toolbar_icon("square", m(Msg::Stop))
                     .aria_label(crate::i18n::tr("browser-stop"))
-                    .tooltip(crate::i18n::tr("browser-stop"))
+                    .tooltip("")
                     .into_element(),
             ]);
         }
@@ -1246,7 +1246,7 @@ impl crate::App {
                         enz_toolbar_icon("x", m(Msg::Set(Change::Forget(index))))
                             .size(24.0, 12.0)
                             .aria_label(crate::i18n::tr("browser-forget-this-note"))
-                            .tooltip(crate::i18n::tr("browser-forget"))
+                            .tooltip("")
                             .into_element(),
                     ]
                     .spacing(6)
@@ -1704,7 +1704,7 @@ impl crate::App {
                     enz_toolbar_icon("pencil", m(Msg::EditService(Some(service.id.clone()))))
                         .size(28.0, 14.0)
                         .aria_label(format!("Change {}", service.name))
-                        .tooltip(crate::i18n::tr("browser-change"))
+                        .tooltip("")
                         .into_element(),
                     enz_toolbar_icon("trash-2", m(Msg::RemoveService(service.id.clone())))
                         .size(28.0, 14.0)

@@ -2278,7 +2278,7 @@ impl App {
                         message(CredentialCommand::Refresh),
                     )
                     .aria_label("Refresh connected accounts")
-                    .tooltip("Refresh connected accounts")
+                    .tooltip("")
                     .busy(state.busy)
                     .enabled(!state.busy)
                     .into_element(),
@@ -3073,7 +3073,7 @@ impl App {
                         message(CredentialCommand::Open),
                     )
                     .aria_label("Manage passwords")
-                    .tooltip("Manage passwords")
+                    .tooltip("")
                     .size(28., 16.)
                     .into_element()
                 ]
@@ -3270,7 +3270,7 @@ impl App {
                       enabled: bool| {
             enzui_widgets::toolbar_icon::enz_toolbar_icon(symbol, message(action))
                 .aria_label(label)
-                .tooltip(label)
+                .tooltip(hint(symbol, label))
                 .enabled(enabled && !state.busy)
                 .size(30., 16.)
                 .into_element()
