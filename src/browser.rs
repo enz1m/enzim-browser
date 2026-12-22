@@ -654,6 +654,7 @@ pub(crate) struct Browser {
     /// Requests the person blocked in this session; the same request is
     /// refused without asking until the browser restarts or the site's
     /// permissions change.
+    pub(crate) site_list: permissions::SiteList,
     pub(crate) permission_denied: Vec<crate::browser::permissions::Denial>,
     pub(crate) private: bool,
     pub(crate) private_profiles:
@@ -888,6 +889,7 @@ impl Browser {
             engine_edit: false,
             engine_error: String::new(),
             questions: Default::default(),
+            site_list: Default::default(),
             permission_denied: Vec::new(),
             private,
             private_profiles: Default::default(),
@@ -4298,8 +4300,8 @@ impl App {
                         settings_divider(),
                         self.settings_row(S::Documents, "Site permissions", enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
                             .icon("shield")
-                            .subtitle("Review and reset remembered website permissions.")
-                            .action("Manage", c(Command::Panel(Panel::PermissionSettings)))
+                            .subtitle("See and change what each website may use.")
+                            .action("Manage", c(Command::Permission(PermissionCommand::Manage)))
                             .into_element())
                     ]
                     .spacing(4),

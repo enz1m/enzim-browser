@@ -14,6 +14,44 @@ pub(crate) enum PermissionCommand {
     /// Turns a saved choice into an allow or a block.
     Change(crate::site_permissions::Choice, bool),
     Reset(crate::site_permissions::Choice),
+    /// Opens the list of sites with saved choices.
+    Manage,
+    /// Shows or hides what one site of the list may use.
+    Site(String),
+    /// Opens a choice's menu in the list, or closes the open one.
+    Menu(Option<usize>),
+    /// Drops every choice of a site of the list.
+    Forget(String),
+}
+/// The list of sites with saved choices, while it is open.
+#[derive(Default)]
+pub(crate) struct SiteList {
+    /// The site whose choices are shown.
+    site: Option<String>,
+    menu: Option<usize>,
+    /// Choices set back to asking since the list opened. They keep their rows,
+    /// so they can be changed again.
+    asking: Vec<crate::site_permissions::Choice>,
+}
+/// What a choice is about, whatever it says.
+fn same_subject(a: &crate::site_permissions::Choice, b: &crate::site_permissions::Choice) -> bool {
+    (a.container, &a.requesting, &a.top, &a.kind) == (b.container, &b.requesting, &b.top, &b.kind)
+}
+fn origin_label(origin: &str) -> String {
+    PermissionOrigin::parse(origin).map_or_else(|| origin.to_owned(), |origin| site_label(&origin))
+}
+/// Permission names in one line, such as "Location, camera".
+fn names(kinds: &[&str]) -> String {
+    let mut line = String::new();
+    for (_, label, _) in PERMISSIONS.iter().filter(|(kind, ..)| kinds.contains(kind)) {
+        if line.is_empty() {
+            line.push_str(label);
+        } else {
+            line.push_str(", ");
+            line.push_str(&label.to_lowercase());
+        }
+    }
+    line
 }
 /// The question's focus scope.
 pub(super) const QUESTION: &str = "browser-permission-question";
@@ -245,34 +283,78 @@ impl App {
                 .map(|entry| enzui_webkit::web::ProfileId::Persistent(entry.storage_name())),
         }
     }
+    /// Takes away the notifications a site still shows.
+    fn revoke_notifications(&mut self, choice: &crate::site_permissions::Choice) {
+        if choice.kind == "notifications"
+            && let Some(profile) = self.notification_profile_id(choice.container)
+        {
+            let relays = self
+                .browser
+                .desktop_notifications
+                .revoke_origin(&profile, &choice.requesting);
+            self.relay_notifications(relays);
+        }
+    }
+    /// Lets the site ask again.
+    fn reset_choice(&mut self, choice: &crate::site_permissions::Choice) {
+        self.browser
+            .saved
+            .site_permissions
+            .retain(|saved| saved != choice);
+        self.forget_denials(choice.container, &choice.top);
+        self.revoke_notifications(choice);
+        self.apply_container_permissions(choice.container);
+        self.browser.save();
+    }
     pub(super) fn permission_command(&mut self, command: PermissionCommand) -> Task<Message> {
         match command {
             PermissionCommand::Reset(choice) => {
-                self.browser
-                    .saved
-                    .site_permissions
-                    .retain(|saved| saved != &choice);
-                self.forget_denials(choice.container, &choice.top);
-                if choice.kind == "notifications"
-                    && let Some(profile) = self.notification_profile_id(choice.container)
-                {
-                    let relays = self
-                        .browser
-                        .desktop_notifications
-                        .revoke_origin(&profile, &choice.requesting);
-                    self.relay_notifications(relays);
+                self.reset_choice(&choice);
+                if self.browser.panel == Panel::PermissionSettings {
+                    self.browser.site_list.menu = None;
+                    self.browser.site_list.asking.push(choice);
                 }
+            }
+            PermissionCommand::Change(choice, allowed) => {
+                let list = &mut self.browser.site_list;
+                list.menu = None;
+                list.asking.retain(|asking| !same_subject(asking, &choice));
+                let saved = &mut self.browser.saved.site_permissions;
+                match saved.iter_mut().find(|saved| same_subject(saved, &choice)) {
+                    Some(saved) => saved.allowed = allowed,
+                    None => saved.push(crate::site_permissions::Choice {
+                        allowed,
+                        ..choice.clone()
+                    }),
+                }
+                if !allowed {
+                    self.revoke_notifications(&choice);
+                }
+                self.forget_denials(choice.container, &choice.top);
                 self.apply_container_permissions(choice.container);
                 self.browser.save();
             }
-            PermissionCommand::Change(choice, allowed) => {
-                let saved = &mut self.browser.saved.site_permissions;
-                if let Some(saved) = saved.iter_mut().find(|saved| **saved == choice) {
-                    saved.allowed = allowed;
-                    self.forget_denials(choice.container, &choice.top);
-                    self.apply_container_permissions(choice.container);
-                    self.browser.save();
+            PermissionCommand::Manage => {
+                self.browser.site_list = SiteList::default();
+                return self.browser_command(Command::Panel(Panel::PermissionSettings));
+            }
+            PermissionCommand::Site(site) => {
+                let list = &mut self.browser.site_list;
+                list.menu = None;
+                list.site = (list.site.as_ref() != Some(&site)).then_some(site);
+            }
+            PermissionCommand::Menu(menu) => self.browser.site_list.menu = menu,
+            PermissionCommand::Forget(site) => {
+                for choice in self.browser.saved.site_permissions.clone() {
+                    if origin_label(&choice.requesting) == site {
+                        self.reset_choice(&choice);
+                    }
                 }
+                let list = &mut self.browser.site_list;
+                list.asking
+                    .retain(|choice| origin_label(&choice.requesting) != site);
+                list.site = None;
+                list.menu = None;
             }
             PermissionCommand::Remember(value) => self.browser.questions.remember = value,
             PermissionCommand::Answer(id, allow) => {
@@ -406,91 +488,188 @@ impl App {
             }
         }
     }
+    /// The choices the list shows, by site and in the order of the
+    /// permissions; the ones set back to asking have no answer.
+    fn listed_choices(
+        &self,
+    ) -> std::collections::BTreeMap<String, Vec<(&crate::site_permissions::Choice, Option<bool>)>>
+    {
+        let saved = &self.browser.saved.site_permissions;
+        let asking = self
+            .browser
+            .site_list
+            .asking
+            .iter()
+            .filter(|asking| !saved.iter().any(|choice| same_subject(choice, asking)));
+        let mut sites = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for (choice, allowed) in saved
+            .iter()
+            .map(|choice| (choice, Some(choice.allowed)))
+            .chain(asking.map(|choice| (choice, None)))
+        {
+            sites
+                .entry(origin_label(&choice.requesting))
+                .or_default()
+                .push((choice, allowed));
+        }
+        for choices in sites.values_mut() {
+            choices.sort_by_key(|(choice, _)| {
+                let kind = PERMISSIONS
+                    .iter()
+                    .position(|(kind, ..)| *kind == choice.kind);
+                (
+                    choice.container,
+                    choice.requesting != choice.top,
+                    &choice.top,
+                    &choice.requesting,
+                    kind,
+                )
+            });
+        }
+        sites
+    }
+    /// Where a saved choice counts when that isn't simply the site itself: in
+    /// a container, inside another site, or without a secure connection.
+    fn choice_scope(&self, choice: &crate::site_permissions::Choice) -> String {
+        let mut parts = Vec::new();
+        if let Some(container) = self
+            .browser
+            .saved
+            .containers
+            .iter()
+            .find(|container| Some(container.id) == choice.container)
+        {
+            parts.push(container.name.clone());
+        }
+        if choice.requesting != choice.top {
+            parts.push(format!(
+                "{} {}",
+                crate::i18n::tr("browser-asks-inside-page"),
+                origin_label(&choice.top)
+            ));
+        }
+        if choice.requesting.starts_with("http:") {
+            parts.push(crate::i18n::tr("browser-permissions-not-secure").to_owned());
+        }
+        parts.join(" · ")
+    }
     pub(super) fn permission_settings_dialog(&self) -> Element<'_, Message> {
-        use iced::widget::{container, row};
-        let mut rows = column![].spacing(8);
-        if self.browser.saved.site_permissions.is_empty() {
-            rows = rows.push(
-                text(crate::i18n::tr(
-                    "browser-no-remembered-permissions-websites-will-ask-befo",
-                ))
-                .size(ui_px(13.0)),
-            );
+        use enzui_widgets::{
+            button::{ButtonKind, ButtonSize, enz_button},
+            preferences_row::enz_preferences_row,
+        };
+        let row_tokens = enzui_widgets::preferences_row::PreferencesRowTokens::default();
+        let list = &self.browser.site_list;
+        let command = |command| c(Command::Permission(command));
+        let sites = self.listed_choices();
+        let dialog = enzui_widgets::task_dialog::enz_task_dialog(crate::i18n::tr(
+            "browser-permissions-title",
+        ))
+        .width(520.0)
+        .on_close(c(Command::Dismiss));
+        if sites.is_empty() {
+            return dialog
+                .subtitle(crate::i18n::tr("browser-permissions-none"))
+                .into_surface();
         }
-        for choice in &self.browser.saved.site_permissions {
-            let container_name = choice
-                .container
-                .and_then(|id| {
-                    self.browser
-                        .saved
-                        .containers
-                        .iter()
-                        .find(|container| container.id == id)
-                })
-                .map_or("Default", |container| container.name.as_str());
-            let detail = format!(
-                "{} · {} · {container_name}",
-                choice.kind,
-                if choice.allowed { "Allowed" } else { "Blocked" }
-            );
-            let mut label = column![
-                text(&choice.requesting).size(ui_px(14.0)),
-                text(detail)
-                    .size(ui_px(12.0))
-                    .color(palette(&self.theme()).text_muted)
+        let rows = sites.into_iter().map(|(site, choices)| {
+            let open = list.site.as_ref() == Some(&site);
+            let with = |answer| {
+                let kinds = choices
+                    .iter()
+                    .filter(|(_, allowed)| *allowed == Some(answer))
+                    .map(|(choice, _)| choice.kind.as_str())
+                    .collect::<Vec<_>>();
+                names(&kinds)
+            };
+            let mut summary = [
+                (with(true), "browser-permissions-allowed"),
+                (with(false), "browser-permissions-blocked"),
             ]
-            .spacing(4)
-            .width(Length::Fill);
-            if choice.requesting != choice.top {
-                label = label.push(text(format!("Embedded in {}", choice.top)).size(ui_px(12.0)));
+            .into_iter()
+            .filter(|(names, _)| !names.is_empty())
+            .map(|(names, answer)| format!("{names} {}", crate::i18n::tr(answer)))
+            .collect::<Vec<_>>()
+            .join(" · ");
+            if summary.is_empty() {
+                crate::i18n::tr("browser-permissions-asks").clone_into(&mut summary);
             }
-            rows = rows.push(
-                row![
-                    label,
-                    action(
-                        "Reset",
-                        "rotate-ccw",
-                        Command::Permission(PermissionCommand::Reset(choice.clone()))
+            let row = enz_preferences_row(site.clone())
+                .icon("globe")
+                .subtitle(summary)
+                .id_prefix("site-permissions")
+                .disclosure(open, command(PermissionCommand::Site(site.clone())))
+                .into_element();
+            if !open {
+                return row;
+            }
+            let mut body = column![].width(Length::Fill);
+            for (index, (choice, allowed)) in choices.into_iter().enumerate() {
+                let Some((_, label, icon)) =
+                    PERMISSIONS.iter().find(|(kind, ..)| *kind == choice.kind)
+                else {
+                    continue;
+                };
+                let change = |allowed| PermissionCommand::Change(choice.clone(), allowed);
+                body = body.push(
+                    enz_preferences_row(*label)
+                        .icon(icon)
+                        .subtitle(self.choice_scope(choice))
+                        .id(format!("site-permissions-choice-{index}").into())
+                        .value_menu(
+                            match allowed {
+                                None => "Ask",
+                                Some(true) => "Allow",
+                                Some(false) => "Block",
+                            },
+                            list.menu == Some(index),
+                            command(PermissionCommand::Menu(Some(index))),
+                            command(PermissionCommand::Menu(None)),
+                            vec![
+                                (
+                                    "Ask".into(),
+                                    command(match allowed {
+                                        None => PermissionCommand::Menu(None),
+                                        Some(_) => PermissionCommand::Reset(choice.clone()),
+                                    }),
+                                ),
+                                ("Allow".into(), command(change(true))),
+                                ("Block".into(), command(change(false))),
+                            ],
+                        )
+                        .into_element(),
+                );
+            }
+            body = body.push(
+                iced::widget::container(
+                    enz_button(
+                        crate::i18n::tr("browser-permissions-forget"),
+                        command(PermissionCommand::Forget(site)),
                     )
-                ]
-                .spacing(12)
-                .align_y(iced::Alignment::Center),
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
+                )
+                .padding([4.0, row_tokens.padding_x]),
             );
-            rows = rows.push(settings_divider());
-        }
-        container(
-            column![
-                heading(
-                    "sliders-horizontal",
-                    "Site permissions",
-                    "Saved website choices"
-                ),
-                text(crate::i18n::tr(
-                    "browser-reset-a-saved-choice-to-let-the-website-ask-agai"
+            // The choices start where the site's name does.
+            let body = iced::widget::container(body).padding(iced::Padding {
+                left: row_tokens.icon_slot + row_tokens.gap,
+                bottom: 8.0,
+                ..iced::Padding::ZERO
+            });
+            column![row, body].into()
+        });
+        dialog
+            .subtitle(crate::i18n::tr("browser-permissions-about"))
+            .content(
+                enzui_widgets::row_card::enz_row_section(enzui_widgets::row_card::enz_row_card(
+                    rows.enumerate(),
                 ))
-                .size(ui_px(13.0)),
-                iced::widget::container(scrollable(rows).height(Length::Shrink)).height(
-                    ((self.browser.saved.site_permissions.len().max(1) * 88) as f32)
-                        .min((self.browser.viewport.height - 210.).clamp(80., 420.))
-                ),
-            ]
-            .spacing(10),
-        )
-        .padding(12)
-        .width((self.browser.viewport.width - 32.).min(540.))
-        .style(|theme| {
-            let p = palette(theme);
-            container::Style {
-                background: Some(p.surface_elevated.into()),
-                border: iced::Border {
-                    radius: 14.into(),
-                    width: 1.,
-                    color: p.border,
-                },
-                ..Default::default()
-            }
-        })
-        .into()
+                .note(crate::i18n::tr("browser-permissions-reload-note"))
+                .into_element(),
+            )
+            .into_surface()
     }
     /// The question a site waits for, under the start of the address.
     pub(super) fn permission_question(&self) -> Option<Element<'_, Message>> {
@@ -836,5 +1015,27 @@ mod tests {
             [&embedded],
             "the page lists what was saved for the sites inside it"
         );
+    }
+    #[test]
+    fn a_listed_site_keeps_a_choice_set_back_to_asking_until_it_is_forgotten() {
+        let mut app = crate::browser::browser_tests::app();
+        let choice = crate::site_permissions::Choice {
+            container: None,
+            requesting: "https://example.com:443".into(),
+            top: "https://example.com:443".into(),
+            kind: "camera".into(),
+            allowed: true,
+        };
+        app.browser.saved.site_permissions = vec![choice.clone()];
+        let _ = app.permission_command(PermissionCommand::Manage);
+        let _ = app.permission_command(PermissionCommand::Reset(choice.clone()));
+        assert!(app.browser.saved.site_permissions.is_empty());
+        assert_eq!(app.listed_choices()["example.com"], [(&choice, None)]);
+        let _ = app.permission_command(PermissionCommand::Change(choice, false));
+        assert_eq!(app.browser.saved.site_permissions.len(), 1);
+        assert_eq!(app.listed_choices()["example.com"][0].1, Some(false));
+        let _ = app.permission_command(PermissionCommand::Forget("example.com".into()));
+        assert!(app.browser.saved.site_permissions.is_empty());
+        assert!(app.listed_choices().is_empty());
     }
 }
