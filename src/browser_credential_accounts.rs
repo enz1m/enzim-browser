@@ -3,6 +3,7 @@ use credentials::{
     accounts::{Connection, Kind, Storage as LocalStorage},
     router::{default_destination, destinations},
 };
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row};
 
 pub(super) struct Editor {
@@ -407,7 +408,7 @@ impl App {
                         text(crate::i18n::tr(
                             "browser-connecting-to-your-password-manager"
                         ))
-                        .size(14)
+                        .size(ui_px(14.0))
                     ]
                     .spacing(10)
                     .align_y(iced::Alignment::Center)
@@ -589,14 +590,14 @@ impl App {
                     },
                     18.
                 ),
-                text(name.to_owned()).size(15)
+                text(name.to_owned()).size(ui_px(15.0))
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if source.id == default {
                 title = title.push(
                     text(crate::i18n::tr("browser-default"))
-                        .size(12)
+                        .size(ui_px(12.0))
                         .color(self.look().palette.accent),
                 );
             }
@@ -639,7 +640,7 @@ impl App {
             let details = column![
                 title,
                 text(subtitle)
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(self.look().palette.text_muted)
             ]
             .spacing(4)
@@ -659,7 +660,7 @@ impl App {
                         text(crate::i18n::tr(
                             "browser-remove-this-provider-from-the-browser-saved-pass"
                         ))
-                        .size(13),
+                        .size(ui_px(13.0)),
                         row![
                             action(
                                 "Remove provider",
@@ -685,7 +686,7 @@ impl App {
         {
             body = body.push(
                 column![
-                    text(format!("{} · Disabled", account.name)).size(15),
+                    text(format!("{} · Disabled", account.name)).size(ui_px(15.0)),
                     action(
                         "Settings / remove",
                         "settings-2",
@@ -802,7 +803,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-timed-locking-uses-inactivity-timed-and-restart"
                     ))
-                    .size(13),
+                    .size(ui_px(13.0)),
                 ]
                 .spacing(8),
             ));
@@ -885,7 +886,7 @@ impl App {
             );
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(13));
+            body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
         let mut actions = row![primary(
             "Save provider",

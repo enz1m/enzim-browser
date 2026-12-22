@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use enzui_widgets::{drag_drop_host as drag, reorder_list as reorder};
 use iced::widget::{Space, column, container, row, text};
@@ -200,6 +201,7 @@ impl App {
         use enzui_widgets::drag_item_surface::{DragSurfaceItem, enz_drag_item_surface};
         let top = layout == Layout::Top;
         let icons = layout == Layout::Icons || plan.is_some_and(|p| p.icons);
+        let group_height = (ui_px(11.0) * 1.3 + 6.0).max(26.0);
         let label = group.map_or_else(
             || "Pinned".to_owned(),
             |g| self.browser.saved.groups[g].name.clone(),
@@ -214,7 +216,10 @@ impl App {
             },
         );
         let header: Element<'_, Message> = if top {
-            container(dot(color, 6.)).center_x(20).center_y(26).into()
+            container(dot(color, 6.))
+                .center_x(20)
+                .center_y(group_height)
+                .into()
         } else if icons {
             Space::new().width(Length::Fill).height(4).into()
         } else {
@@ -234,7 +239,7 @@ impl App {
                 row![
                     dot(color, 6.),
                     text(label.clone())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .wrapping(iced::widget::text::Wrapping::None)
                         .ellipsis(iced::widget::text::Ellipsis::End)
                         .width(Length::Fill),
@@ -244,7 +249,7 @@ impl App {
                 .align_y(iced::Alignment::Center),
             )
             .padding([2, 6])
-            .height(26)
+            .height(group_height)
             .width(if top {
                 Length::Fixed(plan.map_or(96., |p| p.header))
             } else {
@@ -861,7 +866,7 @@ impl App {
                 if !icons {
                     label = label.push(
                         text(tab.title.clone())
-                            .size(13)
+                            .size(ui_px(13.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End)
                             .width(Length::Fill),

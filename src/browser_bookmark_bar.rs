@@ -2,6 +2,7 @@
 //! folders, in a row under the toolbar.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 use std::collections::BTreeMap;
 
@@ -161,7 +162,7 @@ impl App {
         row![
             icon,
             text(name)
-                .size(12)
+                .size(ui_px(12.0))
                 .wrapping(iced::widget::text::Wrapping::None)
                 .ellipsis(iced::widget::text::Ellipsis::End)
         ]
@@ -234,7 +235,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-bookmarks-you-keep-in-no-folder-stand-here",
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .style(|theme| iced::widget::text::Style {
                     color: Some(palette(theme).text_muted),
                 }),

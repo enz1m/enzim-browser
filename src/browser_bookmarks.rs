@@ -2,6 +2,7 @@
 //! them all that other browsers read.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
 use std::collections::BTreeMap;
 
@@ -244,14 +245,14 @@ impl App {
         Some(
             column![
                 heading("bookmark", "Edit bookmark", site_name(&edit.url)),
-                text(crate::i18n::tr("browser-name")).size(12),
+                text(crate::i18n::tr("browser-name")).size(ui_px(12.0)),
                 field(
                     "Name",
                     &edit.title,
                     move |title| command(BookmarkCommand::Title(title)),
                     "bookmark-title",
                 ),
-                text(crate::i18n::tr("browser-folder")).size(12),
+                text(crate::i18n::tr("browser-folder")).size(ui_px(12.0)),
                 field(
                     "None; for one inside another: Work / Reading",
                     &edit.folder,

@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, text};
 #[derive(Clone, Debug)]
 pub(crate) enum PrivacyCommand {
@@ -231,7 +232,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-encrypted-media-is-unavailable-in-this-runtime-w",
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(self.look().palette.text_muted),
             );
         }
@@ -251,7 +252,7 @@ impl App {
             text(crate::i18n::tr(
                 "browser-user-agent-changes-do-not-change-the-rendering-e",
             ))
-            .size(12),
+            .size(ui_px(12.0)),
         );
         section("Privacy and website compatibility", body)
     }

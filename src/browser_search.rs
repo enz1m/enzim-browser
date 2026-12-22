@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 impl App {
@@ -23,7 +24,7 @@ impl App {
         .on_select_index(|index| c(Command::Startup(index)))
         .aria_label(crate::i18n::tr("browser-on-startup"))
         .id_prefix("settings-startup")
-        .width(260)
+        .width(ui_px(260.0))
         .into_element();
         let mut body = column![
             self.settings_row(
@@ -56,7 +57,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-enter-a-valid-website-address-an-empty-new-tab-o",
                     ))
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(palette(&self.theme()).text_muted),
                 );
             }
@@ -80,7 +81,7 @@ impl App {
         .aria_label(crate::i18n::tr("browser-default-search-engine"))
         .selected_index(index)
         .on_select_index(|i| c(Command::SelectEngine(i)))
-        .width(190)
+        .width(ui_px(190.0))
         .into_element();
         let mut body = column![
             self.settings_row(
@@ -124,7 +125,9 @@ impl App {
             body = body.push(
                 container(
                     row![
-                        text(engine.name.clone()).size(13).width(Length::Fill),
+                        text(engine.name.clone())
+                            .size(ui_px(13.0))
+                            .width(Length::Fill),
                         ink_icon(
                             "trash-2",
                             "Remove search engine",
@@ -157,12 +160,12 @@ impl App {
                 "engine-template"
             ),
             text("Example: https://example.com/search?q={query}")
-                .size(12)
+                .size(ui_px(12.0))
                 .color(palette(&self.theme()).text_muted),
         ]
         .spacing(12);
         if !self.browser.engine_error.is_empty() {
-            form = form.push(text(&self.browser.engine_error).size(13));
+            form = form.push(text(&self.browser.engine_error).size(ui_px(13.0)));
         }
         form = form.push(
             row![

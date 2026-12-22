@@ -1,4 +1,5 @@
 use crate::Message;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row, text};
 use iced::{Element, Length};
 
@@ -209,7 +210,7 @@ pub(crate) fn picker<'a>(
     .aria_label(crate::i18n::tr("browser-user-agent-browser"))
     .selected_index(Some(selected))
     .on_select_index(move |index| on_change(Change::Browser(index)))
-    .width(170)
+    .width(ui_px(170.0))
     .into_element();
     let mut body = column![
         enzui_widgets::preferences_row::enz_preferences_row("User agent")
@@ -283,14 +284,17 @@ pub(crate) fn picker<'a>(
         body = body.push(
             row![
                 column![
-                    text(crate::i18n::tr("browser-operating-system")).size(12),
+                    text(crate::i18n::tr("browser-operating-system")).size(ui_px(12.0)),
                     platform
                 ]
                 .spacing(4)
                 .width(Length::Fill),
-                column![text(crate::i18n::tr("browser-version")).size(12), version]
-                    .spacing(4)
-                    .width(Length::Fill)
+                column![
+                    text(crate::i18n::tr("browser-version")).size(ui_px(12.0)),
+                    version
+                ]
+                .spacing(4)
+                .width(Length::Fill)
             ]
             .spacing(12),
         );

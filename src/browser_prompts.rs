@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::credentials::Secret;
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::page::{AuthAnswer, AuthChallenge, PageEvent, ScriptDialogKind};
 use iced::widget::{Space, column, container, row, text};
 
@@ -356,7 +357,7 @@ impl App {
         for (index, item) in options.items.iter().enumerate() {
             let inset = if item.group_child { 22.0 } else { 10.0 };
             let label = text(item.label.clone())
-                .size(13)
+                .size(ui_px(13.0))
                 .wrapping(iced::widget::text::Wrapping::None);
             if item.group_label || !item.enabled {
                 list = list.push(
@@ -437,7 +438,8 @@ impl App {
                 body = body
                     .push(heading("log-out", "Leave this page?", site))
                     .push(
-                        text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved")).size(14),
+                        text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved"))
+                            .size(ui_px(14.0)),
                     );
                 (Some(("Leave", "log-out", true)), ("Stay", "x", false))
             }
@@ -450,7 +452,7 @@ impl App {
                         "Message from a web page",
                         format!("Shown on {site}; it may come from content embedded there"),
                     ))
-                    .push(text(dialog.message.clone()).size(14));
+                    .push(text(dialog.message.clone()).size(ui_px(14.0)));
                 if matches!(kind, ScriptDialogKind::Prompt { .. }) {
                     body = body.push(field(
                         "Response",
@@ -488,14 +490,14 @@ impl App {
         let mut body = column![heading("key-round", "Sign in", host)].spacing(10);
         let realm = challenge.realm.trim();
         if !realm.is_empty() {
-            body = body.push(text(format!("The site says: “{realm}”")).size(13));
+            body = body.push(text(format!("The site says: “{realm}”")).size(ui_px(13.0)));
         }
         if challenge.retry {
             body = body.push(
                 text(crate::i18n::tr(
                     "browser-that-user-name-and-password-were-not-accepted",
                 ))
-                .size(13),
+                .size(ui_px(13.0)),
             );
         }
         let prompt = |command| c(Command::Prompt(command));

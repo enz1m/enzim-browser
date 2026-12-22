@@ -6,6 +6,7 @@
 //! its tab's filters, scripts and policy.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 
 /// A popup on its way to a window of its own.
 pub(crate) struct PopupWindow {
@@ -156,7 +157,7 @@ impl App {
         use iced::widget::{container, row, text};
         let p = &self.look().palette;
         let address = text(self.popup_site_address())
-            .size(13)
+            .size(ui_px(13.0))
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::None)
             .ellipsis(iced::widget::text::Ellipsis::Start);

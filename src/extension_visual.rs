@@ -1,5 +1,6 @@
 //! Native presentation of typed, revalidated actions. No new dispatch path.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, container, row, text};
 
 pub(super) fn tag<'a>(name: impl Into<String>, risk: bool) -> Element<'a, Message> {
@@ -26,7 +27,7 @@ pub(super) fn detail<'a>(
     row![
         glyph(symbol, 17.),
         text(title.into())
-            .size(13)
+            .size(ui_px(13.0))
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
         tag(label, risk)
@@ -97,7 +98,7 @@ pub(super) fn resource<'a>(source: String, media: bool) -> Element<'a, Message> 
             ..Default::default()
         });
     let heading = text(name.to_owned())
-        .size(15)
+        .size(ui_px(15.0))
         .font(iced::Font {
             weight: iced::font::Weight::Semibold,
             ..Default::default()

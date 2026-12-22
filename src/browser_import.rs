@@ -1,5 +1,6 @@
 use super::*;
 use crate::imports::{Options, Part, Preview, Source};
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
 use std::{path::PathBuf, sync::Arc};
 const IMPORT_TAG: u64 = u64::MAX - 3;
@@ -357,7 +358,7 @@ impl App {
         if let Some(profile) = state.selected.and_then(|i| state.profiles.get(i)) {
             source = source.push(
                 text(profile.path.display().to_string())
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(p.text_muted)
                     .wrapping(iced::widget::text::Wrapping::None)
                     .ellipsis(iced::widget::text::Ellipsis::Middle),
@@ -451,7 +452,7 @@ impl App {
             if !data.notes.is_empty() {
                 let mut notes = column![].spacing(6);
                 for note in &data.notes {
-                    notes = notes.push(text(note.clone()).size(12).color(p.text_muted));
+                    notes = notes.push(text(note.clone()).size(ui_px(12.0)).color(p.text_muted));
                 }
                 body = body.push(notes);
             }
@@ -480,15 +481,13 @@ impl App {
             ));
         }
         if !state.notice.is_empty() {
-            body = body.push(
-                text(state.notice.clone())
-                    .size(13)
-                    .color(if state.completed {
-                        p.text
-                    } else {
-                        p.text_muted
-                    }),
-            );
+            body = body.push(text(state.notice.clone()).size(ui_px(13.0)).color(
+                if state.completed {
+                    p.text
+                } else {
+                    p.text_muted
+                },
+            ));
         }
         if state.completed {
             body = body.push(action(
@@ -502,12 +501,12 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-adds-selected-website-data-without-replacing-exi"
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
                 text(crate::i18n::tr(
                     "browser-passwords-cookies-tabs-autofill-other-browser-se"
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
             ]
             .spacing(6),

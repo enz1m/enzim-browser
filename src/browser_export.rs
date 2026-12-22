@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 use std::{
     collections::BTreeMap,
@@ -249,7 +250,7 @@ impl App {
         .aria_label(crate::i18n::tr("browser-pdf-paper-size"))
         .selected_index(Some(state.paper))
         .on_select_index(|i| c(Command::Export(ExportCommand::Paper(i))))
-        .width(150)
+        .width(ui_px(150.0))
         .into_element();
         let orientation = action(
             if state.landscape {
@@ -292,7 +293,7 @@ impl App {
                 3 => "Captures the entire document, including content outside the viewport.",
                 _ => "Preserves selectable text, links and the page’s print layout.",
             })
-            .size(13)
+            .size(ui_px(13.0))
         ]
         .spacing(10);
         if state.format == 0 {
@@ -301,7 +302,7 @@ impl App {
                 .push(backgrounds);
         }
         if !state.notice.is_empty() {
-            body = body.push(text(state.notice.clone()).size(13));
+            body = body.push(text(state.notice.clone()).size(ui_px(13.0)));
         }
         let body = enzui_widgets::scroll_view::enz_scrollable(body)
             .height(Length::Fit.max((self.popup_max_height() - 72.).max(48.)));

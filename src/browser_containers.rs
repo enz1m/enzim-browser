@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 pub(crate) struct Cleanup {
@@ -463,7 +464,7 @@ impl App {
             question,
             || c(Command::Dismiss),
         )
-        .width((self.browser.viewport.width - 24.0).min(enzui_theme::text_scale::ui_px(340.0)))
+        .width((self.browser.viewport.width - 24.0).min(ui_px(340.0)))
         .padding(16.0)
         .alignment(enzui_core::placement::Alignment::Start)
         .label("Permission question")
@@ -492,7 +493,7 @@ impl App {
                 row![
                     mark,
                     text(entry.name.clone())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .wrapping(iced::widget::text::Wrapping::None)
                         .ellipsis(iced::widget::text::Ellipsis::End)
                 ]
@@ -556,7 +557,7 @@ impl App {
         let content: Element<'static, Message> = if self.browser.viewport.width < 720.0 {
             mask
         } else {
-            row![mask, text("Private").size(11).color(ink)]
+            row![mask, text("Private").size(ui_px(11.0)).color(ink)]
                 .spacing(5)
                 .align_y(iced::Alignment::Center)
                 .into()
@@ -600,7 +601,8 @@ impl App {
             );
         }
         let mut body = column![
-            text("Each container keeps its own cookies, sign-ins and website storage.").size(14),
+            text("Each container keeps its own cookies, sign-ins and website storage.")
+                .size(ui_px(14.0)),
         ]
         .spacing(6)
         .width(Length::Fill);
@@ -632,7 +634,7 @@ impl App {
                             enzui_widgets::focus_button::focus_button(
                                 row![
                                     self.container_mark(entry, 18.),
-                                    text(entry.name.clone()).size(14)
+                                    text(entry.name.clone()).size(ui_px(14.0))
                                 ]
                                 .spacing(10)
                                 .align_y(iced::Alignment::Center)
@@ -731,7 +733,7 @@ impl App {
                 .map_or("this container", |c| c.name.as_str());
             column![
                 heading("trash-2","Remove container",name),
-                text("Its open tabs will close and its cookies and website storage will be removed. Web history can be managed separately in History.").size(14),
+                text("Its open tabs will close and its cookies and website storage will be removed. Web history can be managed separately in History.").size(ui_px(14.0)),
                 row![Space::new().width(Length::Fill),action("Cancel","x",Command::Dismiss),
                     enzui_widgets::button::enz_button("Remove",c(Command::Container(ContainerCommand::DeleteConfirm))).icon("trash-2").kind(enzui_widgets::button::ButtonKind::Destructive).into_element()
                 ].spacing(10)
@@ -773,7 +775,7 @@ impl App {
                     "arrow-left",
                     Command::Container(ContainerCommand::Back)
                 ),
-                text("Name").size(13),
+                text("Name").size(ui_px(13.0)),
                 field(
                     "Name",
                     &self.browser.container_name,
@@ -786,7 +788,7 @@ impl App {
             ]
             .spacing(16);
             if !self.browser.container_notice.is_empty() {
-                body = body.push(text(self.browser.container_notice.clone()).size(13));
+                body = body.push(text(self.browser.container_notice.clone()).size(ui_px(13.0)));
             }
             body.push(
                 row![
@@ -867,7 +869,7 @@ impl App {
         )]
         .spacing(8);
         let mut proxy = column![
-            text("Proxy").size(13),
+            text("Proxy").size(ui_px(13.0)),
             field(
                 "Direct connection, 127.0.0.1:8080 or socks5://127.0.0.1:1080",
                 &draft.upstream_proxy,
@@ -912,11 +914,11 @@ impl App {
                 .spacing(8),
             );
         }
-        proxy = proxy.push(text("An HTTP or SOCKS5 proxy at a numeric address, with a username and password if it asks for them; the password is kept in your desktop keyring, and an empty password field keeps the one saved. DNS is resolved locally; WebRTC is disabled for proxied containers. Restart the browser after changing an existing container’s route.").size(12));
+        proxy = proxy.push(text("An HTTP or SOCKS5 proxy at a numeric address, with a username and password if it asks for them; the password is kept in your desktop keyring, and an empty password field keeps the one saved. DNS is resolved locally; WebRTC is disabled for proxied containers. Restart the browser after changing an existing container’s route.").size(ui_px(12.0)));
         identity = identity.push(proxy);
         let mut controls = column![
             text("Inherit follows browser defaults. Site choices stay within this container.")
-                .size(12)
+                .size(ui_px(12.0))
         ]
         .spacing(4);
         for (key, title, symbol) in super::privacy_settings::CONTROLS.into_iter().chain([
@@ -977,7 +979,7 @@ impl App {
                     },
                 )))
             })
-            .width(160)
+            .width(ui_px(160.0))
             .into_element();
             controls = controls.push(
                 enzui_widgets::preferences_row::enz_preferences_row(title)

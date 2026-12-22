@@ -1,5 +1,6 @@
 use enzui_core::activation::ApplicationIntent;
 use enzui_core::state_authority::{CustodySnapshot, StateAuthority};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::single_instance::{InstanceStart, SingleInstance};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::OnceLock};
@@ -689,7 +690,7 @@ impl Chooser {
                 text(crate::i18n::tr(
                     "browser-a-space-for-every-part-of-your-day"
                 ))
-                .size(28)
+                .size(ui_px(28.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -697,7 +698,7 @@ impl Chooser {
                 text(crate::i18n::tr(
                     "browser-choose-a-browser-profile-or-make-a-fresh-start"
                 ))
-                .size(14)
+                .size(ui_px(14.0))
                 .color(palette.text_muted)
             ]
             .spacing(8),
@@ -709,10 +710,14 @@ impl Chooser {
         .spacing(24)
         .width(Length::Fill);
         if !self.notice.is_empty() {
-            body = body.push(text(&self.notice).size(13).color(palette.text_muted));
+            body = body.push(
+                text(&self.notice)
+                    .size(ui_px(13.0))
+                    .color(palette.text_muted),
+            );
         }
         let create = column![
-            text(crate::i18n::tr("browser-create-a-profile")).size(16),
+            text(crate::i18n::tr("browser-create-a-profile")).size(ui_px(16.0)),
             enzui_widgets::text_field::enz_text_field("", "Profile name", &self.name, Event::Name)
                 .id(iced::advanced::widget::Id::new("profile-name"))
                 .submit_action("Create and open", Event::Create)
@@ -761,7 +766,7 @@ impl Chooser {
                     .size(18.)
                     .tint(self.theme.theme().palette.accent)
                     .into_element(),
-                iced::widget::text("enzim Browser").size(14),
+                iced::widget::text("enzim Browser").size(ui_px(14.0)),
                 iced::widget::Space::new().width(iced::Length::Fill),
                 controls
             ]

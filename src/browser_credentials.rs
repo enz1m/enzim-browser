@@ -3,6 +3,7 @@ use crate::credentials::{
     self, Credential, Secret, Settings, Site,
     service::{Operation, Output, Reply, Service},
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::toast::ToastTone;
 use iced::widget::{Space, column, row, text};
 #[path = "browser_credential_accounts.rs"]
@@ -571,7 +572,7 @@ fn password_section<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![
-        text(title.to_owned()).size(16),
+        text(title.to_owned()).size(ui_px(16.0)),
         iced::widget::rule::horizontal(1),
         content.into()
     ]
@@ -1962,7 +1963,7 @@ impl App {
         let state = &self.browser.credentials;
         let mut body = column![].spacing(16).width(Length::Fill);
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(13));
+            body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
         if self.browser.private {
             return self.page_document("Passwords", "key-round", "Your logins, wherever you keep them.", body.push(pref("Private window", "venetian-mask", "Manage passwords in a regular window. When private autofill is allowed, use the key button in the address bar to fill a saved login." )).into());
@@ -1997,7 +1998,7 @@ impl App {
                         "Connect your {} account to start saving and filling passwords.",
                         kind.label()
                     ))
-                    .size(14),
+                    .size(ui_px(14.0)),
                     primary(
                         &format!("Connect {}", kind.label()),
                         "key-round",
@@ -2190,9 +2191,9 @@ impl App {
                 form = form.push(
                     row![
                         text(code.expose().to_owned())
-                            .size(26)
+                            .size(ui_px(26.0))
                             .font(iced::Font::MONOSPACE),
-                        text(format!("Changes in {remaining}s")).size(12),
+                        text(format!("Changes in {remaining}s")).size(ui_px(12.0)),
                         Space::new().width(Length::Fill),
                         action("Copy code", "copy", command(CredentialCommand::CopyCode)),
                     ]
@@ -2224,7 +2225,7 @@ impl App {
                 form = form.push(password_section(
                     "Delete this saved login?",
                     column![
-                        text("This removes it from the encrypted vault.").size(13),
+                        text("This removes it from the encrypted vault.").size(ui_px(13.0)),
                         action(
                             "Delete login",
                             "trash-2",
@@ -2305,7 +2306,7 @@ impl App {
                 let line = row![
                     glyph("key-round", 18.),
                     column![
-                        text(entry.name.expose()).size(15),
+                        text(entry.name.expose()).size(ui_px(15.0)),
                         text(format!(
                             "{} · {} · {}",
                             entry.source,
@@ -2322,7 +2323,7 @@ impl App {
                                 None => entry.site.origin.clone(),
                             }
                         ))
-                        .size(12)
+                        .size(ui_px(12.0))
                     ]
                     .spacing(4)
                     .width(Length::Fill),
@@ -2357,7 +2358,8 @@ impl App {
                     .into_element(),
                 );
                 if count >= 200 {
-                    entries = entries.push(text("Refine your search to see more logins.").size(12));
+                    entries = entries
+                        .push(text("Refine your search to see more logins.").size(ui_px(12.0)));
                     break;
                 }
             }
@@ -2449,7 +2451,7 @@ impl App {
                 "arrow-left",
                 command(CredentialCommand::Providers)
             ),
-            text("Autofill and local vault settings").size(16),
+            text("Autofill and local vault settings").size(ui_px(16.0)),
             iced::widget::rule::horizontal(1),
             enzui_widgets::preferences_row::enz_preferences_row("Password manager")
                 .icon("key-round")
@@ -2535,7 +2537,7 @@ impl App {
             .into_element();
             settings = settings.push(
                 column![
-                    text("Lock local storage after inactivity").size(14),
+                    text("Lock local storage after inactivity").size(ui_px(14.0)),
                     timeout,
                 ]
                 .spacing(8),
@@ -2572,7 +2574,7 @@ impl App {
         .spacing(14);
         if state.transfer == TransferMode::Import {
             body = body.push(self.credential_destination_picker(false));
-            body = body.push(text("Import a Firefox/Chrome-compatible CSV, Bitwarden JSON or enzim encrypted backup.").size(13));
+            body = body.push(text("Import a Firefox/Chrome-compatible CSV, Bitwarden JSON or enzim encrypted backup.").size(ui_px(13.0)));
             body = body.push(secret_field(
                 "Backup password",
                 "Only for an enzim encrypted backup",
@@ -2587,19 +2589,19 @@ impl App {
                 command(CredentialCommand::ImportChoose),
             ));
             if !state.review.is_empty() {
-                body = body.push(text("Review the websites and accounts before importing. Passwords remain hidden.").size(13));
+                body = body.push(text("Review the websites and accounts before importing. Passwords remain hidden.").size(ui_px(13.0)));
                 for entry in state.review.iter().take(20) {
                     body = body.push(
                         row![
                             glyph("key-round", 16.),
                             column![
-                                text(entry.name.expose()).size(14),
+                                text(entry.name.expose()).size(ui_px(14.0)),
                                 text(format!(
                                     "{} · {}",
                                     entry.username.expose(),
                                     entry.site.origin
                                 ))
-                                .size(12)
+                                .size(ui_px(12.0))
                             ]
                             .spacing(3)
                         ]
@@ -2609,7 +2611,8 @@ impl App {
                 }
                 if state.review.len() > 20 {
                     body = body.push(
-                        text(format!("And {} more logins.", state.review.len() - 20)).size(12),
+                        text(format!("And {} more logins.", state.review.len() - 20))
+                            .size(ui_px(12.0)),
                     );
                 }
                 body = body.push(primary(
@@ -2983,8 +2986,9 @@ impl App {
         }
         if let Some(kind) = state.settings.setup_provider {
             return column![
-                text(format!("Connect {}", kind.label())).size(16),
-                text("Finish connecting this account to save and fill passwords.").size(13),
+                text(format!("Connect {}", kind.label())).size(ui_px(16.0)),
+                text("Finish connecting this account to save and fill passwords.")
+                    .size(ui_px(13.0)),
                 primary(
                     "Continue setup",
                     "arrow-right",
@@ -3007,7 +3011,7 @@ impl App {
             return self.credential_popup_login(entry);
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(12));
+            body = body.push(text(&state.notice).size(ui_px(12.0)));
         }
         if let Some(candidate) = &state.candidate {
             let updating = state.entries.iter().any(|entry| {
@@ -3025,7 +3029,7 @@ impl App {
                 },
                 candidate.login.site.origin.clone(),
             ));
-            body = body.push(text(candidate.login.username.expose()).size(14));
+            body = body.push(text(candidate.login.username.expose()).size(ui_px(14.0)));
             body = body.push(self.credential_destination_picker(false));
             if state.unlocked {
                 body = body.push(
@@ -3062,7 +3066,7 @@ impl App {
             body = body.push(
                 row![
                     enzui_widgets::icon::enz_icon("key-round").size(17.),
-                    text("Passwords").size(16),
+                    text("Passwords").size(ui_px(16.0)),
                     iced::widget::Space::new().width(Length::Fill),
                     enzui_widgets::toolbar_icon::enz_toolbar_icon(
                         "settings",
@@ -3113,7 +3117,7 @@ impl App {
                     } else {
                         "No logins match your search."
                     })
-                    .size(13)
+                    .size(ui_px(13.0))
                     .color(palette.text_muted),
                 );
             }
@@ -3174,11 +3178,11 @@ impl App {
                     } else {
                         entry.username.expose()
                     })
-                    .size(13)
+                    .size(ui_px(13.0))
                     .color(palette.text_muted)
                     .width(Length::Fill),
                     text(entry.site_label())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .color(palette.text_subtle)
                         .width(Length::Fill),
                 ]
@@ -3187,7 +3191,7 @@ impl App {
                 if entry.site.container != current.container {
                     details = details.push(
                         text("Different container")
-                            .size(11)
+                            .size(ui_px(11.0))
                             .color(palette.text_subtle),
                     );
                 }
@@ -3276,7 +3280,7 @@ impl App {
             .find(|c| c.is_alphanumeric())
             .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().to_string());
         let (soft, accent) = (palette.accent_soft, palette.accent);
-        let badge = iced::widget::container(text(initial).size(18).color(accent).font(
+        let badge = iced::widget::container(text(initial).size(ui_px(18.0)).color(accent).font(
             enzui_theme::text_defaults::font(
                 enzui_theme::FontRole::Ui,
                 enzui_theme::WeightRung::Semibold,
@@ -3304,20 +3308,20 @@ impl App {
         .align_y(iced::Alignment::Center);
         let mut identity = column![
             text(title)
-                .size(16)
+                .size(ui_px(16.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold,
                 ))
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-            text(host).size(12).color(palette.text_muted),
+            text(host).size(ui_px(12.0)).color(palette.text_muted),
         ]
         .spacing(2)
         .width(Length::Fill);
         if entry.site.container != current.container {
             identity = identity.push(
                 text("Different container")
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(palette.text_subtle),
             );
         }
@@ -3329,9 +3333,12 @@ impl App {
                      copy: Element<'a, Message>|
          -> Element<'a, Message> {
             row![
-                column![text(label).size(11).color(palette.text_subtle), value]
-                    .spacing(2)
-                    .width(Length::Fill),
+                column![
+                    text(label).size(ui_px(11.0)).color(palette.text_subtle),
+                    value
+                ]
+                .spacing(2)
+                .width(Length::Fill),
                 copy,
             ]
             .spacing(8)
@@ -3341,7 +3348,7 @@ impl App {
         };
         let value = |value: String, color: iced::Color| -> Element<'a, Message> {
             text(value)
-                .size(13)
+                .size(ui_px(13.0))
                 .color(color)
                 .wrapping(iced::widget::text::Wrapping::Glyph)
                 .into()
@@ -3409,7 +3416,11 @@ impl App {
             });
         let mut body = column![header, hero, card].spacing(14);
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(12).color(palette.text_muted));
+            body = body.push(
+                text(&state.notice)
+                    .size(ui_px(12.0))
+                    .color(palette.text_muted),
+            );
         }
         let can_fill = document.is_some_and(|doc| {
             state.settings.autofill

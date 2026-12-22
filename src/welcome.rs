@@ -3,6 +3,7 @@ use crate::{
     browser::{Command as BrowserCommand, c},
     credentials,
 };
+use enzui_theme::text_scale::ui_px;
 use iced::{
     Element, Length, Task,
     widget::{Space, column, container, row, text},
@@ -154,7 +155,9 @@ impl State {
                     choices = choices.push(
                         enzui_widgets::focus_button::focus_button(
                             row![
-                                text(engine.name.clone()).size(14).width(Length::Fill),
+                                text(engine.name.clone())
+                                    .size(ui_px(14.0))
+                                    .width(Length::Fill),
                                 enzui_widgets::icon::enz_icon(if selected {
                                     "circle-check"
                                 } else {
@@ -230,7 +233,7 @@ impl State {
                 text(crate::i18n::tr(
                     "browser-your-address-bar-searches-and-new-tab-searches-w",
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
             );
         } else if self.step == 1 {
@@ -249,7 +252,7 @@ impl State {
             .selected_index(Some(selected))
             .id_prefix("welcome-privacy")
             .on_select_index(|index| message(Command::Privacy(index)))
-            .width(160)
+            .width(ui_px(160.0))
             .into_element();
             details = details.push(
                 enzui_widgets::preferences_row::enz_preferences_row("Request blocking")
@@ -264,11 +267,11 @@ impl State {
             );
             details = details.push(
                 column![
-                    text(crate::i18n::tr("browser-additional-controls")).size(14),
+                    text(crate::i18n::tr("browser-additional-controls")).size(ui_px(14.0)),
                     text(crate::i18n::tr(
                         "browser-choose-these-separately-from-the-blocking-level"
                     ))
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(p.text_muted),
                 ]
                 .spacing(3)
@@ -347,7 +350,7 @@ impl State {
             .separator_before(3)
             .id_prefix("welcome-passwords")
             .on_select_index(move |index| message(Command::Passwords(options[index])))
-            .width(180)
+            .width(ui_px(180.0))
             .into_element();
             details = details.push(
                 enzui_widgets::preferences_row::enz_preferences_row("Password manager")
@@ -372,7 +375,7 @@ impl State {
                 }
                 _ => "Choose a password manager here or connect one later in Settings.",
             };
-            details = details.push(text(explanation).size(14).color(p.text_muted));
+            details = details.push(text(explanation).size(ui_px(14.0)).color(p.text_muted));
             if self.passwords == 1 {
                 details = details.push(
                     enzui_widgets::preferences_row::enz_preferences_row(
@@ -391,7 +394,7 @@ impl State {
                 text(crate::i18n::tr(
                     "browser-you-can-add-more-password-managers-later-in-sett",
                 ))
-                .size(13)
+                .size(ui_px(13.0))
                 .color(p.text_muted),
             );
         }
@@ -427,7 +430,7 @@ impl State {
             ]
             .spacing(12)
             .align_y(iced::Alignment::Center),
-            text(subtitle).size(14).color(p.text_muted),
+            text(subtitle).size(ui_px(14.0)).color(p.text_muted),
         ]
         .spacing(16);
         let mut body = column![
@@ -436,7 +439,7 @@ impl State {
         ]
         .spacing(20);
         if !self.notice.is_empty() {
-            body = body.push(text(&self.notice).size(13).color(p.text_muted));
+            body = body.push(text(&self.notice).size(ui_px(13.0)).color(p.text_muted));
         }
         let next = if self.step == 2 {
             Command::Finish
@@ -490,7 +493,7 @@ impl State {
                 .size(18.)
                 .tint(p.accent)
                 .into_element(),
-            text("enzim Browser").size(14),
+            text("enzim Browser").size(ui_px(14.0)),
             Space::new().width(Length::Fill),
             controls,
         ]

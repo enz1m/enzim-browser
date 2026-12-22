@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::widget::{column, container, row, text};
 #[derive(Clone, Debug)]
@@ -167,7 +168,7 @@ impl App {
         if state.picking {
             body = body.push(row![
                 text(crate::i18n::tr("browser-click-an-element-esc-cancels"))
-                    .size(12)
+                    .size(ui_px(12.0))
                     .width(Length::Fill),
                 ink_icon(
                     "x",
@@ -179,7 +180,7 @@ impl App {
             ]);
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(12));
+            body = body.push(text(&state.notice).size(ui_px(12.0)));
         }
         let Some(element) = &state.element else {
             return body
@@ -190,7 +191,7 @@ impl App {
                             text(crate::i18n::tr(
                                 "browser-pick-an-element-or-enter-a-css-selector"
                             ))
-                            .size(13)
+                            .size(ui_px(13.0))
                         ]
                         .spacing(10),
                     )
@@ -212,12 +213,14 @@ impl App {
                     dom = dom.push(
                         container(
                             row![
-                                text(name.to_owned()).size(11).font(iced::Font::MONOSPACE),
+                                text(name.to_owned())
+                                    .size(ui_px(11.0))
+                                    .font(iced::Font::MONOSPACE),
                                 text(format!(
                                     "=\"{}\"",
                                     attribute[1].as_str().unwrap_or_default()
                                 ))
-                                .size(11)
+                                .size(ui_px(11.0))
                                 .font(iced::Font::MONOSPACE)
                                 .width(Length::Fill)
                             ]
@@ -232,7 +235,7 @@ impl App {
             dom = dom.push(
                 container(
                     text(format!("\"{value}\""))
-                        .size(11)
+                        .size(ui_px(11.0))
                         .font(iced::Font::MONOSPACE),
                 )
                 .padding(iced::Padding::new(4.).left(12. + depth as f32 * 10.)),
@@ -247,7 +250,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-showing-the-first-80-child-elements",
                     ))
-                    .size(11),
+                    .size(ui_px(11.0)),
                 );
             }
         }
@@ -256,7 +259,7 @@ impl App {
                 .height(Length::Fill)
                 .into();
         let mut styles =
-            column![text(crate::i18n::tr("browser-inline-styles")).size(12)].spacing(5);
+            column![text(crate::i18n::tr("browser-inline-styles")).size(ui_px(12.0))].spacing(5);
         let property =
             enzui_widgets::text_field::enz_text_field("", "Property", &state.property, |value| {
                 c(Command::Inspect(InspectCommand::Property(value)))
@@ -304,7 +307,7 @@ impl App {
         }
         styles = styles
             .push(iced::widget::rule::horizontal(1))
-            .push(text(crate::i18n::tr("browser-computed")).size(12));
+            .push(text(crate::i18n::tr("browser-computed")).size(ui_px(12.0)));
         let bounds = &element["bounds"];
         styles = styles.push(
             text(format!(
@@ -314,7 +317,7 @@ impl App {
                 bounds["x"].as_f64().unwrap_or_default(),
                 bounds["y"].as_f64().unwrap_or_default()
             ))
-            .size(11),
+            .size(ui_px(11.0)),
         );
         if let Some(computed) = element["styles"].as_object() {
             for (name, value) in computed {
@@ -384,7 +387,7 @@ fn dom_node(value: &serde_json::Value, depth: usize, selected: bool) -> Element<
                 12.
             ),
             text(label)
-                .size(12)
+                .size(ui_px(12.0))
                 .font(iced::Font::MONOSPACE)
                 .width(Length::Fill)
         ]
@@ -408,11 +411,11 @@ fn style_row(name: &str, value: &str) -> Element<'static, Message> {
     enzui_widgets::focus_button::focus_button(
         row![
             text(name.to_owned())
-                .size(11)
+                .size(ui_px(11.0))
                 .font(iced::Font::MONOSPACE)
                 .width(Length::FillPortion(2)),
             text(value.to_owned())
-                .size(11)
+                .size(ui_px(11.0))
                 .font(iced::Font::MONOSPACE)
                 .width(Length::FillPortion(3))
         ]

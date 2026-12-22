@@ -1,4 +1,5 @@
 use crate::{App, Message, webview::WebViewService, webview_native::BrowserAction};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::{Element, Length, Task};
 use serde::{Deserialize, Serialize};
@@ -3349,19 +3350,20 @@ fn heading<'a>(
     use iced::widget::{column, row, text};
     let subtitle = subtitle.into();
     let mut body = column![
-        row![glyph(name, 17.), text(title.into()).size(16)]
+        row![glyph(name, 17.), text(title.into()).size(ui_px(16.0))]
             .spacing(8)
             .align_y(iced::Alignment::Center)
     ]
     .spacing(6);
     if !subtitle.is_empty() {
-        body = body.push(
-            text(subtitle)
-                .size(12)
-                .style(|theme| iced::widget::text::Style {
-                    color: Some(palette(theme).text_muted),
-                }),
-        );
+        body =
+            body.push(
+                text(subtitle)
+                    .size(ui_px(12.0))
+                    .style(|theme| iced::widget::text::Style {
+                        color: Some(palette(theme).text_muted),
+                    }),
+            );
     }
     body.width(Length::Fill).into()
 }
@@ -3370,7 +3372,7 @@ fn popup_section<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     iced::widget::column![
-        iced::widget::text(title.to_owned()).size(12),
+        iced::widget::text(title.to_owned()).size(ui_px(12.0)),
         iced::widget::rule::horizontal(1),
         content.into()
     ]
@@ -3387,8 +3389,8 @@ fn popup_row_tokens() -> enzui_widgets::preferences_row::PreferencesRowTokens {
         wrap_vertical_padding: 6.,
         icon_size: 16.,
         icon_slot: 18.,
-        title_size: 13.,
-        subtitle_size: 11.,
+        title_size: ui_px(13.0),
+        subtitle_size: ui_px(11.0),
         switch_width: 32.,
         switch_height: 18.,
         switch_thumb: 14.,
@@ -3843,7 +3845,7 @@ impl App {
             } else {
                 "browser-container-menu-row"
             })
-            .width(if root { 336. } else { 260. })
+            .width(ui_px(if root { 336.0 } else { 260.0 }))
             .active_maybe(model.active().cloned())
             .on_hover(|id| c(Command::Menu(E::Highlight(id))));
         for entry in model.entries() {
@@ -3949,7 +3951,7 @@ impl App {
                 if self.popup_window {
                     body = body.push(
                         text(self.popup_site_address())
-                            .size(13)
+                            .size(ui_px(13.0))
                             .wrapping(iced::widget::text::Wrapping::Glyph),
                     );
                 }
@@ -3974,7 +3976,7 @@ impl App {
                         } else {
                             "Your connection to this site is encrypted."
                         })
-                        .size(13),
+                        .size(ui_px(13.0)),
                     );
                     let mut cert = column![].spacing(2);
                     for line in tls.lines() {
@@ -4347,7 +4349,7 @@ impl App {
                     );
                 body = body.push(
                     row![
-                        text(self.browser.find_status.clone()).size(12),
+                        text(self.browser.find_status.clone()).size(ui_px(12.0)),
                         Space::new().width(Length::Fill),
                         icon("chevron-up", "Previous match", c(Command::FindNext(true))),
                         icon("chevron-down", "Next match", c(Command::FindNext(false)))
@@ -4386,7 +4388,7 @@ impl App {
                                 .size(18.0)
                                 .tint(color)
                                 .into_element(),
-                                text(name).size(12)
+                                text(name).size(ui_px(12.0))
                             ]
                             .spacing(6),
                             c(Command::GroupColor(i)),
@@ -4394,7 +4396,7 @@ impl App {
                         .padding([8, 10]),
                     );
                 }
-                body = body.push(text("Color").size(12)).push(swatches);
+                body = body.push(text("Color").size(ui_px(12.0))).push(swatches);
             }
             Panel::Options => {
                 if let Some(options) = &self.browser.options {
@@ -4406,7 +4408,7 @@ impl App {
                                 Command::AnswerOption(i),
                             ));
                         } else {
-                            body = body.push(text(item.label.clone()).size(12));
+                            body = body.push(text(item.label.clone()).size(ui_px(12.0)));
                         }
                     }
                 }
@@ -4535,7 +4537,7 @@ impl App {
                 } else {
                     24.0
                 })
-            .min(if panel == Panel::Extensions {
+            .min(ui_px(if panel == Panel::Extensions {
                 336.0
             } else if matches!(
                 panel,
@@ -4548,7 +4550,7 @@ impl App {
                 420.0
             } else {
                 380.0
-            }),
+            })),
         )
         .padding(0.0)
         .alignment(if panel == Panel::Security {

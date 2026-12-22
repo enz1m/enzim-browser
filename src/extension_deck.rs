@@ -1,6 +1,7 @@
 //! Secondary controls are separate native sheets. Only actions on the current
 //! sheet exist at dispatch time. Leaving a sheet always drops confirmation.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, container, row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -218,7 +219,7 @@ pub(super) fn volume<'a>(
             weight: iced::font::Weight::Semibold,
             ..iced::Font::default()
         })
-        .size(38)
+        .size(ui_px(38.0))
         .style(move |theme| {
             let p = palette(theme);
             iced::widget::text::Style {

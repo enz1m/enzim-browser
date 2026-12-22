@@ -1,6 +1,7 @@
 //! Shared visual language for browser-drawn extension surfaces. Uses the active
 //! profile’s contrast-aware palette and native focusable enzUI controls.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +15,7 @@ pub(super) enum Tone {
 
 pub(super) fn muted<'a>(s: impl Into<String>) -> Element<'a, Message> {
     text(s.into())
-        .size(12)
+        .size(ui_px(12.0))
         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .style(|theme| iced::widget::text::Style {
             color: Some(palette(theme).text_muted),
@@ -165,7 +166,7 @@ pub(super) fn empty<'a>(title: String, detail: &'a str, installed: bool) -> Elem
         badge,
         strong(title, 15.),
         text(detail)
-            .size(13)
+            .size(ui_px(13.0))
             .align_x(iced::alignment::Horizontal::Center)
             .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
             .style(|theme| iced::widget::text::Style {
@@ -228,7 +229,7 @@ pub(super) fn note<'a>(s: impl Into<String>, tone: Tone) -> Element<'a, Message>
         Tone::Neutral => "clock",
     };
     let label = text(s.into())
-        .size(12)
+        .size(ui_px(12.0))
         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .width(Length::Fill);
     container(

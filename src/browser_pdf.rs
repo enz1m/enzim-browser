@@ -3,6 +3,7 @@ use crate::{
     browser::{Command, c},
     pdf::{Fit, Page},
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::{
     Element, Length, Task,
@@ -487,7 +488,7 @@ impl App {
         let name_row = row![
             glyph("file-text", 18.),
             text(name)
-                .size(14)
+                .size(ui_px(14.0))
                 .wrapping(iced::widget::text::Wrapping::None)
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .width(Length::Fill),
@@ -538,7 +539,7 @@ impl App {
                 } else {
                     "Opening document…"
                 })
-                .size(20)
+                .size(ui_px(20.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -548,14 +549,14 @@ impl App {
                 } else {
                     "Preparing your preview."
                 })
-                .size(14)
+                .size(ui_px(14.0))
                 .align_x(iced::alignment::Horizontal::Center)
             ]
             .spacing(16)
             .align_x(iced::Alignment::Center)
             .width(Length::Fill.max(440));
             if let Some(error) = external_error {
-                content = content.push(text(error).size(12));
+                content = content.push(text(error).size(ui_px(12.0)));
             }
             if failed {
                 content = content.push(
@@ -618,8 +619,8 @@ impl App {
                 PdfCommand::Step(-1),
                 number > 1
             ),
-            container(input).width(52),
-            text(format!("of {}", page.count)).size(12),
+            container(input).width(ui_px(52.0)),
+            text(format!("of {}", page.count)).size(ui_px(12.0)),
             nav(
                 "chevron-right",
                 "Next page (Page Down)",
@@ -648,8 +649,8 @@ impl App {
                 page.scale(size) > 0.25
             ),
             text(format!("{}%", (page.scale(size) * 100.).round() as u32))
-                .size(12)
-                .width(44),
+                .size(ui_px(12.0))
+                .width(ui_px(44.0)),
             nav(
                 "plus",
                 "Zoom in (Ctrl++)",
@@ -676,7 +677,7 @@ impl App {
         };
         let mut toolbar = column![name_row, controls].spacing(6);
         if let Some(error) = external_error {
-            toolbar = toolbar.push(text(error).size(12));
+            toolbar = toolbar.push(text(error).size(ui_px(12.0)));
         }
         if let Some(r) = request {
             let status = text(if r.error.is_empty() {
@@ -684,7 +685,7 @@ impl App {
             } else {
                 r.error.clone()
             })
-            .size(12)
+            .size(ui_px(12.0))
             .width(Length::Fill);
             let mut line = row![status].align_y(iced::Alignment::Center).spacing(8);
             if !r.error.is_empty() {
@@ -698,7 +699,7 @@ impl App {
             }
             toolbar = toolbar.push(line);
         } else if !page.view.error.is_empty() {
-            toolbar = toolbar.push(text(page.view.error.clone()).size(12));
+            toolbar = toolbar.push(text(page.view.error.clone()).size(ui_px(12.0)));
         }
         let image = iced::widget::responsive(move |size| -> Element<'_, Message> {
             let scale = page.scale(size);

@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::widget::{Space, column, container, row, text};
 
@@ -193,8 +194,10 @@ impl App {
                     value => value.to_string(),
                 };
                 if key != "failure" || !selected[key].is_null() {
-                    details = details
-                        .push(column![text(label).size(11), text(value).size(13)].spacing(3));
+                    details = details.push(
+                        column![text(label).size(ui_px(11.0)), text(value).size(ui_px(13.0))]
+                            .spacing(3),
+                    );
                 }
             }
             for (label, key) in [
@@ -206,9 +209,9 @@ impl App {
                     for (name, value) in values {
                         headers = headers.push(
                             row![
-                                text(name.clone()).size(12).width(120),
+                                text(name.clone()).size(ui_px(12.0)).width(ui_px(120.0)),
                                 text(value.as_str().unwrap_or_default().to_owned())
-                                    .size(12)
+                                    .size(ui_px(12.0))
                                     .width(Length::Fill)
                             ]
                             .spacing(8),
@@ -217,15 +220,16 @@ impl App {
                     if values.is_empty() {
                         headers = headers.push(
                             text(crate::i18n::tr("browser-no-allowlisted-fields-reported"))
-                                .size(12),
+                                .size(ui_px(12.0)),
                         );
                     }
                 } else {
-                    headers = headers.push(text(crate::i18n::tr("browser-unavailable")).size(12));
+                    headers = headers
+                        .push(text(crate::i18n::tr("browser-unavailable")).size(ui_px(12.0)));
                 }
                 details = details.push(section(label, headers));
             }
-            details = details.push(text("Safe header subset only. Cookie/authentication headers, bodies and DNS/TLS phase timings are unavailable. Time is measured between native request events; DNS/TLS phase timings are unavailable.").size(11));
+            details = details.push(text("Safe header subset only. Cookie/authentication headers, bodies and DNS/TLS phase timings are unavailable. Time is measured between native request events; DNS/TLS phase timings are unavailable.").size(ui_px(11.0)));
             return scrollable(container(details).padding(iced::Padding::new(0.).right(14)))
                 .height(Length::Fill)
                 .into();
@@ -260,12 +264,12 @@ impl App {
         .on_select_index(|index| c(Command::Network(NetworkCommand::Kind(index))))
         .id_prefix("network-type")
         .aria_label(crate::i18n::tr("browser-network-resource-type"))
-        .width(108)
+        .width(ui_px(108.0))
         .into_element();
         let failed = iced::widget::checkbox(state.failed_only)
             .label(crate::i18n::tr("browser-errors"))
-            .size(12)
-            .text_size(11)
+            .size(ui_px(12.0))
+            .text_size(ui_px(11.0))
             .on_toggle(|on| c(Command::Network(NetworkCommand::Failed(on))));
         let buttons = row![
             kind,
@@ -300,16 +304,24 @@ impl App {
         let compact = self.content_width() < 620.;
         let mut header = row![
             text(crate::i18n::tr("browser-resource"))
-                .size(11)
+                .size(ui_px(11.0))
                 .width(Length::Fill),
-            text(crate::i18n::tr("browser-status")).size(11).width(54),
-            text(crate::i18n::tr("browser-time")).size(11).width(72)
+            text(crate::i18n::tr("browser-status"))
+                .size(ui_px(11.0))
+                .width(ui_px(54.0)),
+            text(crate::i18n::tr("browser-time"))
+                .size(ui_px(11.0))
+                .width(ui_px(72.0))
         ]
         .spacing(8);
         if !compact {
             header = header
-                .push(text("MIME").size(11).width(120))
-                .push(text(crate::i18n::tr("browser-length")).size(11).width(80));
+                .push(text("MIME").size(ui_px(11.0)).width(ui_px(120.0)))
+                .push(
+                    text(crate::i18n::tr("browser-length"))
+                        .size(ui_px(11.0))
+                        .width(ui_px(80.0)),
+                );
         }
         entries = entries
             .push(container(header).padding([6, 8]))
@@ -353,18 +365,18 @@ impl App {
                         },
                         12.
                     ),
-                    text(name).size(12).width(Length::Fill)
+                    text(name).size(ui_px(12.0)).width(Length::Fill)
                 ]
                 .spacing(6)
                 .align_y(iced::Alignment::Center)
                 .width(Length::Fill),
-                text(status).size(12).width(54),
+                text(status).size(ui_px(12.0)).width(ui_px(54.0)),
                 text(format!(
                     "{:.0} ms",
                     resource["duration_ms"].as_f64().unwrap_or_default()
                 ))
-                .size(12)
-                .width(72)
+                .size(ui_px(12.0))
+                .width(ui_px(72.0))
             ]
             .spacing(8)
             .width(Length::Fill);
@@ -375,15 +387,16 @@ impl App {
                     .chars()
                     .take(20)
                     .collect();
-                line = line.push(text(mime).size(11).width(120)).push(
-                    text(
-                        resource["length"]
-                            .as_u64()
-                            .map_or_else(|| "-".into(), |n| format!("{:.1} KB", n as f64 / 1024.)),
-                    )
-                    .size(11)
-                    .width(80),
-                );
+                line =
+                    line.push(text(mime).size(ui_px(11.0)).width(ui_px(120.0)))
+                        .push(
+                            text(resource["length"].as_u64().map_or_else(
+                                || "-".into(),
+                                |n| format!("{:.1} KB", n as f64 / 1024.),
+                            ))
+                            .size(ui_px(11.0))
+                            .width(ui_px(80.0)),
+                        );
             }
             entries = entries
                 .push(
@@ -404,7 +417,7 @@ impl App {
                         text(crate::i18n::tr(
                             "browser-reload-this-page-to-capture-native-requests"
                         ))
-                        .size(13)
+                        .size(ui_px(13.0))
                     ]
                     .spacing(10),
                 )
@@ -417,11 +430,11 @@ impl App {
                     "{} resource events were omitted by the native limit.",
                     state.dropped
                 ))
-                .size(11),
+                .size(ui_px(11.0)),
             );
         }
         if !state.notice.is_empty() {
-            entries = entries.push(text(state.notice.clone()).size(12));
+            entries = entries.push(text(state.notice.clone()).size(ui_px(12.0)));
         }
         body = body.push(
             scrollable(container(entries).padding(iced::Padding::new(0.).right(14)))
@@ -435,7 +448,7 @@ impl App {
                 state.rows.len(),
                 known_bytes as f64 / 1024.
             ))
-            .size(11),
+            .size(ui_px(11.0)),
         )
         .height(Length::Fill)
         .into()

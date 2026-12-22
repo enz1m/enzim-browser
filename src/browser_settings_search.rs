@@ -2,6 +2,7 @@
 //! query such as "google" finds the search engine and "dark" finds the theme.
 //! Matching tolerates prefixes, substrings and small typos.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Id, column, container, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -682,9 +683,9 @@ impl App {
             return container(
                 column![
                     glyph("search-x", 28.),
-                    text(format!("No settings match “{query}”")).size(16),
+                    text(format!("No settings match “{query}”")).size(ui_px(16.0)),
                     text("Try another word, such as cookies, search engine or dark mode.")
-                        .size(13)
+                        .size(ui_px(13.0))
                         .color(muted),
                     enzui_widgets::button::enz_button(
                         "Clear search",
@@ -726,7 +727,8 @@ impl App {
             if let Some(rest) = hit.title.get(at..) {
                 spans.push(iced::widget::span(rest.to_owned()));
             }
-            let title: Element<'a, Message> = iced::widget::rich_text(spans).size(14).into();
+            let title: Element<'a, Message> =
+                iced::widget::rich_text(spans).size(ui_px(14.0)).into();
             let detail = match hit.via {
                 Some(word) => format!("{} · matches “{word}”", hit.section.title()),
                 None => hit.section.title().to_owned(),
@@ -735,7 +737,7 @@ impl App {
                 enzui_widgets::focus_button::focus_button(
                     row![
                         container(glyph(row_icon(hit.section, &hit.title), 16.)).width(20),
-                        column![title, text(detail).size(12).color(muted)].spacing(2),
+                        column![title, text(detail).size(ui_px(12.0)).color(muted)].spacing(2),
                         iced::widget::Space::new().width(Length::Fill),
                         glyph("arrow-right", 14.),
                     ]

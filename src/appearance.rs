@@ -778,7 +778,9 @@ impl Metrics {
             toolbar: chosen(sizing.toolbar_height, toolbar, TOOLBAR),
             sidebar: chosen(sizing.sidebar_width, sidebar, SIDEBAR),
             rail: chosen(sizing.sidebar_min_width, rail, RAIL),
-            tab: chosen(sizing.sidebar_row_height, tab, TAB),
+            // A larger text size needs a taller row than either.
+            tab: chosen(sizing.sidebar_row_height, tab, TAB)
+                .max((enzui_theme::text_scale::ui_px(13.0) * 1.3 + 8.0).round()),
             frame,
         }
     }

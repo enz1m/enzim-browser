@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 
 impl App {
@@ -8,16 +9,16 @@ impl App {
             let body = column![
                 glyph("shield-alert", 38.),
                 text(crate::i18n::tr("browser-webkit-could-not-start"))
-                    .size(28)
+                    .size(ui_px(28.0))
                     .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold,
                     )),
-                text(reason).size(14).color(palette.text_muted),
+                text(reason).size(ui_px(14.0)).color(palette.text_muted),
                 text(crate::i18n::tr(
                     "browser-restart-browser-to-run-the-renderer-check-again"
                 ))
-                .size(14)
+                .size(ui_px(14.0))
                 .color(palette.text_muted),
             ]
             .spacing(16)
@@ -92,7 +93,8 @@ impl App {
             },
         };
         let p = &self.look().palette;
-        let mut body = column![
+        let mut body =
+            column![
             glyph(
                 if status.is_some() {
                     "circle-alert"
@@ -101,7 +103,7 @@ impl App {
                 },
                 38.
             ),
-            text(title).size(28).font(enzui_theme::text_defaults::font(
+            text(title).size(ui_px(28.0)).font(enzui_theme::text_defaults::font(
                 enzui_theme::FontRole::Ui,
                 enzui_theme::WeightRung::Semibold
             )),
@@ -114,23 +116,27 @@ impl App {
             } else {
                 detail.to_owned()
             })
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
         ]
-        .spacing(16)
-        .width(Length::Fill);
+            .spacing(16)
+            .width(Length::Fill);
         if let Some((address, command)) = self.extension_recovery() {
             body = body
                 .push(
                     text(format!(
                         "Look for a copy on the Internet Archive? This sends only {address}"
                     ))
-                    .size(13),
+                    .size(ui_px(13.0)),
                 )
                 .push(action("Find archived copy", "history", command));
         }
         if let Some(status) = status {
-            body = body.push(text(format!("HTTP {status}")).size(12).color(p.text_muted));
+            body = body.push(
+                text(format!("HTTP {status}"))
+                    .size(ui_px(12.0))
+                    .color(p.text_muted),
+            );
         }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
@@ -162,7 +168,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-allows-this-destination-in-this-container-while"
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
             ]
             .spacing(8);
@@ -188,7 +194,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-this-address-uses-http-try-its-https-address-if",
                 ))
-                .size(13)
+                .size(ui_px(13.0))
                 .color(p.text_muted),
             );
         }
@@ -201,7 +207,7 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("shield-alert", 38.),
-            text(crate::i18n::tr("browser-this-connection-is-not-private")).size(28).font(
+            text(crate::i18n::tr("browser-this-connection-is-not-private")).size(ui_px(28.0)).font(
                 enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -210,7 +216,7 @@ impl App {
             text(format!(
                 "The certificate of {host} could not be verified, so nothing proves this is really that site. Someone on the network could be reading or changing what you see."
             ))
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
             row![
                 enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo)
@@ -227,7 +233,7 @@ impl App {
                     Command::TrustCertificate
                 ),
                 text(crate::i18n::tr("browser-only-for-a-site-or-device-you-know-such-as-one-o"))
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(p.text_muted),
             ]
             .spacing(8),
@@ -243,7 +249,7 @@ impl App {
         let body = column![
             glyph("circle-alert", 38.),
             text(crate::i18n::tr("browser-this-page-stopped-working"))
-                .size(28)
+                .size(ui_px(28.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -253,7 +259,7 @@ impl App {
             } else {
                 "Something went wrong while showing it. Reload to open it again."
             })
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
             row![
                 enzui_widgets::button::enz_button(

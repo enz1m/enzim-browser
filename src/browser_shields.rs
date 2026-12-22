@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
 #[derive(Clone, Debug)]
 pub(crate) enum ShieldCommand {
@@ -170,7 +171,7 @@ impl App {
         .aria_label(crate::i18n::tr("browser-ad-and-tracker-blocking"))
         .selected_index(Some(mode))
         .on_select_index(|i| c(Command::Shields(ShieldCommand::Mode(i))))
-        .width(180)
+        .width(ui_px(180.0))
         .into_element();
         let body = column![
             self.settings_row(
@@ -200,7 +201,7 @@ impl App {
         let has_origin = crate::privacy::Privacy::origin(url).is_some();
         let mut header = row![
             glyph("shield-check", 17.),
-            text(crate::i18n::tr("browser-privacy")).size(16),
+            text(crate::i18n::tr("browser-privacy")).size(ui_px(16.0)),
             Space::new().width(Length::Fill)
         ]
         .spacing(8)
@@ -220,7 +221,7 @@ impl App {
         let mut body = column![
             header,
             text(site_name(url))
-                .size(12)
+                .size(ui_px(12.0))
                 .style(|theme| iced::widget::text::Style {
                     color: Some(palette(theme).text_muted)
                 })
@@ -232,7 +233,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-open-a-website-to-adjust-its-privacy-controls",
                     ))
-                    .size(13),
+                    .size(ui_px(13.0)),
                 )
                 .into();
         }

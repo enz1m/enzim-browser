@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::{
     page::PageRequestId,
     site_permissions::{PermissionOrigin, SitePermissionRequest},
@@ -105,7 +106,7 @@ fn permission_row<'a>(
     .aria_label(accessible_label)
     .selected_index(Some(index))
     .on_select_index(move |index| c(Command::Permission(command(index))))
-    .width(110)
+    .width(ui_px(110.0))
     .into_element();
     enzui_widgets::preferences_row::enz_preferences_row(label)
         .icon(icon)
@@ -413,7 +414,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-no-remembered-permissions-websites-will-ask-befo",
                 ))
-                .size(13),
+                .size(ui_px(13.0)),
             );
         }
         for choice in &self.browser.saved.site_permissions {
@@ -433,15 +434,15 @@ impl App {
                 if choice.allowed { "Allowed" } else { "Blocked" }
             );
             let mut label = column![
-                text(&choice.requesting).size(14),
+                text(&choice.requesting).size(ui_px(14.0)),
                 text(detail)
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(palette(&self.theme()).text_muted)
             ]
             .spacing(4)
             .width(Length::Fill);
             if choice.requesting != choice.top {
-                label = label.push(text(format!("Embedded in {}", choice.top)).size(12));
+                label = label.push(text(format!("Embedded in {}", choice.top)).size(ui_px(12.0)));
             }
             rows = rows.push(
                 row![
@@ -467,7 +468,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-reset-a-saved-choice-to-let-the-website-ask-agai"
                 ))
-                .size(13),
+                .size(ui_px(13.0)),
                 iced::widget::container(scrollable(rows).height(Length::Shrink)).height(
                     ((self.browser.saved.site_permissions.len().max(1) * 88) as f32)
                         .min((self.browser.viewport.height - 210.).clamp(80., 420.))
@@ -493,7 +494,6 @@ impl App {
     }
     /// The question a site waits for, under the start of the address.
     pub(super) fn permission_question(&self) -> Option<Element<'_, Message>> {
-        use enzui_theme::text_scale::ui_px;
         use enzui_widgets::{
             button::{ButtonKind, ButtonSize, enz_button},
             checkbox::enz_checkbox,
@@ -614,7 +614,6 @@ impl App {
         sites
     }
     pub(super) fn site_permissions_panel(&self) -> Element<'_, Message> {
-        use enzui_theme::text_scale::ui_px;
         let tab = &self.browser.saved.tabs[self.browser.saved.active];
         let mut body = column![heading(
             "sliders-horizontal",
@@ -636,7 +635,7 @@ impl App {
                 text(crate::i18n::tr(
                     "browser-this-page-is-part-of-the-browser-and-does-not-re"
                 ))
-                .size(13)
+                .size(ui_px(13.0))
             ]
             .spacing(10)
             .into();

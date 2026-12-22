@@ -1,6 +1,7 @@
 //! Browser-owned controls. A website cannot dispatch an extension command.
 use super::*;
 use crate::extensions::{Manifest, Registry, store};
+use enzui_theme::text_scale::ui_px;
 #[path = "extension_store_ui.rs"]
 mod store_ui;
 use std::sync::Arc;
@@ -439,7 +440,7 @@ impl App {
             text(crate::i18n::tr(
                 "browser-new-extensions-start-off-check-the-sites-and-act"
             ))
-            .size(13),
+            .size(ui_px(13.0)),
         ]
         .spacing(8);
         if self.browser.store_request.is_some() {
@@ -454,14 +455,16 @@ impl App {
             use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
             let m = &review.manifest;
             if review.package.is_some() {
-                rows = column![text(crate::i18n::tr("browser-review-store-extension")).size(20)]
-                    .spacing(8);
+                rows = column![
+                    text(crate::i18n::tr("browser-review-store-extension")).size(ui_px(20.0))
+                ]
+                .spacing(8);
             }
             rows = rows.push(settings_divider()).push(
                 iced::widget::row![
                     m.icon_source().into_element(24.),
                     text(format!("{} · v{}", m.name, m.version))
-                        .size(16)
+                        .size(ui_px(16.0))
                         .width(iced::Length::Fill)
                 ]
                 .align_y(iced::Alignment::Center)
@@ -476,14 +479,15 @@ impl App {
                 };
                 rows = rows
                     .push(text(format!("Publisher · {} · {}", s.publisher, m.id)))
-                    .push(text(format!("Network destinations · {network}")).size(14));
+                    .push(text(format!("Network destinations · {network}")).size(ui_px(14.0)));
                 if cfg!(feature = "store-preview") {
                     rows = rows.push(
-                        text(crate::i18n::tr("browser-preview-catalogue-test-key-only")).size(14),
+                        text(crate::i18n::tr("browser-preview-catalogue-test-key-only"))
+                            .size(ui_px(14.0)),
                     );
                 }
             } else {
-                rows = rows.push(text(format!("{} · unsigned local file", m.id)).size(12));
+                rows = rows.push(text(format!("{} · unsigned local file", m.id)).size(ui_px(12.0)));
             }
             if let Some(old) = &review.replaces {
                 let policy = if review.reset {
@@ -491,33 +495,35 @@ impl App {
                 } else {
                     "Permissions are unchanged. Existing settings and enabled status stay in place."
                 };
-                rows = rows.push(text(format!("Replaces {old}. {policy}")).size(13));
+                rows = rows.push(text(format!("Replaces {old}. {policy}")).size(ui_px(13.0)));
             }
             if review.reset
                 && let Some(old) = registry.entries().iter().find(|e| e.manifest.id == m.id)
             {
-                rows = rows.push(text(crate::i18n::tr("browser-current-access")).size(15));
+                rows = rows.push(text(crate::i18n::tr("browser-current-access")).size(ui_px(15.0)));
                 if let Some(source) = &old.store {
-                    rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
+                    rows = rows
+                        .push(text(format!("Publisher · {}", source.publisher)).size(ui_px(13.0)));
                     if !source.network.is_empty() {
                         rows = rows.push(
                             text(format!(
                                 "Network destinations · {}",
                                 source.network.join(", ")
                             ))
-                            .size(13),
+                            .size(ui_px(13.0)),
                         );
                     }
                 }
                 for line in old.manifest.review() {
-                    rows = rows.push(text(line).size(13));
+                    rows = rows.push(text(line).size(ui_px(13.0)));
                 }
-                rows = rows.push(text(crate::i18n::tr("browser-requested-access")).size(15));
+                rows =
+                    rows.push(text(crate::i18n::tr("browser-requested-access")).size(ui_px(15.0)));
             }
             for line in m.review() {
                 rows = rows.push(
                     text(line)
-                        .size(13)
+                        .size(ui_px(13.0))
                         .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
                 );
             }
@@ -527,7 +533,7 @@ impl App {
                     "Snapshot SHA-256 · {}…",
                     digest.get(..16).expect("SHA-256 prefix")
                 ))
-                .size(12),
+                .size(ui_px(12.0)),
             );
             if review.replaces.is_none() && offers_lookups(m) {
                 let token = review.token.clone();
@@ -576,7 +582,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-no-extensions-installed-choose-a-local-package-t",
                     ))
-                    .size(13)
+                    .size(ui_px(13.0))
                     .into(),
                 ),
             );
@@ -586,7 +592,7 @@ impl App {
                     crate::browser::settings_search::Section::Extensions,
                     "Installed extensions",
                     text(crate::i18n::tr("browser-installed-extensions"))
-                        .size(14)
+                        .size(ui_px(14.0))
                         .into(),
                 ),
             );
@@ -619,13 +625,14 @@ impl App {
                 .spacing(6),
             );
             if let Some(source) = &entry.store {
-                rows = rows.push(text(format!("Publisher · {}", source.publisher)).size(13));
+                rows =
+                    rows.push(text(format!("Publisher · {}", source.publisher)).size(ui_px(13.0)));
                 if !source.allowed() {
                     rows = rows.push(
                         text(crate::i18n::tr(
                             "browser-disabled-by-the-store-or-unavailable-in-this-bui",
                         ))
-                        .size(13),
+                        .size(ui_px(13.0)),
                     );
                 } else if let Some(req) = self
                     .browser
@@ -648,7 +655,7 @@ impl App {
             for line in manifest.review() {
                 rows = rows.push(
                     text(line)
-                        .size(13)
+                        .size(ui_px(13.0))
                         .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
                 );
             }

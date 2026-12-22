@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::widget::{Space, column, container, row, text};
 
@@ -247,7 +248,7 @@ impl App {
         }
         let heading = row![
             container(glyph(symbol, 26.0)).width(28).height(28),
-            column![title_row, text(subtitle.into()).size(13)]
+            column![title_row, text(subtitle.into()).size(ui_px(13.0))]
                 .spacing(5)
                 .width(Length::Fill)
         ]
@@ -373,11 +374,11 @@ impl App {
                         },
                         column![
                             text(title.clone())
-                                .size(14)
+                                .size(ui_px(14.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End),
                             text(detail)
-                                .size(11)
+                                .size(ui_px(11.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End)
                         ]
@@ -548,7 +549,7 @@ impl App {
                 } else {
                     "↑ ↓ to choose · Enter to open"
                 })
-                .size(11)
+                .size(ui_px(11.0))
             ]
             .align_y(iced::Alignment::Center)
         ]
@@ -640,7 +641,7 @@ impl App {
                         row![
                             container(mark).padding(2),
                             text(name.clone())
-                                .size(13)
+                                .size(ui_px(13.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End)
                                 .width(Length::Fill)
@@ -705,7 +706,7 @@ impl App {
                 .into()
         } else {
             column![
-                text(crate::i18n::tr("browser-your-shortcuts")).size(12),
+                text(crate::i18n::tr("browser-your-shortcuts")).size(ui_px(12.0)),
                 tiles
             ]
             .spacing(10)
@@ -747,7 +748,7 @@ impl App {
         if !compact {
             intro = intro.push(text(if self.browser.private {
                 "History and site data stay out of your regular profile. Downloaded files remain on this device."
-            } else { "A fresh page for your next idea." }).size(14));
+            } else { "A fresh page for your next idea." }).size(ui_px(14.0)));
         }
         content = content.push(intro).push(search).push(destinations);
         if !compact {
@@ -816,7 +817,7 @@ impl App {
                         } else {
                             "No matching bookmarks"
                         })
-                        .size(20)
+                        .size(ui_px(20.0))
                         .font(enzui_theme::text_defaults::font(
                             enzui_theme::FontRole::Ui,
                             enzui_theme::WeightRung::Semibold
@@ -826,7 +827,7 @@ impl App {
                         } else {
                             "Try a different title or address."
                         })
-                        .size(13)
+                        .size(ui_px(13.0))
                     ]
                     .spacing(16)
                     .align_x(iced::Alignment::Center),
@@ -858,9 +859,12 @@ impl App {
                 .unwrap_or_default();
             if folder != last_folder && !folder.is_empty() {
                 body = body.push(
-                    row![glyph("folder", 14.), text(folder.join(" / ")).size(12)]
-                        .spacing(8)
-                        .align_y(iced::Alignment::Center),
+                    row![
+                        glyph("folder", 14.),
+                        text(folder.join(" / ")).size(ui_px(12.0))
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
                 );
             }
             last_folder = folder;
@@ -869,11 +873,11 @@ impl App {
                     self.site_icon(&tab.url, 18),
                     column![
                         text(tab.title.clone())
-                            .size(14)
+                            .size(ui_px(14.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End),
                         text(tab.url.clone())
-                            .size(12)
+                            .size(ui_px(12.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End)
                     ]
@@ -995,7 +999,7 @@ impl App {
                 .width(20)
                 .height(20)
                 .id(iced::widget::Id::new("group-editor-icon")),
-            text(crate::i18n::tr("browser-tab-group")).size(16),
+            text(crate::i18n::tr("browser-tab-group")).size(ui_px(16.0)),
             Space::new().width(Length::Fill),
             Space::new().width(28),
         ]
@@ -1011,7 +1015,7 @@ impl App {
             .on_submit(c(Command::Dismiss))
             .into_element(),
             column![
-                text(crate::i18n::tr("browser-color")).size(12),
+                text(crate::i18n::tr("browser-color")).size(ui_px(12.0)),
                 container(colors).center_x(Length::Fill)
             ]
             .spacing(8),

@@ -5,6 +5,7 @@ use super::*;
 use crate::appearance::{self, Appearance, Colours, Frame, Glass, Metrics, SCHEMES};
 use enzui_core::theme_file::ThemeDocument;
 use enzui_theme::EnzThemeMode;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 #[derive(Clone, Debug)]
@@ -84,7 +85,9 @@ fn ac(command: AppearanceCommand) -> Message {
 }
 
 /// The popup's width beside the tab strip.
-const PANEL_WIDTH: f32 = 288.0;
+fn panel_width() -> f32 {
+    ui_px(288.0)
+}
 /// The swatch that gives the colours back to the desktop: no hue of its own.
 const DESKTOP_SWATCH: iced::Color = iced::Color::from_rgb8(0x8e, 0x8e, 0x93);
 
@@ -550,7 +553,7 @@ impl App {
             enzui_core::placement::Alignment::Start
         })
         .anchor(self.appearance_anchor())
-        .width(PANEL_WIDTH)
+        .width(panel_width())
         .padding(0.0)
         .label("Appearance")
         .scope(iced::advanced::widget::Id::new("browser-popover-Theme"))
@@ -616,7 +619,7 @@ impl App {
         let state = &self.browser.appearance;
         let values = &state.values;
         let muted = self.look().palette.text_muted;
-        let caption = move |label: &'static str| text(label).size(11).color(muted);
+        let caption = move |label: &'static str| text(label).size(ui_px(11.0)).color(muted);
         // A pill of choices: a rounded track with the chosen cell raised on it.
         let pills = SwitcherPolicy {
             label_weight: enzui_widgets::tab_pill::TabLabelWeight::AlwaysRegular,
@@ -661,7 +664,7 @@ impl App {
                       shown: String,
                       change: fn(f32) -> AppearanceCommand| {
             row![
-                text(label).size(12).width(62),
+                text(label).size(ui_px(12.0)).width(ui_px(62.0)),
                 enzui_widgets::slider::enz_slider(low..=high, value, move |value| {
                     ac(change(value))
                 })
@@ -674,9 +677,9 @@ impl App {
                 .aria_label(label)
                 .into_element(),
                 text(shown)
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(muted)
-                    .width(38)
+                    .width(ui_px(38.0))
                     .align_x(iced::alignment::Horizontal::Right),
             ]
             .spacing(8)
@@ -840,7 +843,7 @@ impl App {
                     ));
                 }
                 if !desktop.is_empty() {
-                    window = window.push(text(desktop).size(11).color(muted));
+                    window = window.push(text(desktop).size(ui_px(11.0)).color(muted));
                 }
             }
             Frame::Solid => {}
@@ -849,9 +852,9 @@ impl App {
             // The compositor rounds the window: there is nothing here to
             // choose.
             Some(rounding) => row![
-                text("Corners").size(12).width(62),
+                text("Corners").size(ui_px(12.0)).width(ui_px(62.0)),
                 text(format!("Set by the desktop: {:.0} px", rounding.radius))
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(muted),
             ]
             .spacing(8)
@@ -930,7 +933,7 @@ impl App {
 
         let header = row![
             glyph("palette", 15.),
-            text("Appearance").size(14),
+            text("Appearance").size(ui_px(14.0)),
             Space::new().width(Length::Fill),
             enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 "rotate-ccw",
@@ -969,7 +972,7 @@ impl App {
         }
         let mut body = body.push(sizes);
         if !state.notice.is_empty() {
-            body = body.push(text(state.notice.clone()).size(11).color(muted));
+            body = body.push(text(state.notice.clone()).size(ui_px(11.0)).color(muted));
         }
         enzui_widgets::scroll_view::enz_scrollable(container(body).padding(12).width(Length::Fill))
             .height(Length::Shrink.max((self.browser.viewport.height - 96.).clamp(160., 780.)))
@@ -980,7 +983,7 @@ impl App {
     pub(crate) fn appearance_dialog(&self) -> Element<'_, Message> {
         let radius = self.window_radius().min(18.0);
         container(self.appearance_panel())
-            .width((self.browser.viewport.width - 24.).clamp(240., PANEL_WIDTH + 12.))
+            .width((self.browser.viewport.width - 24.).clamp(240., panel_width() + 12.))
             .style(move |theme| {
                 let p = palette(theme);
                 container::Style {

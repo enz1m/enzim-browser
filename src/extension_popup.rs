@@ -1,6 +1,7 @@
 //! The browser owns presentation, focus and dispatch. A snapshot belongs to
 //! exactly one opening, one installed policy, one tab and one document.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 #[path = "extension_actions.rs"]
 pub(crate) mod actions_ui;
 #[path = "extension_surface.rs"]
@@ -248,7 +249,7 @@ impl App {
                 .into_element(),
             );
             if count != 0 {
-                icons = icons.push(text(count.min(99).to_string()).size(11));
+                icons = icons.push(text(count.min(99).to_string()).size(ui_px(11.0)));
             }
         }
         icons.into()

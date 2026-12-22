@@ -1,6 +1,7 @@
 //! Closing a tab or a window whose page may object with a `beforeunload` question.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::page::{PageEvent, ScriptDialogKind};
 use enzui_widgets::title_bar_gesture::WindowCommand;
 use iced::widget::{Space, column, row, text};
@@ -159,7 +160,7 @@ impl App {
         };
         column![
             heading("download", title, String::new()),
-            text(detail).size(14),
+            text(detail).size(ui_px(14.0)),
             row![
                 Space::new().width(Length::Fill),
                 action("Stop and close", "x", Command::StopDownloads),

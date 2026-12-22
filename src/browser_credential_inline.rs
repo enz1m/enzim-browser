@@ -1,10 +1,11 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row};
 fn login_choice<'a>(label: &str, source: &str, action: CredentialCommand) -> Element<'a, Message> {
     let content = row![
         enzui_widgets::icon::enz_icon("user-round").size(16.),
         column![
-            text(label.to_owned()).size(14),
+            text(label.to_owned()).size(ui_px(14.0)),
             enzui_widgets::enz_text::enz_text(source.to_owned())
                 .size_px(12.)
                 .tone(enzui_widgets::enz_text::TextTone::Muted)
@@ -217,7 +218,7 @@ impl App {
         let mut body = column![
             row![
                 enzui_widgets::icon::enz_icon("key-round").size(14.),
-                text(crate::i18n::tr("browser-saved-passwords")).size(12)
+                text(crate::i18n::tr("browser-saved-passwords")).size(ui_px(12.0))
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)

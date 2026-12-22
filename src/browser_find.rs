@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 impl App {
     /// Below this content width the find field sits above its controls.
@@ -20,7 +21,7 @@ impl App {
         .responsive(false)
         .into_element();
         let controls = row![
-            text(self.browser.find_status.clone()).size(12),
+            text(self.browser.find_status.clone()).size(ui_px(12.0)),
             Space::new().width(Length::Fill),
             enzui_widgets::button::enz_button("Aa", c(Command::FindCase))
                 .aria_label(if self.browser.find_case {

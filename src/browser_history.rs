@@ -1,5 +1,6 @@
 use super::*;
 use crate::history::Range;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 impl App {
@@ -43,7 +44,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-this-window-does-not-keep-browsing-history"
                     ))
-                    .size(20)
+                    .size(ui_px(20.0))
                     .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold
@@ -51,7 +52,7 @@ impl App {
                     text(crate::i18n::tr(
                         "browser-pages-from-private-windows-are-never-added-to-yo"
                     ))
-                    .size(14)
+                    .size(ui_px(14.0))
                 ]
                 .spacing(12)
                 .into(),
@@ -79,7 +80,7 @@ impl App {
         )
         .id_prefix("history-range")
         .aria_label(crate::i18n::tr("browser-history-time-range"))
-        .width(180)
+        .width(ui_px(180.0))
         .into_element();
         let clear = enzui_widgets::button::enz_button(
             if self.browser.history_filter.trim().is_empty()
@@ -114,12 +115,13 @@ impl App {
                         } else {
                             "No matching visits"
                         })
-                        .size(20)
+                        .size(ui_px(20.0))
                         .font(enzui_theme::text_defaults::font(
                             enzui_theme::FontRole::Ui,
                             enzui_theme::WeightRung::Semibold
                         )),
-                        text(crate::i18n::tr("browser-try-another-time-range-or-search")).size(13)
+                        text(crate::i18n::tr("browser-try-another-time-range-or-search"))
+                            .size(ui_px(13.0))
                     ]
                     .spacing(16)
                     .align_x(iced::Alignment::Center),
@@ -132,23 +134,23 @@ impl App {
         for visit in &self.browser.history_matches {
             let label = visit.date_label();
             if label != date {
-                body = body.push(
-                    container(text(label.clone()).size(12)).padding(iced::Padding {
+                body = body.push(container(text(label.clone()).size(ui_px(12.0))).padding(
+                    iced::Padding {
                         top: 16.0,
                         right: 0.0,
                         bottom: 0.0,
                         left: 0.0,
-                    }),
-                );
+                    },
+                ));
                 date = label;
             }
             let label = column![
                 text(visit.title.clone())
-                    .size(14)
+                    .size(ui_px(14.0))
                     .wrapping(iced::widget::text::Wrapping::None)
                     .ellipsis(iced::widget::text::Ellipsis::End),
                 text(visit.url.clone())
-                    .size(12)
+                    .size(ui_px(12.0))
                     .wrapping(iced::widget::text::Wrapping::None)
                     .ellipsis(iced::widget::text::Ellipsis::End),
             ]
@@ -156,7 +158,9 @@ impl App {
             .width(Length::Fill);
             let open = enzui_widgets::focus_button::focus_button(
                 row![
-                    text(visit.time_label()).size(11).width(42),
+                    text(visit.time_label())
+                        .size(ui_px(11.0))
+                        .width(ui_px(42.0)),
                     self.site_icon(&visit.url, 18),
                     label
                 ]
@@ -216,7 +220,7 @@ impl App {
                         self.browser.history_page + 1,
                         self.browser.history_total.div_ceil(100)
                     ))
-                    .size(13),
+                    .size(ui_px(13.0)),
                     enzui_widgets::toolbar_icon::enz_toolbar_icon(
                         "chevron-right",
                         c(Command::HistoryPage(1))
@@ -257,7 +261,7 @@ impl App {
         };
         container(column![
             heading("trash-2","Clear browsing history",scope),
-            text(format!("Remove {count} matching visits? Bookmarks and website sign-ins will stay saved.")).size(14),
+            text(format!("Remove {count} matching visits? Bookmarks and website sign-ins will stay saved.")).size(ui_px(14.0)),
             row![Space::new().width(Length::Fill),action("Cancel","x",Command::Dismiss),
                 enzui_widgets::button::enz_button(crate::i18n::tr("browser-clear-visits"),c(Command::HistoryClearConfirm)).icon("trash-2")
                     .kind(enzui_widgets::button::ButtonKind::Destructive).into_element()

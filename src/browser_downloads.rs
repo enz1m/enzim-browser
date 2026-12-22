@@ -1,5 +1,6 @@
 use super::*;
 use enzui_core::download::Phase;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 #[derive(Debug, Clone)]
 pub(crate) enum DownloadCommand {
@@ -589,11 +590,11 @@ impl App {
             (active, 0) => format!("{active} downloading"),
             (active, paused) => format!("{active} downloading · {paused} paused"),
         };
-        let mut title = column![text(crate::i18n::tr("browser-downloads")).size(16)]
+        let mut title = column![text(crate::i18n::tr("browser-downloads")).size(ui_px(16.0))]
             .spacing(3)
             .width(Length::Fill);
         if !summary.is_empty() {
-            title = title.push(text(summary).size(11).color(p.text_muted));
+            title = title.push(text(summary).size(ui_px(11.0)).color(p.text_muted));
         }
         let header = row![
             glyph("download", 17.),
@@ -645,7 +646,7 @@ impl App {
                     16.
                 ),
                 text(entry.name.clone())
-                    .size(13)
+                    .size(ui_px(13.0))
                     .font(iced::Font {
                         weight: iced::font::Weight::Semibold,
                         ..Default::default()
@@ -659,7 +660,7 @@ impl App {
             let mut info = column![
                 name,
                 text(status)
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(if phase == Phase::Failed {
                         p.danger
                     } else {
@@ -683,7 +684,7 @@ impl App {
                         text(crate::i18n::tr(
                             "browser-can-run-programs-open-only-if-you-trust-its-sour"
                         ))
-                        .size(11)
+                        .size(ui_px(11.0))
                         .color(p.text_muted)
                         .width(Length::Fill),
                     ]
@@ -783,9 +784,9 @@ impl App {
             body = body.push(
                 container(
                     column![
-                        text(crate::i18n::tr("browser-no-downloads-yet")).size(14),
+                        text(crate::i18n::tr("browser-no-downloads-yet")).size(ui_px(14.0)),
                         text(crate::i18n::tr("browser-downloaded-files-will-appear-here"))
-                            .size(12)
+                            .size(ui_px(12.0))
                             .color(p.text_muted)
                     ]
                     .spacing(6),
