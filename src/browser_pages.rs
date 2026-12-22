@@ -1004,12 +1004,12 @@ impl App {
         .align_y(iced::Alignment::Center);
         let body = column![
             header,
-            field(
-                "Group name",
-                &group.name,
-                |name| c(Command::GroupName(name)),
-                "group-name"
-            ),
+            enzui_widgets::text_field::enz_text_field("", "Group name", &group.name, |name| {
+                c(Command::GroupName(name))
+            })
+            .id(iced::widget::Id::new("group-name"))
+            .on_submit(c(Command::Dismiss))
+            .into_element(),
             column![
                 text(crate::i18n::tr("browser-color")).size(12),
                 container(colors).center_x(Length::Fill)

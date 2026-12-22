@@ -1935,7 +1935,7 @@ impl App {
                 });
                 self.browser.normalize_tab_order();
                 self.browser.panel = crate::browser::Panel::Group(g);
-                task = focus("group-name");
+                task = focus_and_select("group-name");
             }
             Group(i) => {
                 let mut order = self.browser.strip_order();
@@ -1964,7 +1964,7 @@ impl App {
                 order.insert(at.min(order.len()), TabStripEntry::Group(g));
                 self.browser.saved.tab_order = order;
                 self.browser.panel = crate::browser::Panel::Group(g);
-                task = focus("group-name");
+                task = focus_and_select("group-name");
             }
             GroupName(name) => {
                 if let crate::browser::Panel::Group(g) = self.browser.panel {
