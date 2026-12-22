@@ -2,6 +2,8 @@
 
 use super::*;
 use enzui_webkit::page::{PageEvent, ScriptDialogKind};
+use enzui_widgets::title_bar_gesture::WindowCommand;
+use iced::widget::{Space, column, row, text};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -13,6 +15,8 @@ const PATIENCE: Duration = Duration::from_secs(2);
 pub(crate) struct Leaving {
     tabs: BTreeMap<u64, Instant>,
     pub(super) window: Option<BTreeMap<u64, Instant>>,
+    /// The person agreed to stop the downloads that are still running.
+    stop_downloads: bool,
 }
 
 impl Leaving {
@@ -81,6 +85,10 @@ impl App {
         if self.browser.leaving.window.is_some() {
             return Some(self.close_unanswered());
         }
+        if !self.browser.leaving.stop_downloads && self.browser.downloads.running() > 0 {
+            self.browser.panel = Panel::StopDownloads;
+            return Some(Task::none());
+        }
         let mut waiting = BTreeMap::new();
         for index in 0..self.browser.saved.tabs.len() {
             if self.ask_page(index) {
@@ -131,6 +139,38 @@ impl App {
         )
     }
 
+    pub(super) fn stop_downloads(&mut self) -> Task<Message> {
+        self.browser.leaving.stop_downloads = true;
+        self.browser.panel = Panel::None;
+        Task::done(c(Command::Window(WindowCommand::Close)))
+    }
+
+    pub(super) fn stop_downloads_view(&self) -> Element<'_, Message> {
+        let running = self.browser.downloads.running();
+        let title = if running == 1 {
+            "Stop the download?".to_owned()
+        } else {
+            format!("Stop {running} downloads?")
+        };
+        let detail = if self.browser.private {
+            "What was downloaded will be lost."
+        } else {
+            "What was downloaded will be lost. You can retry it later."
+        };
+        column![
+            heading("download", title, String::new()),
+            text(detail).size(14),
+            row![
+                Space::new().width(Length::Fill),
+                action("Stop and close", "x", Command::StopDownloads),
+                primary("Keep downloading", "download", Command::Dismiss),
+            ]
+            .spacing(8),
+        ]
+        .spacing(10)
+        .into()
+    }
+
     /// Takes a page's agreement to a close the person asked for.
     pub(super) fn page_agreed_to_close(&mut self, key: u64) -> Option<Task<Message>> {
         if let Some(waiting) = &mut self.browser.leaving.window
@@ -153,6 +193,7 @@ impl App {
         let leaving = &mut self.browser.leaving;
         if !leave {
             leaving.window = None;
+            leaving.stop_downloads = false;
             if let Some(key) = tab {
                 leaving.tabs.remove(&key);
             }

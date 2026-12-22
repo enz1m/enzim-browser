@@ -387,6 +387,7 @@ impl Windows {
             Event::Close(id) => {
                 let regular = self.apps.get(&id).is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
+                let mut stopped = Vec::new();
                 if let Some(mut app) = self.apps.remove(&id) {
                     for entry in app
                         .browser
@@ -400,6 +401,8 @@ impl Windows {
                         }
                     }
                     app.browser.save();
+                    stopped = app.browser.downloads.archive();
+                    stopped.retain(|download| download.stopped.is_some());
                     if let Some(shutdown) = app.browser.desktop_notifications.shutdown() {
                         self.retiring_notifications += 1;
                         retire = shutdown.map(|()| Event::NotificationsRetired);
@@ -432,6 +435,9 @@ impl Windows {
                 if regular
                     && let Some(app) = self.apps.values_mut().find(|app| !app.browser.private)
                 {
+                    for download in &stopped {
+                        app.browser.downloads.restore(download);
+                    }
                     app.browser.save();
                 }
                 if self.local_claims.remove(&id).is_some() {

@@ -224,6 +224,8 @@ pub(crate) enum Command {
     AskClose(usize),
     /// Closes what waits for pages that have not answered in time.
     CloseUnanswered,
+    /// Stops the running downloads and goes on closing the window.
+    StopDownloads,
     /// Every page agreed to the window closing.
     CloseWindow,
     Pin(usize),
@@ -316,6 +318,7 @@ pub(crate) enum Panel {
     Find,
     Group(usize),
     HistoryClear,
+    StopDownloads,
     ContainerDelete,
     CookieClear,
     /// Cookies and site data, opened from Settings.
@@ -1417,6 +1420,7 @@ impl App {
                 self.browser.panel = crate::browser::Panel::None;
             }
             CloseActive => return self.browser_command(AskClose(self.browser.saved.active)),
+            StopDownloads => return self.stop_downloads(),
             AskClose(index) => return self.ask_close_tab(index),
             CloseUnanswered => return self.close_unanswered(),
             Cycle(back) => {
@@ -4247,6 +4251,7 @@ impl App {
                     body = body.push(view);
                 }
             }
+            Panel::StopDownloads => body = body.push(self.stop_downloads_view()),
             Panel::SignIn => {
                 if let Some(view) = self.sign_in_view() {
                     body = body.push(view);
@@ -4908,6 +4913,7 @@ impl App {
                 Panel::Cookies => Some(self.cookies_dialog()),
                 Panel::ContainerDelete => Some(self.container_editor(true)),
                 Panel::Script
+                | Panel::StopDownloads
                 | Panel::SignIn
                 | Panel::BookmarkEdit
                 | Panel::Color

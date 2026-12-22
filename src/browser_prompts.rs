@@ -248,6 +248,7 @@ impl App {
                     let accept = !self.leave_question_open();
                     return self.browser_command(Command::AnswerDialog(accept));
                 }
+                Panel::StopDownloads => self.browser.panel = Panel::None,
                 Panel::SignIn => return self.prompt_command(PromptCommand::SignIn(true)),
                 Panel::Options => {
                     if let Some(index) = self.browser.option_highlight {

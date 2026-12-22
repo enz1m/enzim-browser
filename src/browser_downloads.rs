@@ -458,6 +458,12 @@ impl App {
                 );
             }
             DownloadCommand::Cancel(id) | DownloadCommand::Retry(id) => {
+                let open_page = std::iter::once(&self.webview)
+                    .chain(self.browser.sleeping.iter().flatten().map(|tab| &tab.host))
+                    .find_map(|host| {
+                        let host = host.borrow();
+                        host.live_view.filter(|_| host.native.is_some())
+                    });
                 let Some(entry) = self.browser.downloads.entries.iter_mut().find(|e| {
                     e.model.id.0 == id
                         && (!e.pending
@@ -468,6 +474,19 @@ impl App {
                     return Task::none();
                 };
                 let retry = matches!(command, DownloadCommand::Retry(_));
+                // An earlier run's page is gone; any open page can fetch the address.
+                if retry && entry.owner.is_none() {
+                    entry.owner = open_page;
+                }
+                if retry && entry.owner.is_none() && entry.network_source() {
+                    let url = entry.url.clone();
+                    entry.error.clear();
+                    entry.model.retry();
+                    entry.pending = true;
+                    entry.retrying = true;
+                    self.new_tab(url);
+                    return Task::none();
+                }
                 if !retry {
                     entry.open_when_finished = false;
                 }

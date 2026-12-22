@@ -159,6 +159,9 @@ pub(crate) struct Archive {
     pub(crate) source: String,
     #[serde(default)]
     pub(crate) date: i64,
+    /// Where to fetch a download from that was stopped before it was whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) stopped: Option<String>,
 }
 /// Where a download is kept once it is whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -336,23 +339,53 @@ impl Store {
     pub(crate) fn from_archive(archive: &[Archive]) -> Self {
         let mut store = Self::default();
         for saved in archive.iter().rev().take(100).rev() {
-            store.completed(saved.path.clone(), saved.bytes, saved.source.clone());
-            if let Some(entry) = store.entries.last_mut() {
-                entry.date = saved.date;
-            }
+            store.restore(saved);
         }
         store
+    }
+    pub(crate) fn restore(&mut self, saved: &Archive) {
+        if let Some(url) = &saved.stopped {
+            let mut entry = self.fresh(None, url.clone());
+            entry.name = file_name(&saved.path);
+            entry.source.clone_from(&saved.source);
+            entry.error = "Stopped when the browser closed.".into();
+            entry.model.finish(entry.model.attempt, Phase::Cancelled);
+            self.entries.push(entry);
+            self.trim();
+        } else {
+            self.completed(saved.path.clone(), saved.bytes, saved.source.clone());
+        }
+        if let Some(entry) = self.entries.last_mut() {
+            entry.date = saved.date;
+        }
+    }
+    /// The downloads that closing the window would cut short.
+    pub(crate) fn running(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.active() && entry.model.phase != Phase::Paused && !entry.viewed)
+            .count()
     }
     pub(crate) fn archive(&self) -> Vec<Archive> {
         self.entries
             .iter()
-            .filter(|e| e.model.phase == Phase::Complete && !e.viewed)
+            .filter(|e| !e.viewed)
             .filter_map(|e| {
+                let complete = e.model.phase == Phase::Complete;
+                let stopped = e.active() || e.owner.is_none();
+                if !complete && !(stopped && e.network_source()) {
+                    return None;
+                }
                 Some(Archive {
-                    path: e.path.clone()?,
+                    path: if complete {
+                        e.path.clone()?
+                    } else {
+                        e.name.clone().into()
+                    },
                     bytes: e.model.received,
                     source: e.source.clone(),
                     date: e.date,
+                    stopped: (!complete).then(|| e.url.clone()),
                 })
             })
             .collect()
@@ -520,12 +553,16 @@ impl Store {
                 {
                     return false;
                 }
-                let retry = self
-                    .entries
-                    .iter()
-                    .position(|e| e.owner == Some(owner) && e.retrying && e.url == url.as_str());
+                let retry = self.entries.iter().position(|e| {
+                    e.owner.is_none_or(|known| known == owner)
+                        && e.retrying
+                        && e.url == url.as_str()
+                });
                 let mut entry = match retry {
-                    Some(at) => self.entries.remove(at),
+                    Some(at) => Entry {
+                        owner: Some(owner),
+                        ..self.entries.remove(at)
+                    },
                     None => self.fresh(Some(owner), url.as_str().into()),
                 };
                 entry.requested |= self.claim_saving(url.as_str());
@@ -916,6 +953,33 @@ pub(crate) fn assemble_download(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_cut_short_is_listed_again_and_can_be_retried() {
+        let url = enzui_webkit::web::PolicyUrl::new("https://example.com/disc.iso");
+        let mut router = enzui_webkit::web::ViewRouter::new();
+        let mut before = Store::default();
+        let request = |id| PageEvent::DownloadRequested {
+            id: PageRequestId::new(id),
+            url: url.clone(),
+        };
+        before.accept(router.create(1), &request(1));
+        assert_eq!(before.running(), 1);
+
+        let saved = serde_json::to_string(&before.archive()).expect("archive");
+        let mut after = Store::from_archive(&serde_json::from_str::<Vec<_>>(&saved).expect("read"));
+        assert_eq!(after.running(), 0);
+        assert_eq!(after.entries[0].name, "disc.iso");
+        assert_eq!(after.entries[0].model.phase, Phase::Cancelled);
+        assert_eq!(after.archive().len(), 1, "still listed the time after");
+
+        after.entries[0].model.retry();
+        after.entries[0].retrying = true;
+        after.accept(router.create(2), &request(2));
+        assert_eq!(after.entries.len(), 1);
+        assert_eq!(after.running(), 1);
+    }
+
     #[test]
     fn downloads_match_native_identity_with_owner_and_terminal_progress_cannot_reopen_files() {
         let mut store = Store::default();
