@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.55" date="2026-12-22">
+      <description><p>Find in page shows which match you are on and highlights it. The Downloads button and the appearance menu open and close reliably. The menu is wider, and selected settings are easier to see.</p></description>
+    </release>
     <release version="0.1.54" date="2026-12-20"><description><p>Open About in Settings to see the app version, licence, website and source code.</p></description></release>
     <release version="0.1.53" date="2026-12-20"><description><p>Clear page searches and filters with the new clear button or Escape.</p></description></release>
     <release version="0.1.52" date="2026-12-20"><description><p>Follow desktop appearance on web pages, improve web font matching and use ChatGPT or enzimOS models in Assistant.</p></description></release>

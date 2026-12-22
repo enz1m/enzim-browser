@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.55 — 2026-12-22
+
+- Find in page shows which match you are on and highlights it.
+- The Downloads button and the appearance menu open and close reliably.
+- The menu is wider, and selected settings are easier to see.
+
 ## 0.1.54
 
 - Open About in Settings to see the app version, licence, website and source code.

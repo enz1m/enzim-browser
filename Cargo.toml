@@ -1,7 +1,7 @@
 [package]
 repository = "https://github.com/enz1m/enzim-browser"
 name = "enzim-browser"
-version = "0.1.54"
+version = "0.1.55"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
