@@ -25,6 +25,8 @@ pub(crate) enum Event {
     Opened(window::Id),
     InitialScale(window::Id, f32),
     Rescaled(window::Id, f32),
+    /// The person asked to close a window; its pages may object.
+    AskClose(window::Id),
     Close(window::Id),
     NativeReady,
     NotificationsRetired,
@@ -378,6 +380,10 @@ impl Windows {
                     Task::none()
                 }
             }
+            Event::AskClose(id) => match self.apps.get_mut(&id).and_then(App::ask_close_window) {
+                Some(waiting) => waiting.map(move |message| Event::App(id, message)),
+                None => self.update(Event::Close(id)),
+            },
             Event::Close(id) => {
                 let regular = self.apps.get(&id).is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
@@ -454,7 +460,10 @@ impl Windows {
                     crate::browser::Command::Exit
                     | crate::browser::Command::Window(WindowCommand::Close),
                 ),
-            ) => self.update(Event::Close(id)),
+            ) => self.update(Event::AskClose(id)),
+            Event::App(id, Message::Chrome(crate::browser::Command::CloseWindow)) => {
+                self.update(Event::Close(id))
+            }
             Event::App(id, message) => {
                 let completed_welcome =
                     matches!(
@@ -835,7 +844,7 @@ impl Windows {
                         .map_or_else(Subscription::none, |instance| {
                             instance.subscription(|_| Event::Launched)
                         }),
-                    window::close_requests().map(Event::Close),
+                    window::close_requests().map(Event::AskClose),
                     window::events().filter_map(|(id, event)| match event {
                         window::Event::Rescaled(scale) => Some(Event::Rescaled(id, scale)),
                         _ => None,

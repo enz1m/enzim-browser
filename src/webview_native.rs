@@ -136,6 +136,8 @@ pub(crate) enum BrowserAction {
     Back,
     Forward,
     Reload,
+    /// Asks the page whether it may be closed; `CloseRequested` says yes.
+    TryClose,
     Zoom(f64),
     Find(String, bool),
     FindFinish,
@@ -4866,6 +4868,31 @@ mod real {
                                 .memory_protected = pinned;
                             return true;
                         }
+                        // A discarded page has nothing left to ask.
+                        Command::Browse {
+                            view,
+                            action: super::BrowserAction::TryClose,
+                        } => {
+                            push_update(
+                                &self.updates,
+                                NativeUpdate {
+                                    page_events: vec![
+                                        enzui_webkit::page::PageEvent::CloseRequested,
+                                    ],
+                                    view,
+                                    report: None,
+                                    metadata: None,
+                                    frame: None,
+                                    gpu_frame: None,
+                                    tab_reply: None,
+                                    view_focused: None,
+                                    error: None,
+                                    clipboard: None,
+                                    selection: None,
+                                },
+                            );
+                            return true;
+                        }
                         cmd => {
                             resuming = Some(SeqCmd {
                                 seq: command.seq,
@@ -5093,6 +5120,10 @@ mod real {
                             super::BrowserAction::Back => worker.session.go_back(),
                             super::BrowserAction::Forward => worker.session.go_forward(),
                             super::BrowserAction::Reload => worker.session.reload(false),
+                            super::BrowserAction::TryClose => {
+                                worker.session.try_close();
+                                Ok(())
+                            }
                             super::BrowserAction::ReloadFresh => worker.session.reload(true),
                             super::BrowserAction::Mute(muted) => {
                                 worker.session.set_muted(muted);

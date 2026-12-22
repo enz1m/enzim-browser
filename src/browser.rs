@@ -99,6 +99,8 @@ use preferences::PreferenceCommand;
 #[path = "browser_print.rs"]
 pub(crate) mod print;
 use print::PrintCommand;
+#[path = "browser_leaving.rs"]
+mod leaving;
 #[path = "browser_prompts.rs"]
 pub(crate) mod prompts;
 use prompts::PromptCommand;
@@ -218,6 +220,12 @@ pub(crate) enum Command {
     AddressSuggestionsDismiss,
     Select(usize),
     Close(usize),
+    /// Closes a tab once its page agrees.
+    AskClose(usize),
+    /// Closes what waits for pages that have not answered in time.
+    CloseUnanswered,
+    /// Every page agreed to the window closing.
+    CloseWindow,
     Pin(usize),
     Panel(Panel),
     Layout(Layout),
@@ -667,6 +675,7 @@ pub(crate) struct Browser {
     pub(crate) prompt_tab: Option<u64>,
     /// The script dialog that has been drawn, and when.
     pub(crate) dialog_shown: Option<(enzui_webkit::page::PageRequestId, std::time::Instant)>,
+    pub(crate) leaving: leaving::Leaving,
     pub(crate) pdf: Option<crate::pdf::Page>,
     pub(crate) downloads: crate::downloads::Store,
     pub(crate) download_hosts: Vec<RefCell<WebViewService>>,
@@ -870,6 +879,7 @@ impl Browser {
             sign_in: None,
             option_highlight: None,
             prompt_tab: None,
+            leaving: leaving::Leaving::default(),
             dialog_shown: None,
             fullscreen: fullscreen::Fullscreen::default(),
             print_pending: false,
@@ -1388,6 +1398,9 @@ impl App {
             PromptText(text) => self.browser.prompt = text,
             AnswerDialog(accept) => {
                 if let Some(dialog) = self.browser.dialog.take() {
+                    if dialog.kind == enzui_webkit::page::ScriptDialogKind::BeforeUnload {
+                        task = self.leave_answered(self.browser.prompt_tab, accept);
+                    }
                     let answer = if !accept {
                         enzui_webkit::page::ScriptDialogAnswer::Dismiss
                     } else if matches!(
@@ -1403,7 +1416,9 @@ impl App {
                 self.browser.prompt_tab = None;
                 self.browser.panel = crate::browser::Panel::None;
             }
-            CloseActive => return self.browser_command(Close(self.browser.saved.active)),
+            CloseActive => return self.browser_command(AskClose(self.browser.saved.active)),
+            AskClose(index) => return self.ask_close_tab(index),
+            CloseUnanswered => return self.close_unanswered(),
             Cycle(back) => {
                 let n = self.browser.saved.tabs.len();
                 let i = (self.browser.saved.active + if back { n - 1 } else { 1 }) % n;
@@ -1838,7 +1853,7 @@ impl App {
                     iced::window::latest().and_then(iced::window::toggle_maximize)
                 }
             }
-            Exit => {
+            Exit | CloseWindow => {
                 self.browser.save();
                 task = iced::exit();
             }
@@ -2516,6 +2531,9 @@ impl App {
         for key in background_closing {
             let task = self.popup_close_requested(key);
             self.pending_tasks.push(task);
+        }
+        if self.show_leave_question() {
+            return;
         }
         // A window opened from a tab behind comes to the front like any
         // other; the tab on show is then another, and is read next time.
@@ -3417,7 +3435,7 @@ fn tab_context_items(
         I::separator(),
         I::submenu("Open in container", containers).icon("container"),
         I::separator(),
-        I::command(Command::Close(index), "Close tab").enabled(!tab.pinned),
+        I::command(Command::AskClose(index), "Close tab").enabled(!tab.pinned),
         I::command(
             Command::Action(ActionCommand::CloseOthers(index)),
             "Close other tabs",
@@ -3527,7 +3545,7 @@ fn command_icon(command: &Command) -> &'static str {
         Action(ActionCommand::Reader) => "book-open",
         Extension(extensions_ui::ExtensionCommand::ReviewResource { tool, .. }) => tool.icon(),
         Extension(extensions_ui::ExtensionCommand::PickLogin(..)) => "key-round",
-        Close(_) | CloseActive => "x",
+        Close(_) | AskClose(_) | CloseActive => "x",
         Pin(_) => "pin",
         Duplicate(_) => "copy",
         Group(_) | AssignGroup(_, _) | NewGroup => "folder-plus",

@@ -406,7 +406,7 @@ impl App {
         for index in (0..self.browser.saved.tabs.len()).rev() {
             // Closing leaves a pinned tab where it is.
             if doomed(index) {
-                tasks.push(self.browser_command(Command::Close(index)));
+                tasks.push(self.browser_command(Command::AskClose(index)));
             }
         }
         Task::batch(tasks)

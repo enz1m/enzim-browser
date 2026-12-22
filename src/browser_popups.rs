@@ -201,11 +201,12 @@ impl App {
     /// A page asked to close its window. Only a window a page opened may be
     /// closed by a page; its opener comes back to the front.
     pub(super) fn popup_close_requested(&mut self, key: u64) -> Task<Message> {
+        if let Some(task) = self.page_agreed_to_close(key) {
+            return task;
+        }
         // A popup window holds only the window the page opened.
         if self.popup_window && self.browser.saved.tabs.iter().any(|tab| tab.key == key) {
-            return Task::done(c(Command::Window(
-                enzui_widgets::title_bar_gesture::WindowCommand::Close,
-            )));
+            return Task::done(c(Command::CloseWindow));
         }
         let Some(opener) = self.browser.popup_openers.remove(&key) else {
             return Task::none();

@@ -897,7 +897,7 @@ impl App {
                     if icons {
                         enzui_widgets::focus_button::focus_button(
                             container(glyph("x", 8.)).center_x(12).center_y(12),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                         )
                         .width(12)
                         .height(12)
@@ -943,7 +943,7 @@ impl App {
                     } else if top {
                         enzui_widgets::focus_button::focus_button(
                             container(glyph("x", 8.)).center_x(12).center_y(12),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                         )
                         .id(iced::widget::Id::from(format!("tab-close-{}", tab.key)))
                         .semantics(
@@ -983,7 +983,7 @@ impl App {
                         ink_icon(
                             "x",
                             &format!("Close {}", tab.title),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                             24.0,
                             12.0,
                         )
@@ -1177,7 +1177,7 @@ impl App {
             .height(row_height)
             .into_element();
         iced::widget::mouse_area(cell)
-            .on_middle_press(c(Command::Close(i)))
+            .on_middle_press(c(Command::AskClose(i)))
             .into()
     }
     pub(super) fn visible_tab_drop(

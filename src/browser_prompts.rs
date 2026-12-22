@@ -243,7 +243,11 @@ impl App {
         match command {
             PromptCommand::Confirm => match self.browser.panel {
                 Panel::Script if self.dialog_unseen() => {}
-                Panel::Script => return self.browser_command(Command::AnswerDialog(true)),
+                // Enter never leaves a page with unsaved changes.
+                Panel::Script => {
+                    let accept = !self.leave_question_open();
+                    return self.browser_command(Command::AnswerDialog(accept));
+                }
                 Panel::SignIn => return self.prompt_command(PromptCommand::SignIn(true)),
                 Panel::Options => {
                     if let Some(index) = self.browser.option_highlight {
@@ -424,7 +428,8 @@ impl App {
         let dialog = self.browser.dialog.as_ref()?;
         let site = site_name(&self.browser.saved.tabs[self.browser.saved.active].url);
         let mut body = column![].spacing(10);
-        let (decline, accept) = match &dialog.kind {
+        // The other answer, and the one Enter gives.
+        let (other, main) = match &dialog.kind {
             // What a page says as it is left is not shown: a page could say
             // anything to keep the person on it.
             ScriptDialogKind::BeforeUnload => {
@@ -433,7 +438,7 @@ impl App {
                     .push(
                         text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved")).size(14),
                     );
-                (Some(("Stay", "x")), ("Leave", "log-out"))
+                (Some(("Leave", "log-out", true)), ("Stay", "x", false))
             }
             kind => {
                 // The engine does not say which frame asked; an embedded frame
@@ -454,15 +459,16 @@ impl App {
                     ));
                 }
                 // An alert only tells; there is nothing to decline.
-                let decline = (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
-                (decline, ("OK", "check"))
+                let decline =
+                    (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x", false));
+                (decline, ("OK", "check", true))
             }
         };
         let mut actions = row![Space::new().width(Length::Fill)].spacing(8);
-        if let Some((label, glyph)) = decline {
-            actions = actions.push(action(label, glyph, Command::AnswerDialog(false)));
+        if let Some((label, glyph, answer)) = other {
+            actions = actions.push(action(label, glyph, Command::AnswerDialog(answer)));
         }
-        actions = actions.push(primary(accept.0, accept.1, Command::AnswerDialog(true)));
+        actions = actions.push(primary(main.0, main.1, Command::AnswerDialog(main.2)));
         let id = dialog.id;
         Some(
             iced::widget::sensor(body.push(actions))
@@ -619,6 +625,47 @@ mod tests {
         assert_eq!(app.browser.prompt_tab, None);
         assert_eq!(app.browser.panel, Panel::None);
         assert_eq!(waiting_dialogs(&app.webview), 0);
+    }
+
+    #[test]
+    fn a_page_behind_that_objects_keeps_the_window_open() {
+        let mut app = two_tabs();
+        let [silent, behind] = [0, 1].map(|index| app.browser.saved.tabs[index].key);
+        let now = std::time::Instant::now();
+        let waiting = Some([(silent, now - READING_TIME * 6), (behind, now)].into());
+        app.browser.leaving.window.clone_from(&waiting);
+        app.browser.sleeping[1]
+            .as_ref()
+            .unwrap()
+            .host
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::ScriptDialog(ScriptDialogRequest {
+                id: PageRequestId::new(9),
+                kind: ScriptDialogKind::BeforeUnload,
+                message: String::new(),
+            }));
+        app.sync_browser();
+        app.sync_browser();
+        assert_eq!(app.browser.saved.active, 1);
+        assert_eq!(app.browser.panel, Panel::Script);
+        assert!(app.ask_close_window().is_some());
+        assert!(app.browser.leaving.window.is_some());
+
+        let _ = app.update(c(Command::Prompt(PromptCommand::DialogShown(
+            PageRequestId::new(9),
+        ))));
+        std::thread::sleep(READING_TIME);
+        let _ = app.update(c(Command::Prompt(PromptCommand::Confirm)));
+        assert!(app.browser.dialog.is_none());
+        assert!(app.browser.leaving.window.is_none(), "Enter left the page");
+        let _ = app.update(c(Command::CloseUnanswered));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+
+        // Once the other page agrees, the one that never answers holds nothing up.
+        app.browser.leaving.window = waiting;
+        assert!(app.page_agreed_to_close(behind).is_some());
+        assert!(app.browser.leaving.window.is_none());
     }
 
     #[test]
