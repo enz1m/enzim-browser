@@ -1245,6 +1245,7 @@ impl Saved {
             .retain(|tab| !InternalPage::from_url(&tab.url).is_some_and(InternalPage::is_library));
         if self.tabs.is_empty() {
             self.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,

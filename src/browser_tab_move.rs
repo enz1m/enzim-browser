@@ -51,6 +51,7 @@ impl App {
         }
         if self.browser.saved.tabs.len() == 1 {
             self.browser.saved.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,

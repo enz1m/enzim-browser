@@ -44,12 +44,54 @@ pub(crate) struct Windows {
     /// are shared between windows, so each window's sync includes the others'.
     local_claims: BTreeMap<window::Id, Vec<crate::browser::local::Claim>>,
     preferences: serde_json::Value,
+    local_copy_urls: std::collections::BTreeSet<String>,
     /// The connection to the enzUI agent center, when the center provisioned
     /// the browser.
     #[cfg(feature = "center")]
     agent: Option<agent::Agent>,
 }
 impl Windows {
+    fn collect_local_copy_urls(&self) -> std::collections::BTreeSet<String> {
+        self.apps
+            .values()
+            .filter(|app| !app.browser.private)
+            .flat_map(|app| app.browser.local_copy_urls())
+            .filter(|url| url.starts_with("file:"))
+            .collect()
+    }
+
+    fn prune_local_copies_on_startup(&mut self) {
+        self.local_copy_urls = self.collect_local_copy_urls();
+        #[cfg(not(test))]
+        if self.apps.values().any(|app| !app.browser.private) {
+            crate::local_copies::prune_async(
+                crate::local_copies::root(),
+                self.local_copy_urls.iter().cloned().collect(),
+            );
+        }
+    }
+
+    fn sync_local_copies(&mut self) {
+        if !self.apps.values().any(|app| !app.browser.private) {
+            return;
+        }
+        for app in self.apps.values_mut().filter(|app| !app.browser.private) {
+            app.browser.note_local_documents();
+        }
+        let current = self.collect_local_copy_urls();
+        let removed_any = self
+            .local_copy_urls
+            .iter()
+            .any(|url| !current.contains(url));
+        self.local_copy_urls = current;
+        if removed_any {
+            crate::local_copies::prune_async(
+                crate::local_copies::root(),
+                self.local_copy_urls.iter().cloned().collect(),
+            );
+        }
+    }
+
     fn share_local_claims(&mut self) {
         for (id, app) in &mut self.apps {
             app.browser.local_elsewhere = self
@@ -109,6 +151,7 @@ impl Windows {
                     apps: BTreeMap::new(),
                     local_claims: BTreeMap::new(),
                     preferences: serde_json::Value::Null,
+                    local_copy_urls: std::collections::BTreeSet::new(),
                     #[cfg(feature = "center")]
                     agent: None,
                 },
@@ -122,17 +165,20 @@ impl Windows {
             open()
         };
         app.window_id = Some(id);
+        let mut windows = Self {
+            retiring_notifications: 0,
+            chooser: None,
+            instance: crate::browser_profile::take_instance(),
+            preferences: preferences(&app.browser.saved),
+            local_copy_urls: std::collections::BTreeSet::new(),
+            apps: std::iter::once((id, app)).collect(),
+            local_claims: BTreeMap::new(),
+            #[cfg(feature = "center")]
+            agent: agent::Agent::start(),
+        };
+        windows.prune_local_copies_on_startup();
         (
-            Self {
-                retiring_notifications: 0,
-                chooser: None,
-                instance: crate::browser_profile::take_instance(),
-                preferences: preferences(&app.browser.saved),
-                apps: std::iter::once((id, app)).collect(),
-                local_claims: BTreeMap::new(),
-                #[cfg(feature = "center")]
-                agent: agent::Agent::start(),
-            },
+            windows,
             Task::batch([opened, task.map(move |message| Event::App(id, message))]),
         )
     }
@@ -265,6 +311,7 @@ impl Windows {
         if sync {
             self.sync_preferences();
         }
+        self.sync_local_copies();
         let mut tasks = vec![task];
         // A page that opened a popup window, from a message or from its
         // worker's report, gets the window now.
@@ -325,6 +372,7 @@ impl Windows {
                             self.preferences = preferences(&app.browser.saved);
                             self.apps.insert(id, app);
                             self.chooser = None;
+                            self.prune_local_copies_on_startup();
                             #[cfg(feature = "center")]
                             {
                                 self.agent = agent::Agent::start();
@@ -649,6 +697,7 @@ impl Windows {
             .unwrap_or_default();
         next.browser.library = None;
         next.browser.saved.tabs = vec![crate::browser::TabInfo {
+            local_documents: Vec::new(),
             key: crate::browser::next_tab_key(),
             favicon: None,
             page_copy: None,
@@ -997,6 +1046,7 @@ mod tests {
                 apps,
                 local_claims: BTreeMap::new(),
                 preferences: prefs,
+                local_copy_urls: std::collections::BTreeSet::new(),
                 #[cfg(feature = "center")]
                 agent: None,
             },
@@ -1004,6 +1054,37 @@ mod tests {
             b,
         )
     }
+    #[test]
+    fn closing_the_last_regular_window_does_not_prune_kept_copies() {
+        let (mut windows, a, b) = windows();
+        windows.apps.remove(&b);
+        let root = crate::local_copies::root();
+        let src_dir = std::env::temp_dir().join(format!("enzim-last-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&src_dir);
+        std::fs::create_dir_all(&src_dir).expect("fixture");
+        let doc = src_dir.join("keep.txt");
+        std::fs::write(&doc, "hello").expect("write");
+        let kept = crate::local_copies::keep(&root, &doc, &[]).expect("keep");
+        let uri = crate::desktop_files::file_uri(&doc).expect("uri");
+        windows.apps.get_mut(&a).expect("app").browser.saved.tabs[0].url = uri;
+        windows.local_copy_urls = windows.collect_local_copy_urls();
+
+        let private = window::Id::unique();
+        let mut private_app = crate::browser::browser_tests::app();
+        private_app.browser.private = true;
+        windows.apps.insert(private, private_app);
+
+        let _ = windows.update(Event::Close(a));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        assert!(
+            kept.exists(),
+            "closing the last regular window must not prune kept copies"
+        );
+
+        let _ = std::fs::remove_dir_all(&src_dir);
+        let _ = std::fs::remove_dir_all(kept.parent().expect("kept dir"));
+    }
+
     #[test]
     fn extensions_share_only_reviewed_state_between_regular_windows() {
         let (mut windows, a, b) = windows();
@@ -1132,5 +1213,54 @@ mod tests {
         assert!(windows.apps[&private].browser.saved.bookmarks.is_empty());
         drop(windows);
         std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn local_copy_urls_span_all_normal_windows_and_reopenable_closed_tabs() {
+        let mut windows = Windows {
+            retiring_notifications: 0,
+            chooser: None,
+            instance: None,
+            preferences: serde_json::Value::Null,
+            local_copy_urls: std::collections::BTreeSet::new(),
+            apps: BTreeMap::new(),
+            local_claims: BTreeMap::new(),
+            #[cfg(feature = "center")]
+            agent: None,
+        };
+        let mut app_a = crate::browser::browser_tests::app();
+        app_a.browser.saved.tabs[0].url = "file:///run/flatpak/doc/a1/one.pdf".into();
+        let mut closed_tab = app_a.browser.saved.tabs[0].clone();
+        closed_tab.url = "file:///run/flatpak/doc/b2/closed.pdf".into();
+        app_a.browser.closed.push(closed_tab);
+
+        let mut app_b = crate::browser::browser_tests::app();
+        app_b.browser.saved.tabs[0].url = "file:///run/flatpak/doc/c3/two.pdf".into();
+
+        let mut private_app = crate::browser::browser_tests::app();
+        private_app.browser.private = true;
+        private_app.browser.saved.tabs[0].url = "file:///run/flatpak/doc/p4/private.pdf".into();
+
+        let [id_a, id_b, id_p] = [
+            window::Id::unique(),
+            window::Id::unique(),
+            window::Id::unique(),
+        ];
+        windows.apps.insert(id_a, app_a);
+        windows.apps.insert(id_b, app_b);
+        windows.apps.insert(id_p, private_app);
+
+        let urls = windows.collect_local_copy_urls();
+        assert!(urls.contains("file:///run/flatpak/doc/a1/one.pdf"));
+        assert!(urls.contains("file:///run/flatpak/doc/b2/closed.pdf"));
+        assert!(urls.contains("file:///run/flatpak/doc/c3/two.pdf"));
+        assert!(!urls.contains("file:///run/flatpak/doc/p4/private.pdf"));
+
+        // Navigating away drops the URL so pruning can delete its copy.
+        windows.apps.get_mut(&id_b).unwrap().browser.saved.tabs[0].url =
+            "https://example.org/".into();
+        let after_nav = windows.collect_local_copy_urls();
+        assert!(!after_nav.contains("file:///run/flatpak/doc/c3/two.pdf"));
+        assert!(after_nav.contains("file:///run/flatpak/doc/b2/closed.pdf"));
     }
 }

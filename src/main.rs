@@ -11,6 +11,7 @@ mod credentials;
 mod desktop;
 mod desktop_files;
 mod i18n;
+mod local_copies;
 mod startup;
 mod surface_input;
 mod user_agent;
@@ -514,16 +515,14 @@ pub(crate) fn main() -> iced::Result {
         enzui_widgets::anchored_overlay::PopupOverflow::Never,
     );
 
-    let _ = enzui_clipboard_runtime::adopt_process_clipboard();
     web_fonts::start_early();
     #[cfg(all(target_os = "linux", feature = "wpe"))]
     if refresh_registry {
         startup::refresh_media_cache();
     }
 
-    // The accessibility bridge is seated before the first window and owned for
-    // the whole loop.
-    let result = enzui_core::app_runtime::run(|| {
+    // The Browser moves keyboard focus and answers assistive technology itself.
+    let result = enzui_widgets::app_setup::run_with_services(
         iced::daemon(
             windows::Windows::boot,
             windows::Windows::update,
@@ -539,10 +538,11 @@ pub(crate) fn main() -> iced::Result {
             text_color: theme.palette().background.base.text,
         })
         .theme(windows::Windows::theme)
-        .subscription(windows::Windows::subscription)
-        .run()
-    });
+        .subscription(windows::Windows::subscription),
+        enzui_widgets::app_setup::AppServices::default()
+            .traversal(enzui_widgets::app_setup::TraversalBinding::Disabled)
+            .accessibility_actions(false),
+    );
     browser_profile::finish_session_saves();
-    let _ = enzui_clipboard_runtime::keep_clipboard_after_exit();
     result
 }

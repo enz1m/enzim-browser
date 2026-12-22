@@ -16,6 +16,7 @@ pub(crate) fn run() -> Result<serde_json::Value, String> {
                 "https://site{index}.example/articles/a-long-document-address?topic=browser&view=full#paragraph"
             );
             browser.saved.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 url: url.clone(),
                 title: format!("A retained document in tab {index}"),

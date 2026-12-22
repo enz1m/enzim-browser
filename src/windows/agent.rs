@@ -1356,6 +1356,7 @@ impl Windows {
         let task = if background {
             let resolved = app.browser.saved.search.resolve(url);
             app.browser.saved.tabs.push(crate::browser::TabInfo {
+                local_documents: Vec::new(),
                 key: crate::browser::next_tab_key(),
                 favicon: None,
                 page_copy: None,

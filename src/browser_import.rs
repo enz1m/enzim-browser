@@ -542,6 +542,7 @@ fn merge(saved: &mut Saved, data: &Preview, options: Options) -> (usize, usize, 
                 continue;
             }
             saved.bookmarks.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,

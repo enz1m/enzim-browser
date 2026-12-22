@@ -366,6 +366,7 @@ impl App {
         let key = next_tab_key();
         self.browser.mark_tab_entrance(key);
         self.browser.saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key,
             favicon: None,
             page_copy: None,

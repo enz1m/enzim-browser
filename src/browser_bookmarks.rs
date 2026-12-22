@@ -282,6 +282,7 @@ mod tests {
 
     fn bookmark(url: &str, title: &str) -> TabInfo {
         TabInfo {
+            local_documents: Vec::new(),
             key: next_tab_key(),
             favicon: None,
             page_copy: None,

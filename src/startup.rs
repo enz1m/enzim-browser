@@ -30,6 +30,7 @@ pub(crate) fn apply(saved: &mut Saved, private: bool) {
         String::new()
     };
     saved.tabs = vec![TabInfo {
+        local_documents: Vec::new(),
         key: next_tab_key(),
         favicon: None,
         page_copy: None,
@@ -50,6 +51,7 @@ pub(crate) fn apply(saved: &mut Saved, private: bool) {
 
 pub(crate) fn open_launch(saved: &mut Saved, url: &str) {
     let tab = TabInfo {
+        local_documents: Vec::new(),
         key: next_tab_key(),
         favicon: None,
         page_copy: None,
@@ -99,6 +101,7 @@ mod tests {
     fn startup_launch_preserves_restored_tabs_and_uses_the_default_container() {
         let mut saved = Saved::default();
         saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key: next_tab_key(),
             favicon: None,
             page_copy: None,
@@ -129,6 +132,7 @@ mod tests {
     fn startup_modes_preserve_sessions_or_replace_only_the_tab_strip() {
         let mut saved = Saved::default();
         saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key: next_tab_key(),
             favicon: None,
             page_copy: None,

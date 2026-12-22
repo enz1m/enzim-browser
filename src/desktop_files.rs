@@ -14,6 +14,9 @@ use std::{
 // Local documents retain opaque origins, including when they load sibling assets.
 const HEADERS: &str = "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads; object-src 'none'\r\nAccept-Ranges: bytes\r\nConnection: close\r\n";
 
+/// Starts the page error for a file that could not be read.
+pub(crate) const OPEN_FAILED: &str = "Could not open the selected file";
+
 pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
     let parsed = url::Url::parse(uri).ok()?;
     if parsed.scheme() != "file" || parsed.query().is_some() {
@@ -75,6 +78,17 @@ fn content_type(file: &mut File, path: &Path) -> std::io::Result<&'static str> {
     })
 }
 
+/// The type of the document at `path`, when the browser can show it.
+pub(crate) fn supported_kind(path: &Path) -> Result<&'static str, String> {
+    let mut selected =
+        crate::local_copies::open_regular_file(path).map_err(|error| error.to_string())?;
+    let kind = content_type(&mut selected, path).map_err(|error| error.to_string())?;
+    if !kind.starts_with("text/") && !crate::desktop::MIME_TYPES.contains(&kind) {
+        return Err("This file format is not supported by the browser.".into());
+    }
+    Ok(kind)
+}
+
 #[derive(Default)]
 pub(crate) struct Sources {
     servers: HashMap<PathBuf, Server>,
@@ -85,18 +99,15 @@ pub(crate) enum Opened {
 }
 impl Sources {
     pub(crate) fn open(&mut self, uri: &str) -> Result<Opened, String> {
-        let path = file_path(uri)
-            .ok_or("Open a local file URI.")?
-            .canonicalize()
-            .map_err(|error| error.to_string())?;
-        if !path.is_file() {
-            return Err("The selected document is not a regular file.".into());
-        }
-        let mut selected = File::open(&path).map_err(|error| error.to_string())?;
-        let kind = content_type(&mut selected, &path).map_err(|error| error.to_string())?;
-        if !kind.starts_with("text/") && !crate::desktop::MIME_TYPES.contains(&kind) {
-            return Err("This file format is not supported by the browser.".into());
-        }
+        let path = file_path(uri).ok_or("Open a local file URI.")?;
+        let path = match path.canonicalize() {
+            Ok(path) => path,
+            Err(error) => crate::local_copies::lent(&path)
+                .then(|| crate::local_copies::find(&crate::local_copies::root(), &path))
+                .flatten()
+                .ok_or_else(|| error.to_string())?,
+        };
+        let kind = supported_kind(&path)?;
         if kind == "application/pdf" {
             return Ok(Opened::Pdf(path));
         }

@@ -63,6 +63,7 @@ impl App {
         {
             self.popup_out = Some(PopupWindow {
                 tab: TabInfo {
+                    local_documents: Vec::new(),
                     key: next_tab_key(),
                     favicon: None,
                     page_copy: None,
@@ -86,6 +87,7 @@ impl App {
         self.browser.mark_tab_entrance(key);
         let index = self.browser.saved.tabs.len();
         self.browser.saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key,
             favicon: None,
             page_copy: None,

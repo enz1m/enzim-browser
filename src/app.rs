@@ -48,6 +48,26 @@ pub(crate) struct App {
     pub(crate) pending_navigation: Option<crate::webview_native::BrowserAction>,
 }
 
+/// Copies a document the portal lends, so that its tab still opens when the
+/// session is restored after the grant has ended.
+pub(crate) fn keep_lent_document(uri: &str, active_urls: Vec<String>) {
+    let Some(path) = crate::desktop_files::file_path(uri) else {
+        return;
+    };
+    if !crate::local_copies::lent(&path) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("local-document-copy".into())
+        .spawn(move || {
+            if let Err(error) =
+                crate::local_copies::keep(&crate::local_copies::root(), &path, &active_urls)
+            {
+                eprintln!("Browser could not keep an opened document: {error}");
+            }
+        });
+}
+
 impl App {
     pub(crate) fn set_window_scale(&mut self, scale: f32) {
         if !scale.is_finite() || scale <= 0.0 || self.window_scale == Some(scale) {
@@ -112,6 +132,7 @@ impl App {
         if args.iter().any(|a| a == "--new-window") {
             app.browser.library = None;
             app.browser.saved.tabs = vec![crate::browser::TabInfo {
+                local_documents: Vec::new(),
                 key: crate::browser::next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -197,6 +218,9 @@ impl App {
             if let Some(page) = crate::browser::InternalPage::from_url(&url) {
                 self.browser.library = Some(page);
             } else {
+                if !self.browser.private {
+                    keep_lent_document(&url, self.browser.local_copy_urls());
+                }
                 crate::startup::open_launch(&mut self.browser.saved, &url);
                 self.browser
                     .sleeping
@@ -483,7 +507,11 @@ impl App {
             && uri.starts_with("file:")
         {
             self.close_library();
-            match self.local_files.open(uri) {
+            let opened = self.local_files.open(uri);
+            if opened.is_ok() && !self.browser.private {
+                keep_lent_document(uri, self.browser.local_copy_urls());
+            }
+            match opened {
                 Ok(crate::desktop_files::Opened::Pdf(path)) => {
                     let old = std::mem::replace(
                         &mut self.webview,
@@ -508,7 +536,7 @@ impl App {
                 }
                 Err(error) => {
                     self.webview.borrow_mut().native_error =
-                        Some(format!("Could not open the selected file: {error}"));
+                        Some(format!("{}: {error}", crate::desktop_files::OPEN_FAILED));
                     return;
                 }
             }

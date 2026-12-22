@@ -55,23 +55,20 @@ impl App {
                 let Some(host) = self.navigation_host(key) else {
                     return Task::none();
                 };
+                let stopped = host
+                    .borrow()
+                    .native
+                    .as_ref()
+                    .is_some_and(crate::webview_native::NativePage::finished);
+                if stopped && std::ptr::eq(host, &self.webview) && self.stopped_page_reopens < 2 {
+                    // The worker stopped while the rules were prepared:
+                    // navigate again on a new page.
+                    self.submit_browser_action(action);
+                    return Task::none();
+                }
                 match result {
                     Ok(_) => {
                         let mut service = host.borrow_mut();
-                        let stopped = service
-                            .native
-                            .as_ref()
-                            .is_some_and(crate::webview_native::NativePage::finished);
-                        if stopped
-                            && std::ptr::eq(host, &self.webview)
-                            && self.stopped_page_reopens < 2
-                        {
-                            // The worker stopped while the rules were prepared:
-                            // navigate again on a new page.
-                            drop(service);
-                            self.submit_browser_action(action);
-                            return Task::none();
-                        }
                         let mut navigated = false;
                         if let (Some(native), Some(view)) = (&service.native, service.live_view) {
                             service.native_error =
