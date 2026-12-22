@@ -1834,7 +1834,7 @@ impl App {
                     task = focus("extension-search");
                 }
                 if self.browser.panel == crate::browser::Panel::Find {
-                    task = focus("page-find");
+                    task = focus_and_select("page-find");
                 }
                 if self.browser.panel == crate::browser::Panel::Theme {
                     task = Task::batch([task, self.appearance_corners()]);
@@ -3054,19 +3054,22 @@ impl App {
             self.pending_tasks.push(task);
         }
         if let Some(id) = prompt_field {
-            // What the page suggests is replaced by what is typed.
-            self.pending_tasks.push(Task::batch([
-                focus(id),
-                iced::advanced::widget::operate(enzui_widgets::text_field::select_all(
-                    iced::advanced::widget::Id::new(id),
-                )),
-            ]));
+            self.pending_tasks.push(focus_and_select(id));
         }
         self.sync_video_tools();
         if save && !cfg!(test) {
             self.browser.save();
         }
     }
+}
+// What the field already holds is replaced by what is typed.
+fn focus_and_select(id: &'static str) -> Task<Message> {
+    Task::batch([
+        focus(id),
+        iced::advanced::widget::operate(enzui_widgets::text_field::select_all(
+            iced::advanced::widget::Id::new(id),
+        )),
+    ])
 }
 pub(crate) fn focus(id: &'static str) -> Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::focus(
