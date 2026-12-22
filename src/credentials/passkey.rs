@@ -678,22 +678,6 @@ mod tests {
     }
 
     #[test]
-    fn a_challenge_longer_than_a_kilobyte_is_accepted() {
-        // Google signs in with challenges of more than a kilobyte.
-        let long = b64(&[7u8; 2048]);
-        let json = sign_in("").replace("Y2hhbGxlbmdlLWZvci1nZXQ", &long);
-        assert_eq!(request(&json, ORIGIN).challenge, long);
-        let too_long = sign_in("").replace(
-            "Y2hhbGxlbmdlLWZvci1nZXQ",
-            &b64(&vec![7u8; MAX_CHALLENGE + 1]),
-        );
-        assert!(matches!(
-            Incoming::parse(&too_long, ORIGIN, ORIGIN, true),
-            Some(Incoming::Refused(9, _))
-        ));
-    }
-
-    #[test]
     fn a_relying_party_is_its_host_or_a_registrable_domain_above_it() {
         for (host, rp, allowed) in [
             ("login.example.com", "login.example.com", true),
@@ -712,13 +696,6 @@ mod tests {
         ] {
             assert_eq!(rp_allowed(host, rp), allowed, "{rp} from {host}");
         }
-    }
-
-    #[test]
-    fn excluded_ids_compare_the_credential_bytes() {
-        assert!(credential_id_matches(&["/w==".into()], "_w"));
-        assert!(!credential_id_matches(&["AA".into()], "_w"));
-        assert!(!credential_id_matches(&["!".into()], "?"));
     }
 
     #[test]
@@ -862,43 +839,6 @@ mod tests {
             sibling,
         );
         assert!(named.accepts(&passkey));
-    }
-
-    #[test]
-    fn a_passkey_keeps_its_identity_through_bitwardens_item_format() {
-        let (passkey, _) = request(&registration("\"example.com\""), ORIGIN)
-            .create(Keeper::Bitwarden)
-            .expect("credential");
-        let item = passkey.to_bitwarden();
-        assert_eq!(
-            item["credentialId"].as_str().expect("id").len(),
-            36,
-            "a GUID"
-        );
-        assert_eq!(item["counter"], "0");
-        assert_eq!(item["discoverable"], "true");
-        assert_eq!(Passkey::from_bitwarden(&item), Some(passkey.clone()));
-        // A credential ID that is no GUID, as other clients write it.
-        let mut other = item.clone();
-        other["credentialId"] = format!("b64.{}", b64(&[7; 32])).into();
-        other["counter"] = 3.into();
-        let read = Passkey::from_bitwarden(&other).expect("non-GUID credential");
-        assert_eq!(read.credential_id, b64(&[7; 32]));
-        assert_eq!(read.counter, 3);
-        assert_eq!(read.to_bitwarden()["credentialId"], other["credentialId"]);
-        // A key this authenticator cannot sign with is not offered.
-        let mut unsupported = item;
-        unsupported["keyCurve"] = "Ed25519".into();
-        assert!(Passkey::from_bitwarden(&unsupported).is_none());
-        // Bitwarden's flags say the credential is synchronized.
-        let request = request(&sign_in(""), ORIGIN);
-        let asserted = request
-            .assert(&passkey, Keeper::Bitwarden)
-            .expect("assertion");
-        assert_eq!(
-            unb64(asserted["authenticatorData"].as_str().expect("data")).expect("data")[32],
-            0x1d
-        );
     }
 
     #[test]

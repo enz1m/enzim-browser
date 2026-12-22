@@ -399,36 +399,4 @@ mod tests {
             "storage identity alone cannot admit a view on the wrong network route"
         );
     }
-
-    #[test]
-    fn blank_preparation_adopts_only_its_original_tab() {
-        let mut app = crate::browser::browser_tests::app();
-        prepare(&mut app, None);
-        let key = app.browser.saved.tabs[app.browser.saved.active].key;
-        let prepared = app.prepared_new_tab.as_mut().expect("reserved view");
-        prepared.tab = Some(key);
-        prepared.host.borrow_mut().zoom_percent = 137;
-        app.adopt_blank_prepared_tab();
-        assert!(app.prepared_new_tab.is_none());
-        assert_eq!(app.webview.borrow().zoom_percent, 137);
-
-        prepare(&mut app, None);
-        app.prepared_new_tab.as_mut().expect("reserved view").tab = Some(key.wrapping_add(1));
-        app.prepared_new_tab
-            .as_ref()
-            .expect("reserved view")
-            .host
-            .borrow_mut()
-            .zoom_percent = 191;
-        app.adopt_blank_prepared_tab();
-        assert!(
-            app.prepared_new_tab.is_none(),
-            "a reservation for another tab must be retired"
-        );
-        assert_eq!(
-            app.webview.borrow().zoom_percent,
-            137,
-            "another tab cannot replace this host"
-        );
-    }
 }

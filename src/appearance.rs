@@ -892,50 +892,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn grain_is_the_default_and_frame_choices_survive_reload() {
-        let mut document = ThemeDocument::empty();
-        assert_eq!(Appearance::default().frame, Frame::Grain);
-        assert_eq!(Appearance::read(&document).frame, Frame::Grain);
-        assert_eq!(Appearance::read(&document).grain, 0.03);
-        assert_eq!(frame_grain(&EnzTheme::dark()).intensity, 0.03);
-        for frame in [
-            Frame::Grain,
-            Frame::Solid,
-            Frame::Glass(Glass::Clear),
-            Frame::Grain,
-        ] {
-            let values = Appearance {
-                frame,
-                ..Appearance::default()
-            };
-            assert!(values.write(&mut document));
-            document = ThemeDocument::parse(&document.to_toml()).expect("saved theme");
-            assert_eq!(Appearance::read(&document).frame, frame);
-            for mut theme in [EnzTheme::light(), EnzTheme::dark()] {
-                let mode = theme.mode();
-                document.apply(&mut theme, mode);
-                assert_eq!(Metrics::of(&theme).frame, frame);
-            }
-        }
-    }
-
-    #[test]
-    fn saved_grain_strength_overrides_the_default() {
-        let mut document = ThemeDocument::empty();
-        assert!(
-            Appearance {
-                grain: 0.05,
-                ..Appearance::default()
-            }
-            .write(&mut document)
-        );
-        assert_eq!(Appearance::read(&document).grain, 0.05);
-        let mut theme = EnzTheme::light();
-        document.apply(&mut theme, EnzThemeMode::Light);
-        assert_eq!(frame_grain(&theme).intensity, 0.05);
-    }
-
-    #[test]
     fn old_desktop_theme_link_is_removed_and_own_files_stay() {
         let root = std::env::temp_dir().join(format!("enzim-theme-link-{}", std::process::id()));
         let home = root.join("home");

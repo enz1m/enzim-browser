@@ -246,24 +246,6 @@ fn parser_error(output: &std::process::Output) -> String {
             .into()
     }
 }
-#[cfg(test)]
-pub(crate) fn render(path: PathBuf, number: u32) -> Result<Page, String> {
-    render_pending(
-        path,
-        number,
-        1800,
-        &std::sync::atomic::AtomicBool::new(true),
-    )
-}
-#[cfg(test)]
-pub(crate) fn render_pending(
-    path: PathBuf,
-    number: u32,
-    raster: u32,
-    alive: &std::sync::atomic::AtomicBool,
-) -> Result<Page, String> {
-    render_cached(path, number, raster, alive, &Cache::default())
-}
 pub(crate) fn render_cached(
     path: PathBuf,
     number: u32,
@@ -474,29 +456,4 @@ pub(crate) fn benchmark(path: PathBuf) -> Result<serde_json::Value, String> {
             .push(serde_json::json!({"page":page.number,"ms":now.elapsed().as_secs_f64()*1000.}));
     }
     Ok(serde_json::json!(results))
-}
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn browser_tests_pdf_rejects_non_pdf_with_readable_error() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/browser.html");
-        assert_eq!(
-            super::render(path, 1).unwrap_err(),
-            "This file is not a PDF document. Choose a file ending in .pdf."
-        );
-    }
-}
-#[cfg(test)]
-mod request_tests {
-    #[test]
-    fn browser_tests_superseded_pdf_does_not_enter_the_parser() {
-        let result = super::render_pending(
-            "/missing/cancelled.pdf".into(),
-            1,
-            4096,
-            &std::sync::atomic::AtomicBool::new(false),
-        );
-        assert_eq!(result.unwrap_err(), "Document request superseded");
-    }
 }

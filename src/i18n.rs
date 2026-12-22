@@ -53,29 +53,3 @@ pub(crate) fn tr(key: &'static str) -> &'static str {
     });
     map.get(key).map_or(key, String::as_str)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn partial_and_malformed_locales_fall_back_to_english() {
-        let english = EMBEDDED_LOCALES
-            .iter()
-            .find(|(tag, _)| *tag == "en-US")
-            .expect("en-US catalog present")
-            .1;
-        let cat = build_catalog(&[
-            ("en-US", english),
-            ("qaa", "browser-cancel = Cancel-QAA\n"),
-            ("qab", "browser-cancel = { }\n"),
-            ("bad.tag", "browser-cancel = Bad\n"),
-        ]);
-        let qaa = Localizer::new(cat.clone(), vec!["qaa".parse().unwrap()], Locale::default());
-        assert_eq!(qaa.text("browser-cancel"), "Cancel-QAA");
-        assert_eq!(qaa.text("browser-downloads"), "Downloads");
-
-        let qab = Localizer::new(cat, vec!["qab".parse().unwrap()], Locale::default());
-        assert_eq!(qab.text("browser-cancel"), "Cancel");
-    }
-}

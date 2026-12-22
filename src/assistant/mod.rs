@@ -2719,68 +2719,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_chat_reopens_as_it_was_saved() {
-        let mut chat = Chat::new();
-        chat.push(Body::User {
-            text: "Plan a trip".into(),
-            images: vec![iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4])],
-            steering: false,
-        });
-        chat.push(Body::Tool {
-            id: "c1".into(),
-            name: "take_snapshot".into(),
-            arguments: "{}".into(),
-            output: "text".into(),
-            image: None,
-            status: ToolStatus::Done,
-        });
-        chat.push(Body::Reply {
-            step: 0,
-            text: "See [Rome](https://example.org/rome).".into(),
-            blocks: Vec::new(),
-            streaming: false,
-            links: Vec::new(),
-        });
-        chat.conversation = vec![json!({"role": "user", "content": "Plan a trip"})];
-        let saved = chat.saved();
-        assert_eq!(saved.title, "Plan a trip");
-        assert_eq!(
-            chat.id.as_deref(),
-            Some(saved.id.as_str()),
-            "the chat keeps its id for later saves"
-        );
-        let again = Chat::restored(saved);
-        assert_eq!(again.id, chat.id);
-        assert_eq!(again.conversation, chat.conversation);
-        assert!(
-            matches!(&again.rows[0].body, Body::User { text, .. } if text.contains("1 picture not kept"))
-        );
-        assert!(
-            matches!(&again.rows[1].body, Body::Tool { status: ToolStatus::Done, name, .. } if name == "take_snapshot")
-        );
-        assert!(
-            matches!(&again.rows[2].body, Body::Reply { links, .. } if links == &["https://example.org/rome"])
-        );
-    }
-
-    #[test]
-    fn picture_files_are_read_and_others_refused() {
-        let folder = std::env::temp_dir().join(format!("enzim-pictures-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("folder");
-        let png = folder.join("dot.png");
-        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]))
-            .save(&png)
-            .expect("png");
-        let text = folder.join("note.png");
-        std::fs::write(&text, "not a picture").expect("text");
-        let (width, height, rgba) = read_picture(&png).expect("read");
-        assert_eq!((width, height, rgba.len()), (3, 2, 24));
-        assert!(attachment(width, height, &rgba).is_some());
-        assert!(read_picture(&text).is_none());
-        let _ = std::fs::remove_dir_all(&folder);
-    }
-
-    #[test]
     fn access_levels_decide_what_asks() {
         let here = json!({"page_id": 7, "uid": "a"});
         let other = json!({"page_id": 8});

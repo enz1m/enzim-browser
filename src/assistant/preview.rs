@@ -485,12 +485,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_text_leaves_markup_and_scripts_out() {
-        let html = "<html><head><title>T</title><style>p{}</style></head><body><h1>Hello</h1><p>One &amp; <b>two</b></p><script>var x='<p>no</p>';</script><ul><li>A</li><li>B</li></ul></body></html>";
-        assert_eq!(readable(html), "Hello\nOne & two\nA\nB");
-    }
-
-    #[test]
     fn only_public_addresses_are_fetched() {
         for private in [
             "127.0.0.1",

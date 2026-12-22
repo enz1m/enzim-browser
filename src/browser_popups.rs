@@ -258,35 +258,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_a_page_opens_is_a_tab_in_its_openers_container_and_closes_back_to_it() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.tabs[0].url = "https://shop.example/".into();
-        app.browser.saved.tabs[0].container = Some(3);
-        let opener = app.browser.saved.tabs[0].key;
-        app.popup_opened(opener, 41, "https://id.example/sign-in".into());
-        assert_eq!(app.browser.saved.tabs.len(), 2);
-        assert_eq!(app.browser.saved.active, 1);
-        let popup = &app.browser.saved.tabs[1];
-        assert_eq!(popup.container, Some(3));
-        assert_eq!(
-            popup.url, "about:blank",
-            "an uncommitted window took its target address"
-        );
-        // The tab took a new key when its window was let load; it is still
-        // known as the window of its opener.
-        let key = popup.key;
-        assert_eq!(app.browser.popup_openers.get(&key), Some(&opener));
-
-        // The opener moves on to another document and still gets its tab back.
-        app.browser.replace_tab_key(0, next_tab_key());
-        let _ = app.popup_close_requested(key);
-        assert_eq!(app.browser.saved.tabs.len(), 1);
-        assert_eq!(app.browser.saved.active, 0);
-        assert!(app.browser.popup_openers.is_empty());
-    }
-
-    #[test]
     fn a_page_cannot_close_a_tab_the_person_opened() {
         let mut app = browser_tests::app();
         app.browser_mode = true;

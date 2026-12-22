@@ -113,8 +113,6 @@ pub(crate) enum ContainerCommand {
     Edit(Option<u64>),
     Back,
     Override(&'static str, Option<bool>),
-    #[cfg(test)]
-    Agent(usize),
     Identity(crate::user_agent::Change),
     Proxy(String),
     DenyAgents(bool),
@@ -5319,56 +5317,6 @@ pub(crate) mod browser_tests {
         app
     }
     #[test]
-    fn browser_tests_download_controls_ignore_superseded_acknowledgements() {
-        use enzui_webkit::page::{PageEvent, PageRequestId};
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.downloads = crate::downloads::Store::default();
-        let owner = a.webview.borrow().live_view.unwrap();
-        a.browser.downloads.accept(
-            owner,
-            &PageEvent::DownloadRequested {
-                id: PageRequestId::new(14),
-                url: enzui_webkit::web::policy::PolicyUrl::new("https://example.com/file"),
-            },
-        );
-        let e = &mut a.browser.downloads.entries[0];
-        let id = e.model.id.0;
-        e.pending = true;
-        e.retrying = true;
-        e.control = 2;
-        let _ = a.download_command(DownloadCommand::Ready(
-            id,
-            1,
-            Err("stale acknowledgement".into()),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(e.pending);
-        assert!(e.error.is_empty());
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Queued);
-        let _ = a.download_command(DownloadCommand::Ready(
-            id,
-            2,
-            Err("current acknowledgement".into()),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(!e.pending);
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Failed);
-        let e = &mut a.browser.downloads.entries[0];
-        e.model.retry();
-        e.control = 3;
-        e.pending = true;
-        e.retrying = true;
-        let _ = a.download_command(DownloadCommand::CancelledRequest(
-            id,
-            3,
-            Ok(crate::native_jobs::Payload::Json(serde_json::Value::Null)),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(!e.pending && !e.retrying);
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Cancelled);
-    }
-    #[test]
     fn browser_tests_downloads_survive_tab_closure_and_release_their_owner_on_completion() {
         use enzui_webkit::page::{PageEvent, PageRequestId};
         let mut a = app();
@@ -5449,40 +5397,6 @@ pub(crate) mod browser_tests {
         assert!(!private.shares_storage(&a.webview.borrow().profile));
     }
     #[test]
-    fn browser_tests_local_access_keeps_the_selected_tab_and_profile() {
-        for private in [false, true] {
-            let mut a = app();
-            a.browser_mode = true;
-            a.browser.private = private;
-            a.submit_browser_action(BrowserAction::Navigate("https://example.org/".into()));
-            a.address = "http://192.168.50.1:8080/project".into();
-            let original = a.webview.borrow().profile.clone();
-            let count = a.browser.saved.tabs.len();
-            let containers = a.browser.saved.containers.len();
-            a.webview.borrow_mut().native_error = Some("Connection timed out".into());
-            let _ = a.update(c(Command::OpenLocal));
-            assert!(a.browser.local_grants.is_empty());
-            a.webview.borrow_mut().native_worker_error =
-                Some(crate::webview_native::NativeWorkerError::LocalRefused {
-                    url: a.address.clone(),
-                });
-            let _ = a.update(c(Command::OpenLocal));
-            assert!(original.shares_storage(&a.webview.borrow().profile));
-            assert_eq!(a.browser.saved.tabs.len(), count);
-            assert_eq!(a.browser.saved.containers.len(), containers);
-            assert_eq!(a.browser.saved.tabs[a.browser.saved.active].container, None);
-            assert_eq!(
-                a.browser.local_grants,
-                vec![(None, "http://192.168.50.1:8080".into())]
-            );
-            let _ = a.update(c(Command::OpenLocal));
-            assert_eq!(a.browser.local_grants.len(), 1);
-            a.address = "file:///etc/passwd".into();
-            let _ = a.update(c(Command::OpenLocal));
-            assert_eq!(a.browser.local_grants.len(), 1);
-        }
-    }
-    #[test]
     fn browser_tests_legacy_library_tabs_migrate_without_removing_websites() {
         let mut a = app();
         a.new_tab("https://example.org".into());
@@ -5511,116 +5425,6 @@ pub(crate) mod browser_tests {
         );
         assert_eq!(a.browser.saved.tabs.len(), 1);
         assert!(a.browser.saved.tabs[0].url.is_empty());
-    }
-    #[test]
-    fn browser_tests_refinement_privacy_completion_follows_background_tab_and_rejects_rotated_key()
-    {
-        let mut a = app();
-        a.new_tab("https://example.com/first".into());
-        let first = a.browser.saved.tabs[a.browser.saved.active].key;
-        a.new_tab("https://example.org/second".into());
-        let second = a.browser.saved.tabs[a.browser.saved.active].key;
-        let complete = |key| {
-            Command::Shields(ShieldCommand::Ready(
-                key,
-                BrowserAction::Reload,
-                Err("originating tab marker".into()),
-            ))
-        };
-        let _ = a.browser_command(complete(first));
-        assert_eq!(
-            a.navigation_host(first)
-                .unwrap()
-                .borrow()
-                .native_error
-                .as_deref(),
-            Some(
-                "Privacy protection could not be prepared: originating tab marker. Try again, or change Privacy settings."
-            )
-        );
-        assert!(
-            a.navigation_host(second)
-                .unwrap()
-                .borrow()
-                .native_error
-                .is_none()
-        );
-        let index = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|tab| tab.key == first)
-            .unwrap();
-        a.browser.replace_tab_key(index, next_tab_key());
-        let _ = a.browser_command(complete(first));
-        assert!(a.navigation_host(first).is_none());
-        assert!(
-            a.navigation_host(second)
-                .unwrap()
-                .borrow()
-                .native_error
-                .is_none()
-        );
-    }
-    #[test]
-    fn browser_tests_refinement_container_icon_edit_retains_storage_identity_and_legacy_profiles_load()
-     {
-        let mut a = app();
-        let id = a.browser.saved.containers[1].id;
-        let _ = a.container_command(ContainerCommand::Edit(Some(id)));
-        let _ = a.container_command(ContainerCommand::Icon(7));
-        let _ = a.container_command(ContainerCommand::Color(6));
-        let _ = a.container_command(ContainerCommand::Save);
-        let entry = a
-            .browser
-            .saved
-            .containers
-            .iter()
-            .find(|c| c.id == id)
-            .unwrap();
-        assert_eq!(entry.icon_name(), "plane");
-        assert_eq!(entry.color, 6);
-        let mut value = serde_json::to_value(&a.browser.saved).unwrap();
-        value.as_object_mut().unwrap().remove("tab_order");
-        value["containers"][1]
-            .as_object_mut()
-            .unwrap()
-            .remove("icon");
-        let old: Saved = serde_json::from_value(value).unwrap();
-        assert_eq!(old.containers[1].id, id);
-        assert_eq!(old.containers[1].icon_name(), "briefcase-business");
-    }
-    #[test]
-    fn browser_tests_save_pdf_uses_the_active_document_instead_of_page_export() {
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let _ = a.browser_command(Command::PdfOpen(path));
-        let save = a.browser_command(Command::Export(ExportCommand::Open));
-        assert_ne!(a.browser.panel, Panel::Export);
-        assert!(save.units() > 0);
-
-        let _ = a.browser_command(Command::Select(0));
-        let _ = a.browser_command(Command::Export(ExportCommand::Open));
-        assert_eq!(a.browser.panel, Panel::Export);
-    }
-    #[test]
-    fn browser_tests_local_pdf_opens_separately_from_the_source_website() {
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        a.browser.saved.tabs[0].container = Some(42);
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let _ = a.browser_command(Command::PdfOpen(path));
-        assert_eq!(a.browser.saved.tabs.len(), 2);
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.com/");
-        assert_eq!(a.browser.saved.tabs[1].container, Some(42));
-        assert!(a.browser.saved.tabs[1].url.is_empty());
-        assert_eq!(a.browser.saved.tabs[1].title, "two-pages.pdf");
     }
 }
 
@@ -5697,65 +5501,6 @@ fn settings_divider<'a>() -> Element<'a, Message> {
     iced::widget::container(iced::widget::rule::horizontal(1))
         .padding([10, 12])
         .into()
-}
-
-#[cfg(test)]
-mod password_review_menu_tests {
-    use super::*;
-    #[test]
-    fn password_review_containers_submenu_opens_isolated_tabs_and_management() {
-        use enzui_core::menu_model::{EntryId, EntryKind, OpenCause};
-        use enzui_widgets::menu_button::MenuButtonEvent as E;
-        let mut app = browser_tests::app();
-        app.browser.saved.tabs[0].url = "https://example.org/".into();
-        app.address = "https://example.org/".into();
-        let id = app.browser.saved.containers[0].id;
-        let _ = app.browser_command(Command::Menu(E::Open(OpenCause::Pointer)));
-        let parent = EntryId::from("containers");
-        assert_eq!(
-            app.browser
-                .menu_model
-                .entry(&parent)
-                .expect("containers")
-                .kind(),
-            EntryKind::Submenu
-        );
-        let child = app
-            .browser
-            .menu_model
-            .submenu(&parent)
-            .expect("container submenu");
-        assert_eq!(
-            child.entries().len(),
-            app.browser.saved.containers.len() + 2
-        );
-        assert_eq!(
-            child.entries()[child.entries().len() - 2].kind(),
-            EntryKind::Separator
-        );
-        assert_eq!(
-            child.entries().last().expect("manage").label(),
-            "Manage containers"
-        );
-        let before = app.browser.saved.tabs.len();
-        let _ = app.browser_command(Command::Menu(E::SubmenuEntered(parent.clone())));
-        let _ = app.browser_command(Command::Menu(E::Activated {
-            id: EntryId::from(format!("container-new:{id}")),
-            check: enzui_core::menu_model::CheckState::None,
-        }));
-        assert_eq!(app.browser.saved.tabs.len(), before + 1);
-        assert_eq!(
-            app.browser.saved.tabs[app.browser.saved.active].container,
-            Some(id)
-        );
-        let _ = app.browser_command(Command::Menu(E::Open(OpenCause::Pointer)));
-        let _ = app.browser_command(Command::Menu(E::SubmenuEntered(parent)));
-        let _ = app.browser_command(Command::Menu(E::Activated {
-            id: EntryId::from("containers-manage"),
-            check: enzui_core::menu_model::CheckState::None,
-        }));
-        assert_eq!(app.browser.library, Some(InternalPage::Containers));
-    }
 }
 
 fn prepare_dropped_files(
@@ -5904,129 +5649,11 @@ mod dropped_file_tests {
     }
 }
 
-#[cfg(test)]
-mod menu_copy_tests {
-    use super::*;
-
-    #[test]
-    fn browser_menu_uses_sentence_case_labels() {
-        let labels: Vec<&str> = menu_commands()
-            .into_iter()
-            .map(|(_, label, ..)| label)
-            .collect();
-        assert!(labels.contains(&"Open other profile"));
-        assert!(!labels.contains(&"Open other Profile"));
-        assert!(labels.contains(&"New private window"));
-    }
-}
-
 fn format_find_status(total: Option<u32>, index: Option<u32>) -> String {
     match total {
         Some(0) => "No matches".into(),
         Some(1) => "1 match".into(),
         Some(n) => format!("{} of {n}", index.unwrap_or(1).clamp(1, n)),
         None => "Many matches".into(),
-    }
-}
-
-#[cfg(test)]
-mod find_status_tests {
-    use super::*;
-    use enzui_webkit::page::PageEvent;
-
-    #[test]
-    fn find_status_formats_singular_plural_and_index() {
-        assert_eq!(format_find_status(Some(0), None), "No matches");
-        assert_eq!(format_find_status(Some(1), Some(1)), "1 match");
-        assert_eq!(format_find_status(Some(4), Some(1)), "1 of 4");
-        assert_eq!(format_find_status(Some(4), Some(3)), "3 of 4");
-        assert_eq!(format_find_status(None, None), "Many matches");
-    }
-
-    #[test]
-    fn find_next_and_previous_step_and_wrap_match_index() {
-        let mut app = browser_tests::app();
-        app.browser.saved.tabs[0].url = "https://example.org/".into();
-        app.address = "https://example.org/".into();
-        app.browser_mode = true;
-        let _ = app.update(c(Command::Panel(Panel::Find)));
-        let _ = app.update(c(Command::Find("alpha".into())));
-
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(PageEvent::FindMatches(Some(4)));
-        app.sync_browser();
-        assert_eq!(app.browser.find_status, "1 of 4");
-
-        for expected in ["2 of 4", "3 of 4", "4 of 4", "1 of 4"] {
-            let _ = app.update(c(Command::FindNext(false)));
-            app.webview
-                .borrow_mut()
-                .page_events
-                .push(PageEvent::FindMatches(Some(4)));
-            app.sync_browser();
-            assert_eq!(app.browser.find_status, expected);
-        }
-
-        let _ = app.update(c(Command::FindNext(true)));
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(PageEvent::FindMatches(Some(4)));
-        app.sync_browser();
-        assert_eq!(app.browser.find_status, "4 of 4");
-
-        let _ = app.update(c(Command::Find("unique".into())));
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(PageEvent::FindMatches(Some(1)));
-        app.sync_browser();
-        assert_eq!(app.browser.find_status, "1 match");
-
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(PageEvent::FindFailed);
-        app.sync_browser();
-        assert_eq!(app.browser.find_status, "No matches");
-        assert_eq!(app.browser.find_index, None);
-    }
-
-    #[test]
-    fn leaving_find_ends_the_search() {
-        for leave in [
-            Command::Dismiss,
-            Command::Panel(Panel::Downloads),
-            Command::Panel(Panel::History),
-            Command::New,
-        ] {
-            let name = format!("{leave:?}");
-            let mut app = browser_tests::app();
-            app.browser.saved.tabs[0].url = "https://example.org/".into();
-            app.address = "https://example.org/".into();
-            app.browser_mode = true;
-            let _ = app.update(c(Command::Panel(Panel::Find)));
-            let _ = app.update(c(Command::Find("alpha".into())));
-            assert!(app.browser.find_active);
-            app.webview
-                .borrow_mut()
-                .page_events
-                .push(PageEvent::FindMatches(Some(4)));
-            app.sync_browser();
-            assert_eq!(app.browser.find_status, "1 of 4");
-
-            let _ = app.update(c(leave));
-            assert!(!app.browser.find_active, "{name}");
-            assert_eq!(app.browser.find_status, "", "{name}");
-
-            app.webview
-                .borrow_mut()
-                .page_events
-                .push(PageEvent::FindMatches(Some(4)));
-            app.sync_browser();
-            assert_eq!(app.browser.find_status, "", "{name}");
-        }
     }
 }

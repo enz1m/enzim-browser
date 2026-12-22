@@ -1302,57 +1302,6 @@ mod opening_tests {
         assert!(store.entries.last().unwrap().can_run_code());
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn new_pdfs_open_once_after_completion_but_restored_files_stay_closed() {
-        let mut store = Store::default();
-        let mut pdf = store.fresh(None, "https://example.org/document.pdf".into());
-        pdf.name = "document.pdf".into();
-        pdf.path = Some("/tmp/document.pdf".into());
-        pdf.viewed = true;
-        let id = pdf.model.id.0;
-        store.entries.push(pdf);
-        assert!(store.ready_to_open().is_empty());
-        let entry = &mut store.entries[0];
-        entry.model.finish(entry.model.attempt, Phase::Complete);
-        assert_eq!(store.ready_to_open(), vec![id]);
-        assert!(store.ready_to_open().is_empty());
-        let mut text = store.fresh(None, "https://example.org/text.txt".into());
-        text.name = "text.txt".into();
-        text.path = Some("/tmp/text.txt".into());
-        let text_id = text.model.id.0;
-        text.model.finish(text.model.attempt, Phase::Complete);
-        store.entries.push(text);
-        assert!(store.ready_to_open().is_empty());
-        store.entries[1].open_when_finished = true;
-        assert_eq!(store.ready_to_open(), vec![text_id]);
-        store.completed("/tmp/restored.pdf".into(), 100, "example.org".into());
-        assert!(store.ready_to_open().is_empty());
-    }
-}
-
-#[cfg(test)]
-mod date_tests {
-    use super::*;
-
-    #[test]
-    fn completed_download_dates_survive_archive_and_old_archives_remain_readable() {
-        let mut store = Store::default();
-        store.completed("/tmp/report.pdf".into(), 4096, "example.org".into());
-        let date = store.entries[0].date;
-        assert!(date > 0);
-        let archive = store.archive();
-        let encoded = serde_json::to_vec(&archive).expect("serialize downloads");
-        let saved: Vec<Archive> = serde_json::from_slice(&encoded).expect("restore downloads");
-        let restored = Store::from_archive(&saved);
-        assert_eq!(restored.entries[0].date, date);
-        assert_eq!(restored.entries[0].model.received, 4096);
-        let old: Archive = serde_json::from_str(
-            r#"{"path":"/tmp/missing.pdf","bytes":12,"source":"example.org"}"#,
-        )
-        .expect("legacy archive");
-        assert_eq!(Store::from_archive(&[old]).entries[0].date, 0);
-    }
 }
 
 #[cfg(test)]

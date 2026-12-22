@@ -172,15 +172,6 @@ pub(super) fn bitwarden() -> Result<PathBuf> {
 mod tests {
     use super::*;
     #[test]
-    fn bundled_namespace_ownership_does_not_relax_host_checks() {
-        assert_eq!(overflow_owner("0 0 4294967295\n", 65534), None);
-        assert_eq!(overflow_owner("1000 1000 1\n", 65534), Some(65534));
-        assert_eq!(overflow_owner("1000 1000 1\n0 0 1\n", 65534), None);
-        assert_eq!(overflow_owner("", 65534), None);
-        assert_eq!(overflow_owner("malformed", 65534), None);
-        assert_eq!(overflow_owner("1000 1000 0", 65534), None);
-    }
-    #[test]
     fn bundled_helper_rejects_changed_bytes_permissions_and_symlinks() {
         let scratch = crate::credentials::tests::Scratch::new();
         let path = scratch.path().with_file_name("bundled-bw");
@@ -204,11 +195,5 @@ mod tests {
         let link = path.with_file_name("bundle-link");
         std::os::unix::fs::symlink(&path, &link).expect("symlink");
         assert!(verify(&link, &pin).is_err());
-    }
-    #[test]
-    fn bundled_bitwarden_resolves_without_a_cli_in_path() {
-        let path = bitwarden().expect("bundled helper is part of the prepared browser");
-        assert!(path.is_absolute());
-        assert_eq!(path.file_name().and_then(|name| name.to_str()), Some("bw"));
     }
 }

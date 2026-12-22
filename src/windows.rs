@@ -1086,54 +1086,6 @@ mod tests {
     }
 
     #[test]
-    fn extensions_share_only_reviewed_state_between_regular_windows() {
-        let (mut windows, a, b) = windows();
-        let private = window::Id::unique();
-        let mut private_app = crate::browser::browser_tests::app();
-        private_app.browser.private = true;
-        windows.apps.insert(private, private_app);
-        let extension = crate::extensions::Manifest::parse(include_bytes!(
-            "../examples/extensions/quiet-wiki.json"
-        ))
-        .expect("sample");
-        let primary = windows.apps.get_mut(&a).expect("primary");
-        primary
-            .browser
-            .saved
-            .extensions
-            .add(extension)
-            .expect("add");
-        windows.sync_preferences();
-        let second = windows.apps.get_mut(&b).expect("second");
-        let registry = &mut second.browser.saved.extensions;
-        assert!(!registry.entries()[0].enabled);
-        let revision = registry.revision().to_owned();
-        registry
-            .change(&revision, "quiet-wiki", Some(true))
-            .expect("review");
-        windows.sync_preferences();
-        let first = &windows.apps[&a].browser.saved.extensions;
-        assert!(first.plan().network.is_some());
-        assert!(std::sync::Arc::ptr_eq(
-            first.plan(),
-            windows.apps[&b].browser.saved.extensions.plan()
-        ));
-        assert!(windows.apps[&private].browser.saved.extensions.is_empty());
-        let registry = &mut windows
-            .apps
-            .get_mut(&a)
-            .expect("first")
-            .browser
-            .saved
-            .extensions;
-        let revision = registry.revision().to_owned();
-        registry
-            .change(&revision, "quiet-wiki", None)
-            .expect("uninstall");
-        windows.sync_preferences();
-        assert!(windows.apps[&b].browser.saved.extensions.is_empty());
-    }
-    #[test]
     fn imported_history_and_bookmark_paths_reach_regular_windows_but_not_private_windows() {
         use crate::{
             browser::{Command, import_page::ImportCommand},

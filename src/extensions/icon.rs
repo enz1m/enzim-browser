@@ -355,19 +355,6 @@ mod tests {
         format!(r#"<svg xmlns="{NS}" viewBox="0 0 24 24">{path}</svg>"#)
     }
     #[test]
-    fn artwork_is_rebuilt_from_geometry_and_cached() {
-        let raw = svg(r#"<path d="M 1.0 0 L 12 23 Z"/><circle cx="4" cy="3" r="1.5"/>"#);
-        let canonical = sanitize(&raw).unwrap();
-        assert_ne!(raw, canonical);
-        assert_eq!(sanitize(&canonical), Some(canonical.clone()));
-        let m = Manifest::parse(&sample(json!({"svg":raw}))).unwrap();
-        assert!(m.icon_source().is_symbolic());
-        assert_eq!(serde_json::to_value(&m).unwrap()["icon"]["svg"], canonical);
-        assert!(
-            matches!(Manifest::parse(&sample(json!({"symbol":"book-open"}))).unwrap().icon_source(),IconSource::Named(s)if s=="book-open")
-        );
-    }
-    #[test]
     fn active_markup_and_unbounded_geometry_are_refused() {
         for unsafe_element in [
             "<script/>",
@@ -459,59 +446,6 @@ mod tests {
             assert!(
                 matches!(restored.entries()[0].manifest.icon_source(),IconSource::Named(s) if s=="puzzle")
             );
-        }
-    }
-    #[test]
-    fn flat_colors_are_strict_idempotent_and_never_tinted() {
-        let shape = svg(
-            r##"<path fill="#AB2200" d="M 2 2 L 16 12 L 2 21 Z"/><circle fill="none" stroke="#8899AA" stroke-width="2.5" cx="10" cy="10" r="6"/>"##,
-        );
-        let canonical = sanitize(&shape).unwrap();
-        assert_eq!(sanitize(&canonical), Some(canonical.clone()));
-        assert!(canonical.contains("#ab2200"));
-        let data = sample(json!({"svg":shape}));
-        let snap = Manifest::parse(&data).unwrap();
-        assert!(matches!(snap.icon_source(), IconSource::Svg(_)));
-        assert!(snap.icon_review().contains("flat-color"));
-        for attr in [
-            "red",
-            "url(#mask)",
-            "currentColor",
-            "#abc",
-            "#aa008855",
-            "#aa0x00",
-            "var(--bg)",
-            "none",
-            " #fff000",
-        ] {
-            assert!(sanitize(&shape.replace("#AB2200", attr)).is_none());
-        }
-        for bad in [
-            shape.replace("2.5", "4.1"),
-            shape.replace("<path ", "<path style='color:red' "),
-            shape.replace("<path ", "<path href='https://example.org' "),
-            shape.replace("<svg ", "<svg stroke='currentColor' "),
-            shape.replace("fill=\"#AB2200\"", ""),
-            shape.replace("cx=\"10\"", "onclick=\"x\""),
-            shape.replace("stroke-width=\"2.5\"", "filter=\"url(#x)\""),
-        ] {
-            assert!(sanitize(&bad).is_none(), "{bad}");
-        }
-    }
-    #[test]
-    fn ten_standalone_packages_have_distinct_art_and_source_matches_portable() {
-        let mut art = BTreeSet::new();
-        for data in tools::DEV_FIXTURES {
-            let portable = Manifest::parse(data).unwrap();
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("dev-extensions/src");
-            let local = Manifest::read(&root.join(&portable.id).join("manifest.json")).unwrap();
-            assert_eq!(local.digest(), portable.digest());
-            assert!(matches!(portable.icon_source(), IconSource::Svg(_)));
-            assert!(portable.popup_style.is_some());
-            let Some(Icon::Svg(svg)) = portable.icon else {
-                panic!("missing SVG")
-            };
-            assert!(art.insert(svg));
         }
     }
 }

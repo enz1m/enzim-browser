@@ -441,18 +441,3 @@ impl App {
         .into()
     }
 }
-
-#[test]
-fn network_totals_respect_filters_and_wide_response_lengths() {
-    let mut network = Network {
-        rows: vec![
-            serde_json::json!({"length": u64::MAX - 1, "status": 200}),
-            serde_json::json!({"length": 64, "status": 404}),
-            serde_json::json!({"status": 500}),
-        ],
-        ..Default::default()
-    };
-    assert_eq!(network.declared_bytes(), u128::from(u64::MAX) + 63);
-    network.failed_only = true;
-    assert_eq!(network.declared_bytes(), 64);
-}

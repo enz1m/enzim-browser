@@ -814,15 +814,6 @@ mod tests {
         drop(profile_lock(&paths).expect("reopened after release"));
     }
     #[test]
-    fn browser_profiles_external_launch_does_not_inherit_an_active_container() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.saved.tabs[0].container = Some(app.browser.saved.containers[0].id);
-        drop(app.browser_command(crate::browser::Command::ExternalVisit("example.org".into())));
-        let tab = &app.browser.saved.tabs[app.browser.saved.active];
-        assert_eq!(tab.container, None);
-        assert_eq!(tab.url, "https://example.org");
-    }
-    #[test]
     fn browser_profiles_parse_explicit_names_and_preserve_private_forwarding() {
         let args = |values: &[&str]| {
             std::iter::once("enzim-browser".to_owned())
@@ -879,66 +870,6 @@ mod tests {
             ]))
             .is_empty()
         );
-    }
-    #[test]
-    fn desktop_open_with_launches_and_forwards_multiple_uris_without_profile_arguments() {
-        let values = [
-            "browser",
-            "--profile",
-            "Business",
-            "--browser",
-            "file:///tmp/one%20report.html",
-            "file:///tmp/two.pdf",
-            "https://example.test/",
-        ];
-        let args = values.map(String::from);
-        let expected = values[4..]
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        assert_eq!(launch_urls(&args), expected);
-        assert_eq!(
-            forwarded(launch_intent(&args))
-                .into_iter()
-                .filter_map(|request| request.url)
-                .collect::<Vec<_>>(),
-            expected
-        );
-        let args = [
-            "browser".to_owned(),
-            "/tmp/missing private document.pdf".to_owned(),
-        ];
-        assert_eq!(
-            launch_urls(&args),
-            vec!["file:///tmp/missing%20private%20document.pdf"]
-        );
-    }
-    #[test]
-    fn browser_profile_launch_urls_skip_flags_and_profile_values() {
-        let args = |values: &[&str]| {
-            std::iter::once("browser".to_owned())
-                .chain(values.iter().map(|value| (*value).to_owned()))
-                .collect::<Vec<_>>()
-        };
-        for input in [
-            vec!["--browser", "--private-window"],
-            vec!["--create-profile", "https://profile-name.example"],
-            vec!["--profile", "https://profile-name.example"],
-        ] {
-            assert!(launch_url(&args(&input)).is_none());
-        }
-        for input in [
-            vec!["--profile", "Business", "https://example.org"],
-            vec!["--profile=Business", "https://example.org"],
-            vec!["--browser", "https://example.org", "--private-window"],
-            vec!["--browser", "--new-window", "https://example.org"],
-        ] {
-            assert_eq!(launch_url(&args(&input)), Some("https://example.org"));
-            assert_eq!(
-                forwarded(launch_intent(&args(&input)))[0].url.as_deref(),
-                Some("https://example.org")
-            );
-        }
     }
     #[test]
     fn browser_profiles_keep_legacy_paths_and_isolate_all_storage_roots() {

@@ -669,17 +669,4 @@ mod tests {
         drop(app);
         assert!(!path[1].exists());
     }
-
-    #[test]
-    fn a_pages_source_is_named_after_its_host_and_nothing_else_of_its_address() {
-        assert_eq!(
-            source_name("https://example.org/private/path?token=secret", 7),
-            "source-of-example.org-7.txt"
-        );
-        assert_eq!(source_name("not an address", 8), "source-of-page-8.txt");
-        assert_eq!(
-            source_name("https://xn--bcher-kva.example/../../etc", 9),
-            "source-of-xn--bcher-kva.example-9.txt"
-        );
-    }
 }

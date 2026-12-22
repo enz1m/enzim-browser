@@ -118,10 +118,6 @@ impl App {
                     self.browser.container_policy.controls.remove(key);
                 }
             }
-            #[cfg(test)]
-            Agent(index) => {
-                return self.container_command(Identity(crate::user_agent::Change::Browser(index)));
-            }
             Identity(change) => {
                 let focus_custom = matches!(change, crate::user_agent::Change::Browser(3));
                 let inherit = matches!(change, crate::user_agent::Change::Browser(0));

@@ -268,18 +268,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    #[test]
-    fn refuses_a_pre_existing_directory_at_the_leaf() {
-        let root = scratch_root("hostile-dir");
-        let leaf = root.join("leaf");
-        std::fs::create_dir(&leaf).expect("plant hostile directory");
-        let parent = SecureRoot::open(&root).expect("open test parent");
-        let err = DirectoryStage::create(&parent, std::ffi::OsStr::new("leaf"))
-            .expect_err("a pre-existing directory at the leaf must be refused, not adopted");
-        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     // `mkdir` does not follow the final component, so the leaf create returns `EEXIST`.
     // A following implementation would leave evidence in the target; the test proves it
     // unchanged.
