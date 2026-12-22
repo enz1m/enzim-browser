@@ -203,6 +203,7 @@ browser-asks-for-screen = wants to see your screen
 browser-asks-for-screen-note = You choose the screen or window in the next step. The site has to ask again next time.
 browser-asks-for-device = wants to use a device on this computer
 browser-asks-inside-page = Shown inside
+browser-permissions-inside-page = Shown inside this page
 browser-asks-remember = Remember for this site
 browser-asks-block = Block
 browser-asks-allow = Allow

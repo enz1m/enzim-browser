@@ -10,6 +10,8 @@ pub(crate) enum PermissionCommand {
     Answer(PageRequestId, bool),
     Remember(bool),
     Choice(&'static str, usize),
+    /// Turns a saved choice into an allow or a block.
+    Change(crate::site_permissions::Choice, bool),
     Reset(crate::site_permissions::Choice),
 }
 /// The question's focus scope.
@@ -73,6 +75,45 @@ fn question(kind: PermissionKind) -> (&'static str, &'static str) {
         _ => ("usb", "browser-asks-for-device"),
     };
     (icon, crate::i18n::tr(wording))
+}
+/// The permissions a site's choice can be saved for: kind, name and icon.
+const PERMISSIONS: [(&str, &str, &str); 4] = [
+    ("camera", "Camera", "camera"),
+    ("microphone", "Microphone", "mic"),
+    ("location", "Location", "map-pin"),
+    ("notifications", "Notifications", "bell"),
+];
+/// One permission with its choice between asking, allowing and blocking.
+fn permission_row<'a>(
+    (label, icon): (&'a str, &'static str),
+    id: String,
+    accessible_label: String,
+    allowed: Option<bool>,
+    command: impl Fn(usize) -> PermissionCommand + 'a,
+) -> Element<'a, Message> {
+    let command = std::rc::Rc::new(command);
+    let ask = std::rc::Rc::clone(&command);
+    let index = allowed.map_or(0, |allowed| if allowed { 1 } else { 2 });
+    let labels = vec!["Ask".to_owned(), "Allow".into(), "Block".into()];
+    let select = enzui_widgets::combo_box::enz_combo_box(
+        "",
+        labels.clone(),
+        Some(labels[index].clone()),
+        move |_| c(Command::Permission(ask(0))),
+    )
+    .id_prefix(id)
+    .aria_label(accessible_label)
+    .selected_index(Some(index))
+    .on_select_index(move |index| c(Command::Permission(command(index))))
+    .width(110)
+    .into_element();
+    enzui_widgets::preferences_row::enz_preferences_row(label)
+        .icon(icon)
+        .tokens(popup_row_tokens())
+        .control(select)
+        .accessory_width(110.)
+        .label_min_width(100.)
+        .into_element()
 }
 /// A request refused for the rest of the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,6 +263,15 @@ impl App {
                 }
                 self.apply_container_permissions(choice.container);
                 self.browser.save();
+            }
+            PermissionCommand::Change(choice, allowed) => {
+                let saved = &mut self.browser.saved.site_permissions;
+                if let Some(saved) = saved.iter_mut().find(|saved| **saved == choice) {
+                    saved.allowed = allowed;
+                    self.forget_denials(choice.container, &choice.top);
+                    self.apply_container_permissions(choice.container);
+                    self.browser.save();
+                }
             }
             PermissionCommand::Remember(value) => self.browser.questions.remember = value,
             PermissionCommand::Answer(id, allow) => {
@@ -543,7 +593,28 @@ impl App {
             .into(),
         )
     }
+    /// The choices saved for other sites shown inside a page of `top`, by site.
+    fn embedded_choices(
+        &self,
+        container: Option<u64>,
+        top: Option<&str>,
+    ) -> std::collections::BTreeMap<&str, Vec<&crate::site_permissions::Choice>> {
+        let mut sites = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for choice in &self.browser.saved.site_permissions {
+            if choice.container == container
+                && Some(choice.top.as_str()) == top
+                && choice.requesting != choice.top
+            {
+                sites
+                    .entry(choice.requesting.as_str())
+                    .or_default()
+                    .push(choice);
+            }
+        }
+        sites
+    }
     pub(super) fn site_permissions_panel(&self) -> Element<'_, Message> {
+        use enzui_theme::text_scale::ui_px;
         let tab = &self.browser.saved.tabs[self.browser.saved.active];
         let mut body = column![heading(
             "sliders-horizontal",
@@ -571,45 +642,61 @@ impl App {
             .into();
         }
         let mut rows = column![].spacing(4);
-        for (kind, label, icon_name) in [
-            ("camera", "Camera", "camera"),
-            ("microphone", "Microphone", "mic"),
-            ("location", "Location", "map-pin"),
-            ("notifications", "Notifications", "bell"),
-        ] {
+        for (kind, label, icon) in PERMISSIONS {
             let choice = self.browser.saved.site_permissions.iter().find(|c| {
                 c.container == tab.container
                     && Some(&c.top) == origin.as_ref()
                     && c.requesting == c.top
                     && c.kind == kind
             });
-            let index = choice.map_or(0, |choice| if choice.allowed { 1 } else { 2 });
-            let labels = vec!["Ask".into(), "Allow".into(), "Block".into()];
-            let select = enzui_widgets::combo_box::enz_combo_box(
-                "",
-                labels.clone(),
-                Some(labels[index].clone()),
-                move |_| c(Command::Permission(PermissionCommand::Choice(kind, 0))),
-            )
-            .id_prefix(format!("site-permission-{kind}"))
-            .aria_label(format!("{label} permission"))
-            .selected_index(Some(index))
-            .on_select_index(move |index| {
-                c(Command::Permission(PermissionCommand::Choice(kind, index)))
-            })
-            .width(110)
-            .into_element();
-            rows = rows.push(
-                enzui_widgets::preferences_row::enz_preferences_row(label)
-                    .icon(icon_name)
-                    .tokens(popup_row_tokens())
-                    .control(select)
-                    .accessory_width(110.)
-                    .label_min_width(100.)
-                    .into_element(),
-            );
+            rows = rows.push(permission_row(
+                (label, icon),
+                format!("site-permission-{kind}"),
+                format!("{label} permission"),
+                choice.map(|choice| choice.allowed),
+                move |index| PermissionCommand::Choice(kind, index),
+            ));
         }
         body = body.push(rows);
+        for (site, choices) in self.embedded_choices(tab.container, origin.as_deref()) {
+            let name = PermissionOrigin::parse(site)
+                .map_or_else(|| site.to_owned(), |origin| site_label(&origin));
+            let mut rows = column![].spacing(4);
+            for (kind, label, icon) in PERMISSIONS {
+                let Some(choice) = choices.iter().find(|choice| choice.kind == kind) else {
+                    continue;
+                };
+                let saved = (*choice).clone();
+                rows = rows.push(permission_row(
+                    (label, icon),
+                    format!("site-permission-{site}-{kind}"),
+                    format!("{label} permission for {name}"),
+                    Some(choice.allowed),
+                    move |index| match index {
+                        0 => PermissionCommand::Reset(saved.clone()),
+                        index => PermissionCommand::Change(saved.clone(), index == 1),
+                    },
+                ));
+            }
+            body = body
+                .push(enzui_widgets::divider::enz_divider().into_element())
+                .push(
+                    column![
+                        text(name)
+                            .size(ui_px(14.0))
+                            .font(enzui_theme::text_defaults::font(
+                                enzui_theme::FontRole::Ui,
+                                enzui_theme::WeightRung::Semibold,
+                            ))
+                            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                        text(crate::i18n::tr("browser-permissions-inside-page"))
+                            .size(ui_px(12.0))
+                            .color(self.look().palette.text_muted),
+                    ]
+                    .spacing(2),
+                )
+                .push(rows);
+        }
         body.into()
     }
 }
@@ -735,8 +822,20 @@ mod tests {
         let _ = app.permission_command(PermissionCommand::Reset(choice));
         assert_eq!(
             app.browser.saved.site_permissions,
-            vec![container, embedded],
+            vec![container.clone(), embedded.clone()],
             "replayed reset cannot affect another permission"
+        );
+        let _ = app.permission_command(PermissionCommand::Change(embedded.clone(), false));
+        embedded.allowed = false;
+        assert_eq!(
+            app.browser.saved.site_permissions,
+            vec![container, embedded.clone()]
+        );
+        let shown = app.embedded_choices(None, Some("https://example.com"));
+        assert_eq!(
+            shown.into_values().flatten().collect::<Vec<_>>(),
+            [&embedded],
+            "the page lists what was saved for the sites inside it"
         );
     }
 }
