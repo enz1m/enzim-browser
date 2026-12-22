@@ -81,6 +81,10 @@ impl App {
                     "This page could not be opened",
                     "Browser no longer opens the page you went to in this tab's history.",
                 ),
+                None if error.starts_with(crate::desktop_files::OPEN_FAILED) => (
+                    crate::i18n::tr("browser-file-could-not-be-opened"),
+                    crate::i18n::tr("browser-file-could-not-be-opened-detail"),
+                ),
                 None => (
                     "This page could not be opened",
                     "Check the address and your connection, then try again.",

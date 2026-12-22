@@ -127,6 +127,13 @@ pub(crate) enum ContainerCommand {
     DeleteConfirm,
     StorageRemoved(u64, Result<(), String>),
 }
+#[derive(Clone, Debug)]
+pub(crate) struct DroppedFilesBatch {
+    pub(crate) uris: Vec<String>,
+    pub(crate) total: usize,
+    pub(crate) no_copy_warning: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
     Appearance(AppearanceCommand),
@@ -137,6 +144,10 @@ pub(crate) enum Command {
     Settings(settings_search::SettingsCommand),
     PrintJob(PrintCommand),
     Bookmarks(BookmarkCommand),
+    /// Files another app dropped on the page area.
+    FilesDropped(enzui_widgets::file_drop::FileDrop),
+    /// Result of validating and copying dropped files off the UI thread.
+    DroppedFilesPrepared(DroppedFilesBatch),
     /// Continue to the page whose certificate failed validation.
     TrustCertificate,
     /// F11: the window takes the screen, or gives it back.
@@ -888,6 +899,18 @@ impl Browser {
             chrome_revision: 0,
         }
     }
+    pub(crate) fn local_copy_urls(&self) -> Vec<String> {
+        if self.private {
+            return Vec::new();
+        }
+        self.saved
+            .tabs
+            .iter()
+            .chain(self.closed.iter())
+            .map(|tab| tab.url.clone())
+            .collect()
+    }
+
     pub(crate) fn save(&mut self) {
         if cfg!(test) {
             return;
@@ -1656,6 +1679,39 @@ impl App {
                 }
                 self.delegated_new_tab(url, None);
             }
+            FilesDropped(drop) => {
+                let private = self.browser.private;
+                let active_urls = self.browser.local_copy_urls();
+                let root = crate::local_copies::root();
+                return Task::perform(
+                    async move {
+                        let prepared = tokio::task::spawn_blocking(move || {
+                            let result = prepare_dropped_files(
+                                drop.paths(),
+                                drop.is_temporary(),
+                                private,
+                                &root,
+                                &active_urls,
+                                crate::local_copies::MAX_TOTAL_BYTES,
+                            );
+                            if !result.uris.is_empty() {
+                                drop.finish();
+                            }
+                            result
+                        })
+                        .await;
+                        prepared.unwrap_or(DroppedFilesBatch {
+                            uris: Vec::new(),
+                            total: 0,
+                            no_copy_warning: false,
+                        })
+                    },
+                    |prepared| Message::Chrome(Command::DroppedFilesPrepared(prepared)),
+                );
+            }
+            DroppedFilesPrepared(prepared) => {
+                self.apply_dropped_files(prepared);
+            }
             ExternalVisitIn(url, container) => {
                 let url = self.browser.saved.search.resolve(&url);
                 self.delegated_new_tab(url, container);
@@ -2214,6 +2270,10 @@ impl App {
         self.new_tab_in_container(url, container);
     }
     fn new_tab_in_container(&mut self, url: String, container: Option<u64>) {
+        if !self.browser.private {
+            // Of several files opened at once, only the last loads now.
+            crate::app::keep_lent_document(&url, self.browser.local_copy_urls());
+        }
         let i = self.browser.saved.tabs.len();
         let key = next_tab_key();
         self.browser.mark_tab_entrance(key);
@@ -2273,6 +2333,48 @@ impl App {
         if self.browser.panel != Panel::Find || self.browser.library.is_some() {
             self.finish_find();
         }
+    }
+
+    /// Opens each prepared dropped file in a tab of its own; the first takes
+    /// the selected tab when that is still empty. The page on show is told
+    /// nothing about them.
+    fn apply_dropped_files(&mut self, prepared: DroppedFilesBatch) -> bool {
+        if prepared.uris.len() < prepared.total {
+            self.browser.toasts.error(
+                "dropped-files",
+                crate::i18n::tr(if prepared.total == 1 {
+                    "browser-dropped-file-unsupported"
+                } else {
+                    "browser-dropped-files-unsupported"
+                }),
+            );
+        }
+        if prepared.no_copy_warning {
+            self.browser.toasts.info(
+                enzui_widgets::toast::ToastTone::Warning,
+                crate::i18n::tr("browser-dropped-file-no-copy"),
+            );
+        }
+        if prepared.uris.is_empty() {
+            return false;
+        }
+        if self.browser.panel == Panel::New {
+            self.browser.panel = Panel::None;
+        }
+        for uri in prepared.uris {
+            let empty = self.browser.library.is_none()
+                && self.browser.saved.tabs[self.browser.saved.active]
+                    .url
+                    .is_empty();
+            if empty {
+                self.address_dirty = false;
+                self.submit_browser_action(BrowserAction::Navigate(uri));
+            } else {
+                self.new_tab(uri);
+            }
+        }
+        self.browser.save();
+        true
     }
 
     fn select_tab(&mut self, i: usize) {
@@ -4794,6 +4896,14 @@ impl App {
                 .elevation(2)
                 .clip(true)
                 .into_element();
+            // The bar above keeps taking dropped links as text.
+            let frame =
+                enzui_widgets::file_drop::enz_file_drop_target_with_receipt(frame, |drop| {
+                    c(Command::FilesDropped(drop))
+                })
+                .copy_only(true)
+                .enabled(!self.popup_window)
+                .into();
             let frame = self.with_assistant(frame);
             if let Some(toolbar) = immersive_parts {
                 self.immersive_view(frame, toolbar, radius)
@@ -5529,6 +5639,136 @@ mod password_review_menu_tests {
             check: enzui_core::menu_model::CheckState::None,
         }));
         assert_eq!(app.browser.library, Some(InternalPage::Containers));
+    }
+}
+
+fn prepare_dropped_files(
+    paths: &[std::path::PathBuf],
+    temporary: bool,
+    private: bool,
+    root: &std::path::Path,
+    active_urls: &[String],
+    max_total_bytes: u64,
+) -> DroppedFilesBatch {
+    const MOST: usize = 20;
+    let mut uris = Vec::new();
+    let mut no_copy_warning = false;
+    for path in paths.iter().take(MOST) {
+        if crate::desktop_files::supported_kind(path).is_err() {
+            continue;
+        }
+        let needs_copy = temporary || (!private && crate::local_copies::lent(path));
+        if !needs_copy {
+            if let Some(uri) = crate::desktop_files::file_uri(path) {
+                uris.push(uri);
+            }
+            continue;
+        }
+        if private && temporary {
+            continue;
+        }
+        match crate::local_copies::keep_with_budget(root, path, active_urls, max_total_bytes) {
+            Ok(kept) => {
+                let target = if temporary { kept.as_path() } else { path.as_path() };
+                if let Some(uri) = crate::desktop_files::file_uri(target) {
+                    uris.push(uri);
+                }
+            }
+            Err(crate::local_copies::KeepError::NoSpace) => {
+                no_copy_warning = true;
+                if let Some(uri) = crate::desktop_files::file_uri(path) {
+                    uris.push(uri);
+                }
+            }
+            Err(crate::local_copies::KeepError::Other(_)) => {
+                if !temporary && let Some(uri) = crate::desktop_files::file_uri(path) {
+                    uris.push(uri);
+                }
+            }
+        }
+    }
+    DroppedFilesBatch {
+        uris,
+        total: paths.len(),
+        no_copy_warning,
+    }
+}
+
+#[cfg(test)]
+mod dropped_file_tests {
+    use super::*;
+
+    #[test]
+    fn dropped_files_open_in_their_own_tabs_and_grant_pages_nothing() {
+        let folder =
+            std::env::temp_dir().join(format!("enzim-dropped-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("fixture");
+        let root = folder.join("kept");
+        let [note, guide, archive] = ["note.txt", "guide.pdf", "files.zip"].map(|n| folder.join(n));
+        std::fs::write(&note, "text").expect("text");
+        std::fs::write(&guide, b"%PDF-1.4\n").expect("PDF");
+        std::fs::write(&archive, b"PK\x03\x04\0\0\0").expect("archive");
+        let uri = |path| crate::desktop_files::file_uri(path).expect("uri");
+
+        let mut app = browser_tests::app();
+        app.browser_mode = true;
+        let prep1 = prepare_dropped_files(
+            std::slice::from_ref(&note),
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
+        );
+        assert!(app.apply_dropped_files(prep1));
+        assert_eq!(app.browser.saved.tabs.len(), 1, "an empty tab is used");
+        assert_eq!(app.browser.saved.tabs[0].url, uri(&note));
+
+        let prep2 = prepare_dropped_files(
+            &[guide.clone(), archive.clone()],
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
+        );
+        assert!(app.apply_dropped_files(prep2));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+        assert_eq!(app.browser.saved.active, 1);
+        assert_eq!(app.browser.saved.tabs[1].url, uri(&guide));
+        assert_eq!(app.browser.toasts.revision(), 1, "the archive is refused");
+
+        app.browser.saved.tabs[1].url = "https://example.org/".into();
+        let prep3 = prepare_dropped_files(
+            std::slice::from_ref(&archive),
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
+        );
+        assert!(!app.apply_dropped_files(prep3));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+        assert_eq!(app.browser.saved.tabs[1].url, "https://example.org/");
+        assert!(app.browser.local_grants.is_empty());
+
+        // When copy budget is exhausted, temporary drop still opens without a copy and warns the user.
+        let prep_nospace = prepare_dropped_files(
+            std::slice::from_ref(&note),
+            true,
+            false,
+            &root,
+            &[],
+            1, // smaller than "text" (4 bytes)
+        );
+        assert!(prep_nospace.no_copy_warning);
+        assert_eq!(prep_nospace.uris, vec![uri(&note)]);
+        let rev_before = app.browser.toasts.revision();
+        assert!(app.apply_dropped_files(prep_nospace));
+        assert!(app.browser.toasts.revision() > rev_before);
+
+        std::fs::remove_dir_all(&folder).expect("clean up");
     }
 }
 
