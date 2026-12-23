@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.58" date="2026-12-23">
+      <description><p>The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on. The New tab dialog, address suggestions and saved login list are as tall as their contents.</p></description>
+    </release>
     <release version="0.1.57" date="2026-12-23">
       <description><p>Pages on your own network that keep a live connection, such as T3 Code, work again. Dialogs, such as the one for deleting a container, are as tall as their contents. Pages start faster with ad blocking on, and long YouTube sessions no longer make videos wait before they start. Newer ad and tracker filter lists. Other programs on the computer can open a small temporary window for a sign-in. It keeps nothing after it closes.</p></description>
     </release>

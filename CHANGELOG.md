@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.58 — 2026-12-23
+
+- The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on.
+- The New tab dialog, address suggestions and saved login list are as tall as their contents.
+
 ## 0.1.57 — 2026-12-23
 
 - Pages on your own network that keep a live connection, such as T3 Code, work again.
