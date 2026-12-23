@@ -254,6 +254,7 @@ function editInboundObjectFn(
     const editObj = obj => {
         let clone;
         try {
+            if ( jsonp.mayMatch(obj) === false ) { return; }
             clone = safe.JSON_parse(safe.JSON_stringify(obj));
         } catch {
         }

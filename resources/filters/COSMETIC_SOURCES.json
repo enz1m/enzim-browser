@@ -107,8 +107,9 @@
     "repository": "https://github.com/gorhill/uBlock",
     "commit": "aaefbdb76ed367da08d8aec193d6e8fa1b84485d",
     "path": "src/js/resources/*.js",
-    "sha256": "6e09f51d4a47ba899ace2583cbb191891f8d478c19671440ef3706649c3332bf",
-    "bytes": 332219
+    "sha256": "c4956e8d8bb082ca80e1ed3fd2f7e9f38b155578a3bcef2a5c1ad27bea9e59a4",
+    "bytes": 334411,
+    "modified_by": "tools/scriptlets.patch"
   },
   {
     "file": "ublock-LICENSE",

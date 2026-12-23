@@ -1,0 +1,69 @@
+diff --git a/jsonpath.js b/jsonpath.js
+--- a/jsonpath.js
++++ b/jsonpath.js
+@@ -101,6 +101,7 @@ export class JSONPath {
+     }
+     compile(query) {
+         this.#compiled = undefined;
++        this.#requiredKeys = undefined;
+         this.v2 = query.startsWith('v2:');
+         if ( this.v2 ) { query = query.slice(3); }
+         const r = this.#compile(query, 0);
+@@ -154,6 +155,20 @@ export class JSONPath {
+         this.#root = null;
+         return result;
+     }
++    // Whether a JSON copy of root could match. Reads no property values other
++    // than toJSON, and errs on the side of true.
++    mayMatch(root) {
++        if ( root === undefined || root === null ) { return false; }
++        if ( typeof root.toJSON === 'function' ) { return true; }
++        if ( typeof root !== 'object' ) { return false; }
++        if ( Array.isArray(root) ) { return true; }
++        this.#requiredKeys ??= this.#findRequiredKeys();
++        // Object.keys() is not an option, rules can trap it.
++        const { propertyIsEnumerable } = Object.prototype;
++        return this.#requiredKeys.every(k =>
++            propertyIsEnumerable.call(root, k) || k in Object.prototype
++        );
++    }
+     dump() {
+         return JSON.stringify(this.#compiled);
+     }
+@@ -176,6 +191,25 @@ export class JSONPath {
+     #reQuantifier = /^\{(\d+|\d+,\d+|\d+,|,\d+)\};\$/;
+     #root;
+     #compiled;
++    #requiredKeys;
++    // Keys which a root object other than an array must have to match.
++    #findRequiredKeys() {
++        const keys = [];
++        const { steps, v2 } = this.#compiled ?? {};
++        if ( steps === undefined || v2 ) { return keys; }
++        if ( steps.some(a => a.mv === this.#QUANTIFIER) ) { return keys; }
++        for ( const step of steps.slice(1) ) {
++            if ( step.mv !== this.#CHILDREN ) { break; }
++            const inner = step.steps;
++            if ( inner?.some(a => a.mv === this.#QUANTIFIER) ) { break; }
++            const { mv, k, not } = inner ? inner[1] ?? {} : step;
++            if ( mv === this.#CHILDREN && not !== true && typeof k === 'string' && k !== '*' ) {
++                keys.push(k);
++            }
++            if ( inner === undefined ) { break; }
++        }
++        return keys;
++    }
+     #compile(query, i) {
+         if ( query.length === 0 ) { return; }
+         const steps = [];
+diff --git a/resources/json-edit.js b/resources/json-edit.js
+--- a/resources/json-edit.js
++++ b/resources/json-edit.js
+@@ -254,6 +254,7 @@ function editInboundObjectFn(
+     const editObj = obj => {
+         let clone;
+         try {
++            if ( jsonp.mayMatch(obj) === false ) { return; }
+             clone = safe.JSON_parse(safe.JSON_stringify(obj));
+         } catch {
+         }

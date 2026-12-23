@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build pinned cosmetic rules and scriptlets from their upstream source modules."""
-import argparse,concurrent.futures,hashlib,json,posixpath,re,subprocess,tempfile,urllib.request
+import argparse,concurrent.futures,hashlib,json,os,posixpath,re,subprocess,tempfile,urllib.request
 from pathlib import Path
 from filter_assets import CAPABILITIES, assemble
 p=argparse.ArgumentParser(description=__doc__)
@@ -42,6 +42,12 @@ with tempfile.TemporaryDirectory(prefix='enzim-scriptlets-') as tmp:
   if not wanted:break
   if len(seen)>96:raise RuntimeError('Too many source modules')
  else:raise RuntimeError('Import nesting exceeds limit')
+ # Local changes to the upstream modules. The update stops when they no longer apply.
+ patch=Path(__file__).with_name('scriptlets.patch')
+ subprocess.run(['git','apply','--whitespace=nowarn',str(patch)],cwd=root,check=True,env={**os.environ,'GIT_CEILING_DIRECTORIES':tmp})
+ upstream,seen=seen,{name:(root/name).read_bytes() for name in seen}
+ for name in re.findall(r'^[+]{3} b/(.+)$',patch.read_text(),re.M):
+  if seen[name]==upstream[name]:raise RuntimeError('Local change not applied: '+name)
  (root/'build.mjs').write_text('''import { builtinScriptlets } from './resources/scriptlets.js';
 const resources = builtinScriptlets.map(s => ({name:s.name,aliases:s.aliases||[],kind:{mime:s.name.endsWith('.fn')?'fn/javascript':'application/javascript'},content:Buffer.from(s.fn.toString()).toString('base64'),dependencies:(s.dependencies||[]).map(d=>typeof d==='function'?d.details.name:d),permission:s.requiresTrust?1:0}));
 process.stdout.write(JSON.stringify(resources));''')
@@ -49,6 +55,7 @@ process.stdout.write(JSON.stringify(resources));''')
  parsed=json.loads(data)
  if len(parsed)<50:raise RuntimeError('Scriptlet positive control missing')
  save('scriptlets.json',data,'gorhill/uBlock',commit,'src/js/resources/*.js')
+ metadata[-1]['modified_by']='tools/scriptlets.patch'
  # GPL source modules are distributed alongside the generated function data.
  source=a.output/'scriptlet-source';source.mkdir(exist_ok=True)
  for name,data in seen.items():

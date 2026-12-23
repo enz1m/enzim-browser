@@ -19,7 +19,9 @@ Cosmetic filtering also uses the pinned uBlock main and Quick fixes lists from
 uBlockOrigin/uAssets and scriptlets from gorhill/uBlock.
 `COSMETIC_SOURCES.json` records their source commits and generated-data hashes. Their GPL-3.0-or-later notices are distributed
 in `uassets-LICENSE` and `ublock-LICENSE`; the corresponding scriptlet source
-modules are in `scriptlet-source/`. These are third-party data and code with
+modules are in `scriptlet-source/`. The scriptlets are modified: the builder
+applies `tools/scriptlets.patch` to the upstream modules and stops when it no
+longer applies. These are third-party data and code with
 their own license, separate from the browser's MIT sources.
 
 Rebuild the same snapshot with `python3 tools/update_cosmetics.py
@@ -27,7 +29,9 @@ Rebuild the same snapshot with `python3 tools/update_cosmetics.py
 The builder recursively assembles filter includes and selects desktop WebKit
 conditions. The recorded input hashes and capabilities make that selection
 reproducible; unknown conditions and recursive includes fail the update.
-Run `python3 tools/test_filter_assets.py` to check condition and include handling.
+Run `python3 tools/test_filter_assets.py` to check condition and include handling,
+and `node tools/test_scriptlet_changes.cjs` to check that the local scriptlet
+change keeps every rule's result.
 The builder evaluates only the scriptlet source module registration and serializes each
 registered function, aliases, dependencies and trust mask. The browser supplies
 the scriptlets' private `scriptletGlobals` map and injects host-selected scripts

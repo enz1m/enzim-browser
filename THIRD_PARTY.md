@@ -13,7 +13,8 @@
 - uBlock filters and scriptlets: Raymond Hill and contributors,
   GPL-3.0-or-later. Pins are in `resources/filters/COSMETIC_SOURCES.json`;
   license texts and corresponding scriptlet modules are retained alongside
-  the generated data.
+  the generated data. The scriptlets are modified: `tools/scriptlets.patch`
+  holds every change and is already applied to the retained modules.
 - Bitwarden's OSS connector: executable and corresponding source archives are
   pinned in `assets/connectors/bitwarden.json` and prepared outside Git.
   License texts and notices are in `assets/connectors/bitwarden/`; binary
