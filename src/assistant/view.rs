@@ -1925,12 +1925,11 @@ impl crate::App {
         .spacing(8)
         .align_y(Alignment::Center);
         Some(
-            enzui_widgets::modal_surface::enz_modal_surface(
-                column![header, column![editor, state].spacing(6), buttons]
-                    .spacing(16)
-                    .into(),
-            )
-            .padding(22.0)
+            enzui_widgets::modal_surface::enz_modal_surface(crate::browser::dialog_body(
+                column![header, column![editor, state].spacing(6), buttons].spacing(16),
+                22.0,
+            ))
+            .padding(0.0)
             .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(560.0)))
             .into_element(),
         )
@@ -2107,10 +2106,12 @@ impl crate::App {
             .spacing(8),
         );
         Some(
-            enzui_widgets::modal_surface::enz_modal_surface(form.into())
-                .padding(22.0)
-                .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(460.0)))
-                .into_element(),
+            enzui_widgets::modal_surface::enz_modal_surface(crate::browser::dialog_body(
+                form, 22.0,
+            ))
+            .padding(0.0)
+            .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(460.0)))
+            .into_element(),
         )
     }
 

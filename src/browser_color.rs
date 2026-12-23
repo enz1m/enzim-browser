@@ -175,7 +175,7 @@ impl App {
         // buttons, which stay in reach.
         let picker: Element<'_, Message> = if self.browser.viewport.height < 560.0 {
             enzui_widgets::scroll_view::enz_scrollable(picker.into_element())
-                .height((self.browser.viewport.height - 232.0).max(100.0))
+                .height(Length::Shrink.max((self.browser.viewport.height - 232.0).max(100.0)))
                 .into()
         } else {
             picker.into_element()

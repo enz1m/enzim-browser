@@ -809,27 +809,21 @@ impl App {
         if !delete {
             return body;
         }
-        container(
-            enzui_widgets::scroll_view::enz_scrollable(container(body).width(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill),
-        )
-        .padding(20)
-        .height((self.browser.viewport.height - 32.).min(if delete { 260. } else { 360. }))
-        .width((self.browser.viewport.width - 32.0).min(440.0))
-        .style(|theme| {
-            let p = palette(theme);
-            container::Style {
-                background: Some(p.surface_elevated.into()),
-                border: iced::Border {
-                    color: p.border,
-                    width: 1.0,
-                    radius: 14.0.into(),
-                },
-                ..Default::default()
-            }
-        })
-        .into()
+        container(dialog_body(body, 20.0))
+            .width((self.browser.viewport.width - 32.0).min(440.0))
+            .style(|theme| {
+                let p = palette(theme);
+                container::Style {
+                    background: Some(p.surface_elevated.into()),
+                    border: iced::Border {
+                        color: p.border,
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .into()
     }
 }
 
