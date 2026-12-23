@@ -410,6 +410,24 @@ window's included, and starts loading only after it has the content filters,
 page scripts and policy of any other tab. A page cannot close a tab a person
 opened.
 
+### Temporary sign-in windows
+
+Another program on the computer can ask for a window for one sign-in with
+`--sign-in-window URL`. The address must be `https`, or `http` on this computer
+for programs that serve their own sign-in page. The window is a process of its
+own and opens no profile: website storage is ephemeral, and what the browser
+itself needs lies in a private temporary directory that is removed at the end.
+It has no welcome, tabs, history, saved logins, extensions, downloads or file
+choosers, and it does not count as the browser's first start.
+
+Its bar shows the site's identity and its address, origin first, which cannot be
+edited. A connection with a certificate problem cannot be continued. Popups and
+passkeys work and share its storage; a page cannot close the first window.
+
+The window closes when the caller closes the pipe on its standard input, and
+then exits with status 0. Status 10 means the person closed it. The caller gets
+nothing else. Anyone can open an ordinary private window for the same purpose.
+
 Spelling is checked in text fields and editable text with the dictionaries the
 desktop's spelling service (enchant) finds, in the desktop's language unless
 Settings → Browsing → **Check spelling** names others. A misspelled word is

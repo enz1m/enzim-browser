@@ -27,6 +27,8 @@ pub(crate) enum Event {
     Rescaled(window::Id, f32),
     /// The person asked to close a window; its pages may object.
     AskClose(window::Id),
+    /// The program that asked for a sign-in window has ended the sign-in.
+    SignInDone,
     Close(window::Id),
     NativeReady,
     NotificationsRetired,
@@ -161,6 +163,12 @@ impl Windows {
         let (mut app, task) = App::boot();
         let (id, opened) = if app.welcome.is_some() {
             open_sized(iced::Size::new(760., 640.))
+        } else if app.sign_in_root {
+            open_with(
+                crate::browser::popups::popup_window_size(Some((540, 620))),
+                iced::Size::new(320., 260.),
+                None,
+            )
         } else {
             open()
         };
@@ -174,7 +182,11 @@ impl Windows {
             apps: std::iter::once((id, app)).collect(),
             local_claims: BTreeMap::new(),
             #[cfg(feature = "center")]
-            agent: agent::Agent::start(),
+            agent: if crate::sign_in_window::address().is_some() {
+                None
+            } else {
+                agent::Agent::start()
+            },
         };
         windows.prune_local_copies_on_startup();
         (
@@ -428,6 +440,16 @@ impl Windows {
                     Task::none()
                 }
             }
+            // Closing cancels the sign-in; its page has no say in it.
+            Event::AskClose(id)
+                if self
+                    .apps
+                    .get(&id)
+                    .is_some_and(|app| app.browser.temporary_sign_in) =>
+            {
+                self.update(Event::Close(id))
+            }
+            Event::SignInDone => iced::exit(),
             Event::AskClose(id) => match self.apps.get_mut(&id).and_then(App::ask_close_window) {
                 Some(waiting) => waiting.map(move |message| Event::App(id, message)),
                 None => self.update(Event::Close(id)),
@@ -455,7 +477,7 @@ impl Windows {
                         self.retiring_notifications += 1;
                         retire = shutdown.map(|()| Event::NotificationsRetired);
                     }
-                    if app.browser.private && !app.popup_window {
+                    if app.browser.private && (!app.popup_window || app.sign_in_root) {
                         let popups: Vec<_> = self
                             .apps
                             .iter()
@@ -911,6 +933,12 @@ impl Windows {
                     {
                         iced::Subscription::run(crate::session_save::watch_errors)
                             .map(Event::SessionSaveFailed)
+                    } else {
+                        Subscription::none()
+                    },
+                    if crate::sign_in_window::address().is_some() {
+                        iced::Subscription::run(crate::sign_in_window::caller_done)
+                            .map(|()| Event::SignInDone)
                     } else {
                         Subscription::none()
                     },

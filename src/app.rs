@@ -17,6 +17,9 @@ pub(crate) struct App {
     pub(crate) popup_out: Option<crate::browser::popups::PopupWindow>,
     /// This window is a popup a page opened: no tabs, and the address only shown.
     pub(crate) popup_window: bool,
+    /// The first window of a temporary sign-in: a popup window without an
+    /// opener, which its page cannot close.
+    pub(crate) sign_in_root: bool,
     /// The assistant's panel; its chat exists once the panel first opened.
     pub(crate) assistant: crate::assistant::Panel,
     pub(crate) allow_quiet: bool,
@@ -89,6 +92,7 @@ impl App {
             moved_out: None,
             popup_out: None,
             popup_window: false,
+            sign_in_root: false,
             assistant: crate::assistant::Panel::default(),
             allow_quiet: true,
             #[cfg(feature = "benchmark")]
@@ -128,6 +132,20 @@ impl App {
         app.browser_mode = true;
         app.address
             .clone_from(&app.browser.saved.tabs[app.browser.saved.active].url);
+        if let Some(address) = crate::sign_in_window::address() {
+            app.become_sign_in_window(address);
+            app.publish_look();
+            app.appearance_own_read();
+            let corners = app.appearance_corners();
+            return (
+                app,
+                Task::batch([
+                    theme_task.map(Message::Theme),
+                    Task::done(Message::BrowserGo),
+                    corners,
+                ]),
+            );
+        }
         let args: Vec<String> = std::env::args().collect();
         if args.iter().any(|a| a == "--new-window") {
             app.browser.library = None;
@@ -180,6 +198,22 @@ impl App {
             app,
             Task::batch([theme_task.map(Message::Theme), nav, credentials, corners]),
         )
+    }
+
+    /// Makes this the window of a temporary sign-in that starts at `address`.
+    pub(crate) fn become_sign_in_window(&mut self, address: &str) {
+        self.popup_window = true;
+        self.sign_in_root = true;
+        self.browser.temporary_sign_in = true;
+        self.browser.library = None;
+        let tab = &mut self.browser.saved.tabs[0];
+        tab.url = address.into();
+        tab.title = crate::browser::site_name(address);
+        self.address = address.into();
+        // A program's own sign-in page on this computer is what was asked for.
+        if let Some(origin) = crate::browser::local::loopback_origin(address) {
+            self.browser.local_grants.push((None, origin));
+        }
     }
 
     pub(crate) fn launch_navigation(&mut self) -> Task<Message> {

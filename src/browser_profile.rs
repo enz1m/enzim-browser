@@ -572,7 +572,31 @@ fn parse_request(args: &[String]) -> Result<Request, String> {
         Request::Default
     })
 }
+/// A stand-in for a profile in `root`, for a window that keeps nothing. No
+/// saved profile is read, locked or remembered as the last used.
+fn activate_temporary(root: &std::path::Path) -> Result<(), String> {
+    ACTIVE
+        .set(Active {
+            entry: Entry {
+                id: "temporary".into(),
+                name: "Default".into(),
+            },
+            paths: Paths {
+                config: root.join("config"),
+                data: root.join("data"),
+                cache: root.join("cache"),
+            },
+            session: Default::default(),
+            _lock: None,
+        })
+        .map_err(|_| "A profile was already selected.".to_owned())
+}
+
 pub(crate) fn configure(args: &[String]) -> Result<bool, String> {
+    if let Some(address) = crate::sign_in_window::requested(args) {
+        activate_temporary(&crate::sign_in_window::prepare(address?)?)?;
+        return Ok(false);
+    }
     let request = parse_request(args)?;
     let chooser = request == Request::Choose;
     CHOOSER

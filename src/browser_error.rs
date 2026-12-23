@@ -226,20 +226,29 @@ impl App {
                 action("Details", "info", Command::Panel(Panel::Security)),
             ]
             .spacing(10),
-            column![
-                action(
-                    format!("Continue to {host} (unsafe)"),
-                    "arrow-right",
-                    Command::TrustCertificate
-                ),
-                text(crate::i18n::tr("browser-only-for-a-site-or-device-you-know-such-as-one-o"))
-                    .size(ui_px(12.0))
-                    .color(p.text_muted),
-            ]
-            .spacing(8),
         ]
         .spacing(16)
         .width(Length::Fill);
+        // No password belongs on a site that cannot prove who it is.
+        let body = if self.browser.temporary_sign_in {
+            body
+        } else {
+            body.push(
+                column![
+                    action(
+                        format!("Continue to {host} (unsafe)"),
+                        "arrow-right",
+                        Command::TrustCertificate
+                    ),
+                    text(crate::i18n::tr(
+                        "browser-only-for-a-site-or-device-you-know-such-as-one-o"
+                    ))
+                    .size(ui_px(12.0))
+                    .color(p.text_muted),
+                ]
+                .spacing(8),
+            )
+        };
         self.error_page(body.into())
     }
     /// The page's own process ended. Nothing of the page is left to show;

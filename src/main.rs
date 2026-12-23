@@ -49,6 +49,7 @@ mod routes;
 mod search;
 mod search_suggestions;
 mod session_save;
+mod sign_in_window;
 mod site_permissions;
 mod update;
 mod web_fonts;
@@ -497,7 +498,7 @@ pub(crate) fn main() -> iced::Result {
 
     if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
         eprintln!(
-            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
+            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
         );
         return Ok(());
     }
@@ -544,5 +545,10 @@ pub(crate) fn main() -> iced::Result {
             .accessibility_actions(false),
     );
     browser_profile::finish_session_saves();
+    if let Some(status) = sign_in_window::finish()
+        && result.is_ok()
+    {
+        std::process::exit(status);
+    }
     result
 }

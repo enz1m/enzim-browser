@@ -31,7 +31,7 @@ use permissions::PermissionCommand;
 #[path = "browser_find.rs"]
 mod find_bar;
 #[path = "browser_shields.rs"]
-mod shields;
+pub(crate) mod shields;
 #[path = "browser_toasts.rs"]
 pub(crate) mod toasts;
 use shields::ShieldCommand;
@@ -603,6 +603,8 @@ pub(crate) struct Browser {
     pub(crate) pdf_requests: std::collections::BTreeMap<u64, crate::browser_pdf::Request>,
     pub(crate) favicons: crate::favicons::Cache,
     pub(crate) copy_generation: u64,
+    /// A temporary window for one sign-in, started by another program.
+    pub(crate) temporary_sign_in: bool,
     pub(crate) private_scope: std::rc::Rc<()>,
     pub(crate) maintenance: Vec<containers::Cleanup>,
     pub(crate) container_edit: Option<u64>,
@@ -742,7 +744,10 @@ pub(crate) fn state_path() -> std::path::PathBuf {
 }
 impl Browser {
     pub(crate) fn load() -> Self {
-        Self::load_with_privacy(std::env::args().any(|arg| arg == "--private-window"))
+        Self::load_with_privacy(
+            crate::sign_in_window::address().is_some()
+                || std::env::args().any(|arg| arg == "--private-window"),
+        )
     }
     pub(crate) fn load_with_privacy(private: bool) -> Self {
         #[cfg(test)]
@@ -851,6 +856,7 @@ impl Browser {
             favicons: crate::favicons::Cache::new(private),
             copy_generation: 0,
             private_scope: std::rc::Rc::new(()),
+            temporary_sign_in: crate::sign_in_window::address().is_some(),
             history_ready,
             maintenance: Vec::new(),
             container_edit: None,
@@ -1072,6 +1078,14 @@ impl App {
 
     pub(crate) fn browser_command(&mut self, cmd: Command) -> Task<Message> {
         use Command::*;
+        if self.browser.temporary_sign_in {
+            if matches!(cmd, CloseActive) {
+                return Task::done(c(Exit));
+            }
+            if !crate::sign_in_window::allows(&cmd) {
+                return Task::none();
+            }
+        }
         if self.browser.library.is_some()
             && matches!(
                 &cmd,
@@ -2838,6 +2852,12 @@ impl App {
                 }
                 PageEvent::CloseRequested => closing_popups.push(current.key),
                 PageEvent::ColorChooser(request) => colors.push((current.key, request)),
+                PageEvent::FileChooser(request) if self.browser.temporary_sign_in => {
+                    self.pending_tasks.push(Task::done(c(Command::FilesChosen(
+                        (current.key, request.id),
+                        enzui_core::portal::PortalOutcome::Denied,
+                    ))));
+                }
                 PageEvent::FileChooser(request) if service.live_view.is_some() => {
                     let operation = if request.multiple {
                         enzui_core::portal::backend::PortalOperation::OpenMultiple
@@ -3056,6 +3076,9 @@ impl App {
                         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
                     }
                     let mut items = page_menu::page_menu(&target, self.browser.private);
+                    if self.browser.temporary_sign_in {
+                        page_menu::keep_sign_in_entries(&mut items);
+                    }
                     self.browser.extension_menu.begin();
                     if !self.browser.private
                         && !self.popup_window

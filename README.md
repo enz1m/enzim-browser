@@ -116,7 +116,12 @@ for focused checks and desktop registration.
 ./tools/browser -P
 ./tools/browser --create-profile Work
 ./tools/browser --profile Work https://example.org/
+./tools/browser --sign-in-window https://id.example.org/authorize
 ```
+
+`--sign-in-window` is for other programs. It shows one address in a temporary
+window that keeps nothing, and closes when the caller closes its standard input.
+See [temporary sign-in windows](docs/features.md#temporary-sign-in-windows).
 
 [All documentation](docs/README.md) ·
 [Contributing](CONTRIBUTING.md) ·

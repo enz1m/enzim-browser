@@ -140,7 +140,9 @@ impl App {
         // A grant covers every page of the container, so a window a page
         // opened asks: its opener could otherwise grant itself the address.
         let key = self.browser.saved.tabs[self.browser.saved.active].key;
-        if self.popup_window || self.browser.popup_openers.contains_key(&key) {
+        if (self.popup_window && !self.sign_in_root)
+            || self.browser.popup_openers.contains_key(&key)
+        {
             return Task::none();
         }
         let Some(target) = self.refused_local_address() else {

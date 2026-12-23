@@ -69,6 +69,8 @@ impl App {
         let mut opened = false;
         let mut changed = false;
         let mut completed = false;
+        // A temporary sign-in leaves no files.
+        let refused = self.browser.temporary_sign_in;
         let downloads = &mut self.browser.downloads;
         for cell in std::iter::once(&self.webview)
             .chain(
@@ -91,7 +93,13 @@ impl App {
                         event,
                         enzui_webkit::page::PageEvent::DownloadFinished { .. }
                     );
-                    opened |= downloads.accept(owner, event);
+                    match event {
+                        enzui_webkit::page::PageEvent::DownloadRequested { id, .. } if refused => {
+                            downloads.cancel_native.push((owner, *id));
+                        }
+                        _ if refused => {}
+                        _ => opened |= downloads.accept(owner, event),
+                    }
                     false
                 } else {
                     true

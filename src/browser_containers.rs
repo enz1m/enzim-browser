@@ -474,7 +474,9 @@ impl App {
         if self.browser.private {
             identity = identity.push(enzui_widgets::tooltip::enz_tooltip(
                 self.private_badge(),
-                if self.browser.viewport.width < 720.0 {
+                if self.browser.temporary_sign_in {
+                    "Temporary window: nothing from it is kept"
+                } else if self.browser.viewport.width < 720.0 {
                     "Private browsing"
                 } else {
                     ""

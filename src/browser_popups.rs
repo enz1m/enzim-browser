@@ -209,6 +209,9 @@ impl App {
             return task;
         }
         // A popup window holds only the window the page opened.
+        if self.sign_in_root {
+            return Task::none();
+        }
         if self.popup_window && self.browser.saved.tabs.iter().any(|tab| tab.key == key) {
             return Task::done(c(Command::CloseWindow));
         }
