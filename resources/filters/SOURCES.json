@@ -2,10 +2,10 @@
   {
     "name": "easylist",
     "repository": "https://github.com/easylist/easylist",
-    "commit": "e528d279fba9b7206bffbd13afa0db3ed95e2a60",
+    "commit": "ce0835275ef52d9f122e92bac461aadf4cd833aa",
     "template": "easylist.template",
-    "sha256": "d62739b09a3dd7130c4605df15f93e14840c9210966ff064142cae11ac6d66c4",
-    "bytes": 2007935,
+    "sha256": "61c191c9ce19b3da370164b9c0f79dbe730136c17f621c4473af86a6b32e5bc9",
+    "bytes": 2211189,
     "sources": [
       "easylist/easylist_adservers.txt",
       "easylist/easylist_adservers_popup.txt",
@@ -38,10 +38,10 @@
   {
     "name": "easyprivacy",
     "repository": "https://github.com/easylist/easylist",
-    "commit": "e528d279fba9b7206bffbd13afa0db3ed95e2a60",
+    "commit": "ce0835275ef52d9f122e92bac461aadf4cd833aa",
     "template": "easyprivacy.template",
-    "sha256": "7f920a0db71b78bcf7a5d2702a465a259fa90b957d701af40c738a1d9739b78a",
-    "bytes": 1508767,
+    "sha256": "d57a5735fffbabc4bfbb26b263af5b3a7150ebf537d90fd658446b9e38043aa4",
+    "bytes": 1530884,
     "sources": [
       "easyprivacy/easyprivacy_allowlist.txt",
       "easyprivacy/easyprivacy_allowlist_international.txt",

@@ -155,19 +155,12 @@ export class JSONPath {
         this.#root = null;
         return result;
     }
-    // Whether a JSON copy of root could match. Reads no property values other
-    // than toJSON, and errs on the side of true.
+    // Whether a structured clone of root could match. Reads no property values,
+    // and errs on the side of true.
     mayMatch(root) {
-        if ( root === undefined || root === null ) { return false; }
-        if ( typeof root.toJSON === 'function' ) { return true; }
-        if ( typeof root !== 'object' ) { return false; }
         if ( Array.isArray(root) ) { return true; }
         this.#requiredKeys ??= this.#findRequiredKeys();
-        // Object.keys() is not an option, rules can trap it.
-        const { propertyIsEnumerable } = Object.prototype;
-        return this.#requiredKeys.every(k =>
-            propertyIsEnumerable.call(root, k) || k in Object.prototype
-        );
+        return this.#requiredKeys.every(k => k in root || k in Object.prototype);
     }
     dump() {
         return JSON.stringify(this.#compiled);
@@ -447,12 +440,13 @@ export class JSONPath {
                     path: this.path.slice(),
                 };
                 const v = this.value.obj[this.value.key];
-                if ( recursive ) {
+                if ( recursive && typeof v === 'object' && v !== null && this.seen.has(v) === false ) {
                     if ( Array.isArray(v) ) {
                         this.stack.push({ obj: v, keys: v.keys() });
-                    } else if ( typeof v === 'object' && v !== null ) {
+                    } else {
                         this.stack.push({ obj: v, keys: JSONPath.keys(v).values() });
                     }
+                    this.seen.add(v);
                 }
                 return this;
             },
@@ -460,6 +454,7 @@ export class JSONPath {
             value: undefined,
             done: false,
             stack: [],
+            seen: new WeakSet(),
             [Symbol.iterator]() { return this; },
         };
         if ( Array.isArray(v) ) {

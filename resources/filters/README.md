@@ -21,7 +21,8 @@ uBlockOrigin/uAssets and scriptlets from gorhill/uBlock.
 in `uassets-LICENSE` and `ublock-LICENSE`; the corresponding scriptlet source
 modules are in `scriptlet-source/`. The scriptlets are modified: the builder
 applies `tools/scriptlets.patch` to the upstream modules and stops when it no
-longer applies. These are third-party data and code with
+longer applies. The Quick fixes list has one local change, `LIST_CHANGES` in the
+builder. These are third-party data and code with
 their own license, separate from the browser's MIT sources.
 
 Rebuild the same snapshot with `python3 tools/update_cosmetics.py

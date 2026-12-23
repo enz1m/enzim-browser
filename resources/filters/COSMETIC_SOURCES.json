@@ -2,60 +2,60 @@
   {
     "file": "ublock.txt",
     "repository": "https://github.com/uBlockOrigin/uAssets",
-    "commit": "bfb1b38c00cf0b5b9cfad83f32719fd5934c5d32",
+    "commit": "dffce4a1e2b03ce65677668cf400c306971807aa",
     "path": "filters/filters.txt",
-    "sha256": "b5b0b6b7b567afb2d5e2447f0712d74835c5a94fd3d0d24aebeb9bd3fa74b5e5",
-    "bytes": 2364106,
+    "sha256": "ead6de8cdd752be44d2bebf6923a88b32c158874deb8e04fc6bad5865a57e1d1",
+    "bytes": 2369508,
     "inputs": [
       {
         "path": "filters/filters-2020.txt",
-        "sha256": "7b0e9de801147e997c6e5be0ba3af3a865a6613fccb9a55f613ac66f4c1e087a",
-        "bytes": 133221
+        "sha256": "3259a1c02c010804204d5f6a25155673fb553fe4dffe17df708b597476259a48",
+        "bytes": 130241
       },
       {
         "path": "filters/filters-2021.txt",
-        "sha256": "f8e8dbea4f3f516ff1844528ab48031ffc348f90eca40aef5bfe1c0840000f89",
-        "bytes": 166671
+        "sha256": "e5cb2ae2ea21b6f6883bf34e2595ddd9a5146424cb71d519fb9e0a0a9b32ae95",
+        "bytes": 159569
       },
       {
         "path": "filters/filters-2022.txt",
-        "sha256": "3a752f40c39d24df885922496b4a97d3f8a642e8af21ad8694cb661b19af8e70",
-        "bytes": 157001
+        "sha256": "f339e7b8bf01580fa03146f7eeaf70dd03e360cf82055d468956a8240799be69",
+        "bytes": 156751
       },
       {
         "path": "filters/filters-2023.txt",
-        "sha256": "8ec7d1e6aa157831588601d11dee1d46a60c53b81985e16904f91dd95a92d53a",
-        "bytes": 214253
+        "sha256": "012eb29ebf011c1552ee0f666b5402f436c24af2ded4cbf1e7d959b6c65d664f",
+        "bytes": 215166
       },
       {
         "path": "filters/filters-2024.txt",
-        "sha256": "36d34d0b29a107b206986ea546de8b07d483e7ec5fd53f6140ebe3a68f38495a",
-        "bytes": 231291
+        "sha256": "78d873e1b7e68d767406280515271414f48eb26b551778d6366300ad1955b604",
+        "bytes": 230195
       },
       {
         "path": "filters/filters-2025.txt",
-        "sha256": "a46cef88e9d9db3d1711d2ae477a0becca01c2259f1200d3a475b6fcf2d626aa",
-        "bytes": 169088
+        "sha256": "f4b1ace915632547eaae4a4ba50fb4e17d5234d2259ac1b89b88547e2a11f824",
+        "bytes": 170782
       },
       {
         "path": "filters/filters-2026.txt",
-        "sha256": "f60124283ac54c1280f535e9aa3b42674049372e7463a83d67357169d59b6034",
-        "bytes": 102155
+        "sha256": "5943f27881eb62c8dec272be9a66cfc05ccb97c908dbd8d57bb6eb9807293013",
+        "bytes": 126250
       },
       {
         "path": "filters/filters-general.txt",
-        "sha256": "909a2f5526d0ffa31ca99672d170aca85b6b167c56338bbf7b5d334d8672bdc2",
-        "bytes": 709715
+        "sha256": "7f48ddea53ade81c19344d314e61c27a3888d19af5d304dfe3a262f969cc0aa4",
+        "bytes": 711985
       },
       {
         "path": "filters/filters.txt",
-        "sha256": "118d32ee30089ed3b8cecb30e63eb884bfd138dabd10d51fb3edcc8ef8acdad0",
-        "bytes": 471693
+        "sha256": "56b1d9bca4b32ab6201cc2347e2992faeb6a172f5c0d86b0676b8e33378b1d56",
+        "bytes": 455117
       },
       {
         "path": "filters/ubo-link-shorteners.txt",
-        "sha256": "fb40dc77a0eb3831418f36603521d8bcd64d340ed7a8ff0514760ef76956f899",
-        "bytes": 121244
+        "sha256": "c8ebd42ab8779981c17502d16946327dacd5958d7bc1ff576a530f5348abb4b5",
+        "bytes": 125696
       }
     ],
     "capabilities": {
@@ -72,15 +72,16 @@
   {
     "file": "ublock-quick-fixes.txt",
     "repository": "https://github.com/uBlockOrigin/uAssets",
-    "commit": "bfb1b38c00cf0b5b9cfad83f32719fd5934c5d32",
+    "commit": "dffce4a1e2b03ce65677668cf400c306971807aa",
     "path": "filters/quick-fixes.txt",
-    "sha256": "881cba0b92d83fe3a7d208a55402e3d3e69f83999a5460f50a75a0e370a02451",
-    "bytes": 83844,
+    "sha256": "c0db0dea75ff70d5726dd8c27269819c32b8ddf5f39f55f72dad1de3131d188f",
+    "bytes": 99274,
+    "modified_by": "tools/update_cosmetics.py",
     "inputs": [
       {
         "path": "filters/quick-fixes.txt",
-        "sha256": "ac5e426272ed0f5b713f6f876b25f72b3ef86d08aa0b7141adab2f263e8ac26f",
-        "bytes": 91449
+        "sha256": "4484da9cc4ca5e2a81845cf497efde466476ffc9560da914247f334e452cc8a7",
+        "bytes": 107006
       }
     ],
     "capabilities": {
@@ -97,7 +98,7 @@
   {
     "file": "uassets-LICENSE",
     "repository": "https://github.com/uBlockOrigin/uAssets",
-    "commit": "bfb1b38c00cf0b5b9cfad83f32719fd5934c5d32",
+    "commit": "dffce4a1e2b03ce65677668cf400c306971807aa",
     "path": "LICENSE",
     "sha256": "589ed823e9a84c56feb95ac58e7cf384626b9cbf4fda2a907bc36e103de1bad2",
     "bytes": 35141
@@ -105,16 +106,16 @@
   {
     "file": "scriptlets.json",
     "repository": "https://github.com/gorhill/uBlock",
-    "commit": "aaefbdb76ed367da08d8aec193d6e8fa1b84485d",
+    "commit": "941ab23a1acf25fcc23d197e8efe44580f3568fc",
     "path": "src/js/resources/*.js",
-    "sha256": "c4956e8d8bb082ca80e1ed3fd2f7e9f38b155578a3bcef2a5c1ad27bea9e59a4",
-    "bytes": 334411,
+    "sha256": "7f0f00313340a82bc47402b55ae5b3d9c129655f6948213b5c3eadf714790406",
+    "bytes": 336633,
     "modified_by": "tools/scriptlets.patch"
   },
   {
     "file": "ublock-LICENSE",
     "repository": "https://github.com/gorhill/uBlock",
-    "commit": "aaefbdb76ed367da08d8aec193d6e8fa1b84485d",
+    "commit": "941ab23a1acf25fcc23d197e8efe44580f3568fc",
     "path": "LICENSE.txt",
     "sha256": "e73d33841f942fa73aa5a63d4a6399cc39a29564db1dbca0915485842fcb236d",
     "bytes": 35126

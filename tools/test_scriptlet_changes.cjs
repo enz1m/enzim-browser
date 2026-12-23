@@ -13,7 +13,7 @@ assert.ok(current.includes(check));
 
 const run = (edit, query, value) => {
     const target = { call: argument => argument };
-    const safe = { JSON_parse: JSON.parse, JSON_stringify: JSON.stringify, makeLogPrefix() {}, uboLog() {}, logLevel: 0 };
+    const safe = { structuredClone, makeLogPrefix() {}, uboLog() {}, logLevel: 0 };
     new Function('target', 'safeSelf', 'query',
         `const globalThis = { target };${source.get('jsonpath.fn')};${source.get('proxy-apply.fn')};${edit};
         editInboundObjectFn(true, 'target.call', '0', query);`)(target, () => safe, query);
@@ -24,7 +24,7 @@ const bundled = ['ublock.txt', 'ublock-quick-fixes.txt'].flatMap(name =>
         .map(match => match[1].replaceAll('\\,', ',')));
 assert.ok(bundled.length > 5);
 const queries = [
-    ...bundled, '.a=1', '.*=1', '[?.a]=1', '[?!.a]+={"b":2}', '[?.a==1][?.b]+={"c":3}', '[?.a==1].b=3', '..a=1', '..[?.a]=1', 'v2:[?.a].b=2',
+    ...bundled, '.a=1', '.message=1', '.*=1', '[?.a]=1', '[?!.a]+={"b":2}', '[?.a==1][?.b]+={"c":3}', '[?.a==1].b=3', '..a=1', '..[?.a]=1', 'v2:[?.a].b=2',
     '["a","b"]=1', '[?.toString].a=1', '[?.a.b]+={"c":1}', '[?!.a.b]+={"c":1}', '.a{0};$+={"c":1}', '[?.a{0};$.b].b=3', '[?$.a].b=1',
 ];
 const request = agent => ({
@@ -61,7 +61,6 @@ const values = {
     'map': () => new Map([['a', 1]]),
     'error': () => new TypeError('a'),
     'cycle': () => { const value = { a: 1 }; value.b = value; return value; },
-    'boxed string': () => new String('a'),
     'bigint': () => 1n,
     'own __proto__': () => JSON.parse('{"__proto__":{"a":1}}'),
     'lying proxy': () => new Proxy({ a: 1, b: 1 }, { has() { return false; } }),
@@ -89,7 +88,7 @@ Object.keys = value => { ++calls; return keys(value); };
 try {
     new Function('safeSelf', `${source.get('jsonpath.fn')};${source.get('proxy-apply.fn')};${current};
         editInboundObjectFn(true, 'Object.keys', '0', '[?.a]+={"b":2}');`)(() => ({
-        JSON_parse: JSON.parse, JSON_stringify: JSON.stringify, makeLogPrefix() {}, uboLog() {}, logLevel: 0,
+        structuredClone, makeLogPrefix() {}, uboLog() {}, logLevel: 0,
     }));
     assert.deepStrictEqual([Object.keys({ a: 1 }), Object.keys({ c: 1 })], [['a', 'b'], ['c']]);
     assert.ok(calls < 10, `${calls} nested calls`);
