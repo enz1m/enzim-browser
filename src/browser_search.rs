@@ -175,8 +175,7 @@ impl App {
             ]
             .spacing(8),
         );
-        container(form)
-            .padding(20)
+        container(dialog_body(form, 20.0))
             .width((self.browser.viewport.width - 32.).min(480.))
             .style(|theme| {
                 let p = palette(theme);

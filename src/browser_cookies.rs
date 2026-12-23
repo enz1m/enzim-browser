@@ -931,7 +931,7 @@ impl App {
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
-        enzui_widgets::modal_surface::enz_modal_surface(
+        enzui_widgets::modal_surface::enz_modal_surface(dialog_body(
             column![
                 header,
                 filters,
@@ -943,10 +943,10 @@ impl App {
                 .color(p.text_subtle),
                 footer
             ]
-            .spacing(12)
-            .into(),
-        )
-        .padding(18.0)
+            .spacing(12),
+            18.0,
+        ))
+        .padding(0.0)
         .width(Length::Fill.max((self.browser.viewport.width - 32.).min(580.)))
         .into_element()
     }
@@ -972,7 +972,7 @@ impl App {
                 "Clear every website’s cookies, local storage and caches in {title}? This can sign you out of websites."
             ),
         };
-        enzui_widgets::modal_surface::enz_modal_surface(
+        enzui_widgets::modal_surface::enz_modal_surface(dialog_body(
             column![
                 heading("trash-2", "Clear site data", title),
                 text(detail).size(ui_px(14.0)),
@@ -989,10 +989,10 @@ impl App {
                 ]
                 .spacing(10)
             ]
-            .spacing(20)
-            .into(),
-        )
-        .padding(20.0)
+            .spacing(20),
+            20.0,
+        ))
+        .padding(0.0)
         .width(Length::Fill.max((self.browser.viewport.width - 32.).min(520.)))
         .into_element()
     }
