@@ -3,7 +3,7 @@ pub(crate) fn encrypted_media_available() -> bool {
     std::env::var_os("ENZIM_WPE_ENCRYPTED_MEDIA").is_some_and(|value| value == "1")
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Privacy {
     pub(crate) blocking: usize,

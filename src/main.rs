@@ -522,6 +522,9 @@ pub(crate) fn main() -> iced::Result {
         startup::refresh_media_cache();
     }
 
+    // Before the first window: Welcome reads the saved look from the theme file
+    // of this id as it opens.
+    enzui_core::app_identity::declare("dev.enzim.Browser");
     // The Browser moves keyboard focus and answers assistive technology itself.
     let result = enzui_widgets::app_setup::run_with_services(
         iced::daemon(

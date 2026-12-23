@@ -18,6 +18,10 @@ message sent meanwhile starts the next turn after them. Everything in the conver
 be selected and copied.
 It is not offered in private windows.
 
+It is off in a new profile until Welcome or Settings → Assistant turns it on.
+While it is off there is no toolbar button, and Ctrl+Shift+A belongs to the
+page. Profiles from before this rule keep what they had.
+
 ## Models
 
 Settings → Assistant → Model services lists the services, each with change and

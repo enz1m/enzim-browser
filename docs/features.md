@@ -238,11 +238,14 @@ privacy settings and containers. A container can inherit the global choice or
 set its own. Custom strings remain available. Changing a user-agent does not
 change the rendering engine.
 
-New profiles start with a native welcome flow for search, privacy and password
-choices. Finishing opens `https://browser.enzim.dev/`; password setup can be
-continued later from Passwords. The compact welcome keeps its actions visible
-while content scrolls. Search-provider choices use text labels without logos or
-letter badges. Existing profiles keep their setup. `-P` opens the profile chooser;
+New profiles start with Welcome, one page for the look, search engine,
+protection, passwords and the Assistant. A small picture of the browser follows
+the choices. Everything has a default: **Use defaults** takes them all, and on a
+profile that is already set up **Keep my settings** changes nothing. Closing the
+window saves nothing, and Welcome is shown again at the next start. Finishing
+opens a new tab, or the links Browser was started with; password setup can be
+continued later from Passwords. The actions stay visible while the page scrolls.
+Existing profiles keep their setup. `-P` opens the profile chooser;
 Startup restores the last selected profile; an explicit profile argument or `-P`
 overrides it. `--create-profile NAME` creates and opens a fresh profile, and `--profile NAME`
 (or `-P NAME`) selects one. Named profiles isolate browser settings, native

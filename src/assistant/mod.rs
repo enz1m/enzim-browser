@@ -1162,6 +1162,7 @@ impl crate::App {
     pub(crate) fn assistant_update(&mut self, msg: Msg) -> Task<Message> {
         match msg {
             Msg::Toggle if self.assistant.open => self.assistant_update(Msg::Close),
+            Msg::Toggle if !self.assistant_offered() => Task::none(),
             Msg::Toggle => {
                 self.assistant.open = true;
                 self.assistant.closing = false;
