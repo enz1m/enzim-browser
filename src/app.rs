@@ -168,9 +168,11 @@ impl App {
             && !args.iter().any(|arg| arg == "--skip-welcome")
             && app.browser.saved.welcome_version == Some(0)
         {
+            let look = app.appearance_choices();
             app.welcome = Some(crate::welcome::State::new(
                 &app.browser.saved,
                 &app.browser.credentials.settings,
+                look,
             ));
         }
         app.open_launch_urls(crate::browser_profile::launch_urls(&args));
@@ -481,6 +483,7 @@ impl App {
         };
         Subscription::batch([
             shortcuts,
+            self.welcome_subscription(),
             credentials,
             self.browser.desktop_notifications.subscription(),
             self.browser
