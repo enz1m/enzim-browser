@@ -1,10 +1,18 @@
 # Changelog
 
+## 0.1.57 — 2026-12-23
+
+- Pages on your own network that keep a live connection, such as T3 Code, work again.
+- Dialogs, such as the one for deleting a container, are as tall as their contents.
+- Pages start faster with ad blocking on, and long YouTube sessions no longer make videos wait before they start.
+- Newer ad and tracker filter lists.
+- Other programs on the computer can open a small temporary window for a sign-in. It keeps nothing after it closes.
+
 ## 0.1.56 — 2026-12-23
 
 - Import bookmarks from a file.
 - A website's request for a permission appears under the address, also for sites shown inside a page.
-- Browser asks before closing a page with unsaved work or while a file is still downloading.
+- Browser asks before closing a page with unsaved work, and before closing the window while a file is still downloading.
 - Search your history with words in any order.
 - Drop a file on the window to open it.
 - Finished downloads that could not be saved are kept so you can try again.
