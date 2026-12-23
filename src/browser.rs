@@ -742,6 +742,22 @@ pub(crate) fn state_path() -> std::path::PathBuf {
 pub(crate) fn state_path() -> std::path::PathBuf {
     crate::browser_profile::paths().config.join("session.json")
 }
+impl Saved {
+    /// The settings of a profile that was never used.
+    pub(crate) fn new_profile() -> Self {
+        let mut saved = Self::default();
+        saved.first_run(false);
+        saved
+    }
+    /// Tells a new profile, which gets Welcome and starts without the
+    /// Assistant, from one whose settings were saved before Welcome existed.
+    pub(crate) fn first_run(&mut self, exists: bool) {
+        if self.welcome_version.is_none() {
+            self.welcome_version = Some(u32::from(exists));
+            self.assistant.enabled &= exists;
+        }
+    }
+}
 impl Browser {
     pub(crate) fn load() -> Self {
         Self::load_with_privacy(
@@ -762,9 +778,7 @@ impl Browser {
                     .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             })
             .unwrap_or_default();
-        if saved.welcome_version.is_none() {
-            saved.welcome_version = Some(if state_path().exists() { 1 } else { 0 });
-        }
+        saved.first_run(state_path().exists());
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
         let first_window = crate::downloads::note_unsaved(&saved.downloads);

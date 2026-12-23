@@ -162,7 +162,7 @@ impl Windows {
         }
         let (mut app, task) = App::boot();
         let (id, opened) = if app.welcome.is_some() {
-            open_sized(iced::Size::new(760., 640.))
+            open_sized(iced::Size::new(760., 680.))
         } else if app.sign_in_root {
             open_with(
                 crate::browser::popups::popup_window_size(Some((540, 620))),
@@ -459,6 +459,7 @@ impl Windows {
                 let mut retire = Task::none();
                 let mut stopped = Vec::new();
                 if let Some(mut app) = self.apps.remove(&id) {
+                    app.welcome_left();
                     for entry in app
                         .browser
                         .downloads
