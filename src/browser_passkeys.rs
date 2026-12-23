@@ -449,8 +449,7 @@ impl App {
         if !state.notice.is_empty() {
             body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
-        container(body.push(actions))
-            .padding(20)
+        container(dialog_body(body.push(actions), 20.0))
             .width((self.browser.viewport.width - 32.0).min(460.0))
             .style(|theme| {
                 let p = palette(theme);

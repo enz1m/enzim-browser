@@ -3379,6 +3379,20 @@ fn primary<'a>(label: &str, name: &str, command: Command) -> Element<'a, Message
         .size(enzui_widgets::button::ButtonSize::Md)
         .into_element()
 }
+/// A dialog's content: as tall as it is, scrolling where the window is lower.
+pub(crate) fn dialog_body<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: f32,
+) -> Element<'a, Message> {
+    scrollable(
+        iced::widget::container(content)
+            .width(Length::Fill)
+            .padding(padding),
+    )
+    .width(Length::Fill)
+    .height(Length::Shrink)
+    .into()
+}
 fn section<'a>(title: &str, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     enzui_widgets::preferences_group::enz_preferences_group(content)
         .title(title)

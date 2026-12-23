@@ -263,14 +263,14 @@ impl App {
                 self.browser.history_range.label()
             )
         };
-        container(column![
+        container(dialog_body(column![
             heading("trash-2","Clear browsing history",scope),
             text(format!("Remove {count} matching visits? Bookmarks and website sign-ins will stay saved.")).size(ui_px(14.0)),
             row![Space::new().width(Length::Fill),action("Cancel","x",Command::Dismiss),
                 enzui_widgets::button::enz_button(crate::i18n::tr("browser-clear-visits"),c(Command::HistoryClearConfirm)).icon("trash-2")
                     .kind(enzui_widgets::button::ButtonKind::Destructive).into_element()
             ].spacing(10)
-        ].spacing(20)).padding(20).width((self.browser.viewport.width-32.0).min(480.0))
+        ].spacing(20), 20.0)).width((self.browser.viewport.width-32.0).min(480.0))
             .style(|theme| { let p=palette(theme);container::Style {background:Some(p.surface_elevated.into()),border:iced::Border{radius:14.0.into(),color:p.border,width:1.0},..Default::default()} }).into()
     }
 }
