@@ -253,23 +253,9 @@ impl App {
                 }
             }
         }
-        let rows = {
-            state
-                .entries
-                .iter()
-                .filter(|entry| entry.site == current.site)
-                .map(|entry| {
-                    usize::from(
-                        current.password && entry.has_password
-                            || current.document.username_only && !entry.username.is_empty(),
-                    ) + usize::from(current.otp && entry.has_totp)
-                })
-                .sum::<usize>()
-        };
-        let popup_height = (rows as f32 * 52. + 24.).clamp(56., 280.);
         let palette = self.look().palette.clone();
         let popup: Element<'_, Message> =
-            iced::widget::container(scrollable(body).height(popup_height))
+            iced::widget::container(scrollable(body).height(Length::Shrink.max(280.)))
                 .width(offer.anchor.width.clamp(240., 380.))
                 .padding(10)
                 .style(move |_| iced::widget::container::Style {

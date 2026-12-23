@@ -173,10 +173,7 @@ impl App {
 
     /// A list hanging from a button of the bar: one row a bookmark.
     fn bar_list(&self, rows: Vec<(String, String)>) -> Element<'_, Message> {
-        // A row is a line of its text and the padding around it, and a
-        // pixel between rows; a long list scrolls in the room the window has.
-        let height = (rows.len() as f32 * 31.0 + 2.0)
-            .min((self.browser.viewport.height - 140.0).clamp(120.0, 420.0));
+        let height = (self.browser.viewport.height - 140.0).clamp(120.0, 420.0);
         let mut list = column![].spacing(1);
         for (url, name) in rows {
             list = list.push(
@@ -190,7 +187,7 @@ impl App {
             );
         }
         container(enzui_widgets::scrollable(list))
-            .height(height)
+            .height(Length::Shrink.max(height))
             .into()
     }
 
