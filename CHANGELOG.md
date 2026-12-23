@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.56 — 2026-12-23
+
+- Import bookmarks from a file.
+- A website's request for a permission appears under the address, also for sites shown inside a page.
+- Browser asks before closing a page with unsaved work or while a file is still downloading.
+- Search your history with words in any order.
+- Drop a file on the window to open it.
+- Finished downloads that could not be saved are kept so you can try again.
+- Clear message when a website address was not found.
+- Everything in the app grows with the text size you choose in Settings.
+- Menus are calmer and wide enough for their text, and tooltips appear only where an icon needs explaining.
+- The new texts are available in all supported languages.
+
 ## 0.1.55 — 2026-12-22
 
 - Find in page shows which match you are on and highlights it.
