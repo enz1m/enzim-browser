@@ -457,9 +457,7 @@ impl App {
             })
     }
     pub(super) fn address_suggestions(&self, sites: &[Suggestion]) -> Element<'_, Message> {
-        let height = ((sites.len() as f32 * 54.) + 8.)
-            .min((self.browser.viewport.height - 155.).max(100.))
-            .min(400.);
+        let height = (self.browser.viewport.height - 155.).clamp(100., 400.);
         let links = enzui_widgets::semantics_container::SemanticsContainer::new(
             self.suggestion_options(
                 sites,
@@ -472,7 +470,7 @@ impl App {
         .id(iced::widget::Id::new("address-suggestion-options"));
         scrollable(links)
             .id(iced::widget::Id::new("address-suggestions"))
-            .height(height)
+            .height(Length::Shrink.max(height))
             .width(Length::Fill)
             .into()
     }
@@ -524,40 +522,39 @@ impl App {
             self.browser.suggestion_highlight,
             SuggestionTarget::NewTab,
         );
-        let height = (134. + sites.len() as f32 * 54.).min(510.).min(
-            (self.browser.viewport.height - f32::from(self.new_tab_top_inset()) - 16.).max(0.),
-        );
+        let height =
+            (self.browser.viewport.height - f32::from(self.new_tab_top_inset()) - 16.).min(510.);
         let links = enzui_widgets::semantics_container::SemanticsContainer::new(
             links,
             enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
                 .label(crate::i18n::tr("browser-website-suggestions")),
         )
         .id(iced::widget::Id::new("new-tab-suggestion-options"));
-        let body = column![
-            search,
+        let footer = row![
+            self.container_selector(),
+            Space::new().width(Length::Fill),
+            text(if sites.is_empty() {
+                "Enter to open"
+            } else {
+                "↑ ↓ to choose · Enter to open"
+            })
+            .size(ui_px(11.0))
+        ]
+        .align_y(iced::Alignment::Center);
+        let padding = 12.;
+        let body = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
+            vec![search],
             scrollable(links)
                 .id(iced::widget::Id::new("new-tab-suggestions"))
-                .height(Length::Fill),
-            row![
-                self.container_selector(),
-                Space::new().width(Length::Fill),
-                text(if sites.is_empty() {
-                    "Enter to open"
-                } else {
-                    "↑ ↓ to choose · Enter to open"
-                })
-                .size(ui_px(11.0))
-            ]
-            .align_y(iced::Alignment::Center)
-        ]
-        .spacing(10)
-        .width(Length::Fill)
-        .height(Length::Fill);
+                .width(Length::Fill),
+            vec![footer.into()],
+            10.,
+            height - 2. * padding,
+        );
         container(body)
             .id(iced::widget::Id::new("new-tab-dialog"))
-            .padding(12)
+            .padding(padding)
             .width((self.browser.viewport.width - 32.).min(600.))
-            .height(height)
             .style(|theme| {
                 let p = palette(theme);
                 container::Style {
