@@ -322,15 +322,22 @@ impl State {
             arm,
             arm,
         );
-        let mut body = column![heading, look, self.rows(theme)].spacing(16);
-        if !self.notice.is_empty() {
-            body = body.push(
+        let body = column![heading, look, self.rows(theme)].spacing(16);
+        // Beside the actions, so that it shows however far the page is scrolled.
+        let notice = (!self.notice.is_empty()).then(|| {
+            container(
                 enz_text(self.notice.clone())
                     .size_px(ui_px(13.0))
                     .tone(TextTone::Danger)
                     .wrap(true),
-            );
-        }
+            )
+            .padding(Padding {
+                top: 10.0,
+                right: side,
+                bottom: 0.0,
+                left: side,
+            })
+        });
         let actions = row![
             enzui_widgets::button::enz_button(
                 if self.set_up {
@@ -372,8 +379,9 @@ impl State {
             }))
             .id(iced::widget::Id::new("welcome-content"))
             .height(Length::Fill),
-            actions,
         ]
+        .push(notice)
+        .push(actions)
         .height(Length::Fill)
         .into()
     }
