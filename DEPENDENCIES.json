@@ -15,7 +15,7 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "4c5e92de1a1bd85b367aec9f4e87439fb4bec2a4",
+    "revision": "ef99f076d7f71b610d7b0285bf3b507d00dd7067",
     "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
