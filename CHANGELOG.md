@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A password shown while you edit a login can't be copied or dragged out of its field.
+- Every text field opens the same menu on a right click.
+
 ## 0.1.58 — 2026-12-23
 
 - The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on.

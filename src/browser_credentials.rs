@@ -546,6 +546,8 @@ fn secret_field<'a>(
     })
     .id(iced::widget::Id::new(id))
     .secure(secure)
+    // The one secret that can be shown.
+    .secret(id == "credential-password")
     .on_submit_with(move || {
         message(match id {
             "credentials-search" => CredentialCommand::Query(secret.clone()),
