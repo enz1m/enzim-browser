@@ -112,7 +112,9 @@ addresses.
   scripts) waits until you choose Allow, Allow for this chat or Deny.
 - **Moderate**: anything on the tab you are on runs; opening, closing or
   switching tabs and windows, and acting on other tabs, ask.
-- **Full access**: nothing asks.
+- **Full access**: every action runs, including opening and closing tabs. Only
+  the cases above still ask: another tab, or a search, address or script once
+  the chat holds page content.
 
 A service that answers that it is busy or rate limited is asked again up to
 three times (after 3, 8 and 20 seconds) while the line above the field says
