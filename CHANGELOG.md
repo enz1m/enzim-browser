@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.59 — 2026-12-25
 
+- Web pages run on an updated engine with newer media and network libraries.
 - A password shown while you edit a login can't be copied or dragged out of its field.
 - Every text field opens the same menu on a right click.
 

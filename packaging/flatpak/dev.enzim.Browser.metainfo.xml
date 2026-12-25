@@ -29,6 +29,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.59" date="2026-12-25">
+      <description><p>Web pages run on an updated engine with newer media and network libraries. A password shown while you edit a login can't be copied or dragged out of its field. Every text field opens the same menu on a right click.</p></description>
+    </release>
     <release version="0.1.58" date="2026-12-23">
       <description><p>The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on. The New tab dialog, address suggestions and saved login list are as tall as their contents.</p></description>
     </release>
