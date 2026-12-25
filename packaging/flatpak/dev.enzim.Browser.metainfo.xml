@@ -15,8 +15,12 @@
   <url type="bugtracker">https://github.com/enz1m/enzim-browser/issues</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/sidebar.webp</image>
-      <caption>Vertical tabs and favicon groups</caption>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/ddb075ea27f8e505758cbe91976be75e026cb8fc/docs/screenshots/window-light.png</image>
+      <caption>Vertical tabs beside a web page</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/ddb075ea27f8e505758cbe91976be75e026cb8fc/docs/screenshots/window-dark.png</image>
+      <caption>Browser in dark mode</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/top-tabs.webp</image>
