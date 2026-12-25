@@ -15,19 +15,19 @@
   <url type="bugtracker">https://github.com/enz1m/enzim-browser/issues</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/ddb075ea27f8e505758cbe91976be75e026cb8fc/docs/screenshots/window-light.png</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/window-light.png</image>
       <caption>Vertical tabs beside a web page</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/ddb075ea27f8e505758cbe91976be75e026cb8fc/docs/screenshots/window-dark.png</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/window-dark.png</image>
       <caption>Browser in dark mode</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/top-tabs.webp</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/top-tabs.png</image>
       <caption>Horizontal tabs</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/privacy.webp</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/privacy.png</image>
       <caption>Per-site privacy controls</caption>
     </screenshot>
   </screenshots>
