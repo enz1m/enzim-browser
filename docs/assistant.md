@@ -1,6 +1,6 @@
 # Assistant
 
-![Assistant with a sample reply beside MDN Web Docs](screenshots/assistant.webp)
+![Assistant with a sample reply beside MDN Web Docs](screenshots/assistant.png)
 
 A chat in the window's frame, beside the page, on the side away from the tabs
 (with tabs on top, on the side chosen in Settings). Open it with the Assistant
