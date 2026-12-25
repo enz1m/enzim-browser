@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.60 — 2026-12-26
+
+- Pages change without animation on computers without a graphics card, so they appear sooner.
+- Text fields in the Browser's own pages have an edit menu.
+
 ## Unreleased
 
 - YouTube and other pages with animated changes no longer stop working on computers without a working graphics driver, such as many virtual machines.
