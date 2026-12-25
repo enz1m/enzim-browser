@@ -2309,6 +2309,14 @@ mod real {
                     frames: enzui_webkit::page::ScriptFrames::AllFrames,
                 });
             }
+            if crate::native_graphics::software() {
+                let _ = session.add_user_script(&enzui_webkit::page::UserScript {
+                    source: include_str!("software_transitions.js").into(),
+                    world: enzui_webkit::page::ScriptWorld::Page,
+                    timing: enzui_webkit::page::ScriptTiming::DocumentStart,
+                    frames: enzui_webkit::page::ScriptFrames::AllFrames,
+                });
+            }
             #[cfg(feature = "benchmark")]
             super::trace_navigation("policy-scripts-start");
             let scripts = Self::policy_scripts(blocking, address, privacy, developer_tools);

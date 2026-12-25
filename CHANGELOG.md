@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- YouTube and other pages with animated changes no longer stop working on computers without a working graphics driver, such as many virtual machines.
+
 ## 0.1.59 — 2026-12-25
 
 - Web pages run on an updated engine with newer media and network libraries.
