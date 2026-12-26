@@ -2063,6 +2063,10 @@ mod real {
         open_dialog: bool,
         gpu_last: Option<enzui_webview::gpu::GpuFrame>,
         gpu_formats_set: bool,
+        /// The formats were set on opening and no buffer has answered yet.
+        gpu_formats_unanswered: bool,
+        /// GPU presentation ended without a refusal; the next page tries again.
+        gpu_retry_on_load: bool,
         gpu_negotiating_until: Option<std::time::Instant>,
         visible: bool,
         background_memory: crate::native_interest::BackgroundMemory,
@@ -3195,6 +3199,7 @@ mod real {
                 .is_some_and(|frame| frame.status() == enzui_webview::gpu::GpuStatus::Imported)
             {
                 self.gpu_negotiating_until = None;
+                self.gpu_formats_unanswered = false;
             }
             let refused = self.gpu_last.as_ref().is_some_and(|frame| {
                 matches!(frame.status(), enzui_webview::gpu::GpuStatus::Refused(_))
@@ -3212,6 +3217,12 @@ mod real {
                     Some(std::time::Instant::now() + Duration::from_secs(2));
                 self.discard_gpu_frame();
                 return None;
+            }
+            // The limit starts with the first refusal: a slow page's first buffer
+            // can take longer than the limit to arrive.
+            if refused && std::mem::take(&mut self.gpu_formats_unanswered) {
+                self.gpu_negotiating_until =
+                    Some(std::time::Instant::now() + Duration::from_secs(2));
             }
             // Buffers allocated before the preference notification may still arrive.
             if refused
@@ -3256,6 +3267,7 @@ mod real {
                 );
             }
             self.gpu_enabled = false;
+            self.gpu_retry_on_load = !refused;
             self.gpu_negotiating_until = None;
             self.discard_gpu_frame();
             self.session.disable_gpu_presentation();
@@ -3490,8 +3502,9 @@ mod real {
                 open_dialog: false,
                 gpu_last: None,
                 gpu_formats_set,
-                gpu_negotiating_until: gpu_formats_set
-                    .then(|| std::time::Instant::now() + Duration::from_secs(2)),
+                gpu_formats_unanswered: gpu_formats_set,
+                gpu_retry_on_load: false,
+                gpu_negotiating_until: None,
                 visible: true,
                 background_memory: Default::default(),
                 idle_collected: false,
@@ -3957,6 +3970,14 @@ mod real {
                                 failure => failure,
                             }
                         });
+                    }
+                    enzui_webkit::page::PageEvent::Load(
+                        enzui_webkit::page::LoadStage::Committed,
+                    ) if self.gpu_retry_on_load && self.gpu_process => {
+                        self.gpu_retry_on_load = false;
+                        self.gpu_formats_unanswered = self.gpu_formats_set;
+                        self.gpu_enabled = true;
+                        self.session.enable_gpu_presentation();
                     }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Finished,

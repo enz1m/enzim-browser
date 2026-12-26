@@ -537,7 +537,9 @@ impl App {
         let surface: Element<'_, Message> = match svc.displayed_frame().cloned() {
             Some(frame) => {
                 let frame_pixel_scale = svc.frame_pixel_scale(&frame);
+                let handle = svc.sink_handle.handle_for(&frame);
                 let wv = enzui_webview::enz_web_view_owned(live_view, frame, svc.is_visible())
+                    .presented(handle)
                     .title(if self.browser_mode {
                         "Website"
                     } else {

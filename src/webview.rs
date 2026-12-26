@@ -156,6 +156,7 @@ pub(crate) struct WebViewService {
     // Bounded CPU-RGBA sink of the real decoded buffers; the widget borrows
     // `displayed`, so discarded stale frames never reach the screen.
     pub(crate) sink: BoundedFrameSink,
+    pub(crate) sink_handle: enzui_webview::RetainedFrameHandle,
     // Sink generation, lockstepped with the view generation on recreate; a
     // distinct type from `web::Generation`, tracked explicitly.
     pub(crate) sink_generation: MediaGeneration,
@@ -472,6 +473,7 @@ impl WebViewService {
             last_page_delivery: None,
             last_page_action: None,
             sink: BoundedFrameSink::new(MediaGeneration::FIRST),
+            sink_handle: enzui_webview::RetainedFrameHandle::default(),
             sink_generation: MediaGeneration::FIRST,
             lifecycle: ViewLifecycle::new(),
             scale_factor: 2.0,
@@ -1796,6 +1798,7 @@ impl WebViewService {
         }
         // Wholesale replacement drops every buffer, displayed included.
         self.sink = BoundedFrameSink::new(self.sink_generation);
+        self.sink_handle.clear();
         let msg = format!(
             "View closed — released {released} lifecycle buffers; policy_dropped={dropped_policy}; \
              a11y_dropped={dropped_a11y}; sink_retained={}",
