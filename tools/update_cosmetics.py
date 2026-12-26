@@ -19,9 +19,9 @@ commit=a.scriptlets_commit or json.loads(read('https://api.github.com/repos/gorh
 for c in [commit,a.assets_commit]:
  if not re.fullmatch('[0-9a-f]{40}',c):raise RuntimeError('A full source commit is required')
 metadata=[]
-# Local changes to the lists. YouTube refuses the oaeb request from WebKit browsers,
-# so trying it before eafg loads the first video once more than needed.
-LIST_CHANGES={'ublock-quick-fixes.txt':[(rb'["channel"\,"oaeb"\,"eafg"]',rb'["channel"\,"eafg"\,"oaeb"]')]}
+# Local changes to the lists. YouTube refuses the channel and oaeb requests from
+# browsers like ours, so trying either before eafg delays the first video.
+LIST_CHANGES={'ublock-quick-fixes.txt':[(rb'["channel"\,"oaeb"\,"eafg"]',rb'["eafg"\,"channel"\,"oaeb"]')]}
 def save(name,data,repo,revision,path):
  (built/name).write_bytes(data)
  metadata.append({'file':name,'repository':'https://github.com/'+repo,'commit':revision,'path':path,'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)})
