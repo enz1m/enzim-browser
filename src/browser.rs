@@ -2736,11 +2736,15 @@ impl App {
                                 profile: host.profile.clone(),
                                 native_id: request.id,
                             };
+                            let sender = crate::website_notifications::Sender::of(
+                                self.browser.web_app.as_deref(),
+                            );
                             let (relays, error) = self.browser.desktop_notifications.show(
                                 target,
                                 request,
                                 self.browser.saved.notifications,
                                 self.browser.private,
+                                sender,
                             );
                             notification_relays.extend(relays);
                             if let Some(error) = error {
@@ -3038,11 +3042,15 @@ impl App {
                             profile: service.profile.clone(),
                             native_id: request.id,
                         };
+                        let sender = crate::website_notifications::Sender::of(
+                            self.browser.web_app.as_deref(),
+                        );
                         let (relays, error) = self.browser.desktop_notifications.show(
                             target,
                             request,
                             self.browser.saved.notifications,
                             self.browser.private,
+                            sender,
                         );
                         notification_relays.extend(relays);
                         if let Some(error) = error {

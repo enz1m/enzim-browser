@@ -7,6 +7,7 @@
 - Extensions are off in a web app until you turn them on. It keeps its own permissions.
 - Links to other sites open in a normal Browser window in the same container. Sign-in pages and small sign-in windows stay with the app.
 - Some sites open their sign-in in a plain new window. That window opens in Browser, so sign in there first and install the site as an app after that.
+- Notifications of a web app show its name and icon.
 - Remove a web app under Settings, Web apps. You choose whether its data is deleted too.
 
 ## 0.1.62 — 2026-12-26

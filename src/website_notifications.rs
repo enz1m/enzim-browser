@@ -50,6 +50,22 @@ pub(crate) enum Relay {
     Click(Target, Option<enzui_core::activation::ActivationContext>),
     Close(Target),
 }
+/// The web app a notification comes from instead of the browser.
+pub(crate) struct Sender {
+    launcher: String,
+    host: String,
+    icon: Vec<u8>,
+}
+impl Sender {
+    pub(crate) fn of(window: Option<&crate::browser::web_apps_ui::AppWindow>) -> Option<Self> {
+        let app = &window?.app;
+        Some(Self {
+            launcher: app.launcher_id(),
+            host: app.host(),
+            icon: app.icon_bytes(),
+        })
+    }
+}
 struct Shown {
     id: NotificationId,
     target: Target,
@@ -223,6 +239,7 @@ impl State {
         request: NotificationRequest,
         policy: Policy,
         private: bool,
+        sender: Option<Sender>,
     ) -> (Vec<Relay>, Option<String>) {
         let Some(origin) = request
             .origin
@@ -252,12 +269,32 @@ impl State {
         }
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let id = notification_id(&target.profile, &origin, serial);
-        let title = bounded(&request.title, 256).replace('\0', "");
-        let body = format!(
-            "{origin}\n{}",
-            bounded(&request.body, 12 * 1024).replace('\0', "")
+        let id = notification_id(
+            &target.profile,
+            &origin,
+            serial,
+            sender.as_ref().map(|sender| sender.launcher.as_str()),
         );
+        let title = bounded(&request.title, 256).replace('\0', "");
+        let text = bounded(&request.body, 12 * 1024).replace('\0', "");
+        // Under its app's name, a site need not be named again.
+        let body = if sender.as_ref().is_some_and(|sender| {
+            crate::web_apps::host(&origin).as_deref() == Some(sender.host.as_str())
+        }) {
+            text
+        } else {
+            format!("{origin}\n{text}")
+        };
+        // Only the portal takes a picture as it is.
+        let icon = match sender {
+            Some(sender)
+                if !sender.icon.is_empty()
+                    && Route::for_evidence(&SandboxEvidence::from_host()) == Route::Portal =>
+            {
+                NotificationIcon::Bytes(sender.icon)
+            }
+            _ => NotificationIcon::Themed(vec!["web-browser-symbolic".into()]),
+        };
         let notification = DesktopNotification::new(
             id.clone(),
             if title.is_empty() {
@@ -267,9 +304,7 @@ impl State {
             },
         )
         .body(body)
-        .icon(NotificationIcon::Themed(vec![
-            "web-browser-symbolic".into(),
-        ]))
+        .icon(icon)
         .default_action(NotificationAction::new(
             NotificationActionId::new("open").expect("static action id"),
         ));
@@ -422,10 +457,16 @@ fn process_nonce() -> u64 {
         }
     })
 }
-fn notification_id(profile: &WebProfile, origin: &str, serial: u64) -> NotificationId {
+fn notification_id(
+    profile: &WebProfile,
+    origin: &str,
+    serial: u64,
+    launcher: Option<&str>,
+) -> NotificationId {
     let site = site_key(profile, origin);
     let nonce = process_nonce();
-    NotificationId::new(format!("website-{site}-{nonce:016x}-{serial}"))
+    let sender = launcher.map(|id| format!("{id}:")).unwrap_or_default();
+    NotificationId::new(format!("{sender}website-{site}-{nonce:016x}-{serial}"))
         .expect("bounded native notification id")
 }
 fn bounded(text: &str, max: usize) -> String {
@@ -677,6 +718,7 @@ mod tests {
             request(10, "https://alpha.example", "Alpha 1", Some("shared-tag")),
             Policy::Ask,
             false,
+            None,
         );
         assert!(relays.is_empty() && error.is_none(), "alpha send succeeds");
         let (relays, error) = state.show(
@@ -684,6 +726,7 @@ mod tests {
             request(20, "https://beta.example", "Beta 1", Some("shared-tag")),
             Policy::Ask,
             false,
+            None,
         );
         assert!(
             relays.is_empty() && error.is_none(),
