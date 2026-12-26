@@ -74,7 +74,7 @@
     "repository": "https://github.com/uBlockOrigin/uAssets",
     "commit": "dffce4a1e2b03ce65677668cf400c306971807aa",
     "path": "filters/quick-fixes.txt",
-    "sha256": "c0db0dea75ff70d5726dd8c27269819c32b8ddf5f39f55f72dad1de3131d188f",
+    "sha256": "3260b38fa5615bbb304b2d5f34731785d78134e8d28c69124f0a33a31ad17ef4",
     "bytes": 99274,
     "modified_by": "tools/update_cosmetics.py",
     "inputs": [
