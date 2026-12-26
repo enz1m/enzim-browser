@@ -33,6 +33,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.61" date="2026-12-26">
+      <description><p>In full screen, the app reaches every edge of the screen.</p></description>
+    </release>
     <release version="0.1.60" date="2026-12-26">
       <description><p>Pages change without animation on computers without a graphics card, so they appear sooner. Text fields in the Browser's own pages have an edit menu.</p></description>
     </release>

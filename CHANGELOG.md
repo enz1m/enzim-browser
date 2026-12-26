@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.61 — 2026-12-26
+
+- In full screen, the app reaches every edge of the screen.
+
 ## 0.1.60 — 2026-12-26
 
 - Pages change without animation on computers without a graphics card, so they appear sooner.
