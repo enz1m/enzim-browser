@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.63 — 2026-12-26
 
 - Install a website as an app from the menu or the address bar. You choose its name and the container it opens in.
 - A web app has its own window with a thin title bar. Small buttons there switch the container, turn on extensions, and show permissions and downloads.
@@ -9,6 +9,8 @@
 - Some sites open their sign-in in a plain new window. That window opens in Browser, so sign in there first and install the site as an app after that.
 - Notifications of a web app show its name and icon, and its launcher shows the number of unread messages if the site gives one.
 - Remove a web app under Settings, Web apps. You choose whether its data is deleted too.
+- A form sent to a device on your network keeps its data when Browser first refuses the address and you then open it.
+- The first YouTube video starts sooner.
 
 ## 0.1.62 — 2026-12-26
 
