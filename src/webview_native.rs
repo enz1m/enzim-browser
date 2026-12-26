@@ -3389,6 +3389,9 @@ mod real {
             // it is a tab here with this tab's filters, scripts and policy.
             session.set_popups(true);
             session.hold_popup_navigations(true);
+            // A refused local address can still be opened by the person, with
+            // the form data it was sent.
+            session.hold_refused_local_navigations(true);
             session
                 .set_origin_permission_mode(true)
                 .map_err(|e| e.to_string())?;
@@ -5125,6 +5128,9 @@ mod real {
                                 worker.refresh_document_scripts(Some(&url));
                                 #[cfg(feature = "benchmark")]
                                 super::trace_navigation("load-uri");
+                                if worker.session.continue_refused_navigation(&url) {
+                                    return Ok(());
+                                }
                                 let frames = worker.session.acknowledged_frames();
                                 let result = worker.session.begin_load_uri_with_color_scheme(
                                     &url,
