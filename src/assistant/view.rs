@@ -85,7 +85,7 @@ impl crate::App {
             return space().width(0).into();
         }
         enz_toolbar_icon("ai.assistant", m(Msg::Toggle))
-            .aria_label("Assistant")
+            .aria_label(crate::i18n::tr("browser-assistant"))
             .tooltip("Assistant (Ctrl+Shift+A)")
             .expanded(self.assistant.open)
             .into_element()
@@ -184,21 +184,21 @@ impl crate::App {
                 .into_element(),
             space().width(Length::Fill),
             enz_toolbar_icon("square-pen", m(Msg::NewChat))
-                .aria_label("New chat")
-                .tooltip("New chat")
+                .aria_label(crate::i18n::tr("browser-new-chat"))
+                .tooltip(crate::i18n::tr("browser-new-chat"))
                 .into_element(),
             enz_toolbar_icon("history", m(Msg::History))
-                .aria_label("Chats")
+                .aria_label(crate::i18n::tr("browser-chats"))
                 .tooltip(if listing { "Back to the chat" } else { "Chats" })
                 .expanded(listing)
                 .into_element(),
             enz_toolbar_icon("settings", m(Msg::OpenSettings))
-                .aria_label("Assistant settings")
-                .tooltip("Settings")
+                .aria_label(crate::i18n::tr("browser-assistant-settings"))
+                .tooltip("")
                 .into_element(),
             enz_toolbar_icon("x", m(Msg::Close))
-                .aria_label("Close the assistant")
-                .tooltip("Close")
+                .aria_label(crate::i18n::tr("browser-close-the-assistant"))
+                .tooltip("")
                 .into_element(),
         ]
         .spacing(6)
@@ -258,14 +258,29 @@ impl crate::App {
             );
         } else if self.assistant.signing_in.is_some() {
             content = content.push(
-                enz_text("Finish signing in on the page that opened.")
-                    .size_px(SMALL)
-                    .color(muted)
-                    .align(enzui_widgets::text::TextAlign::Center)
-                    .into_element(),
+                enz_text(crate::i18n::tr(
+                    "browser-finish-signing-in-on-the-page-that-opened",
+                ))
+                .size_px(SMALL)
+                .color(muted)
+                .align(enzui_widgets::text::TextAlign::Center)
+                .into_element(),
             );
+            if let Some(link) = &self.assistant.sign_in_url {
+                content = content.push(
+                    row![
+                        enz_button(crate::i18n::tr("browser-try-again"), m(Msg::RetrySignIn))
+                            .size(ButtonSize::Sm)
+                            .into_element(),
+                        enz_button("Copy link", m(Msg::Copy(link.clone())))
+                            .size(ButtonSize::Sm)
+                            .into_element()
+                    ]
+                    .spacing(6),
+                );
+            }
             content = content.push(
-                enz_button("Cancel", m(Msg::CancelSignIn))
+                enz_button(crate::i18n::tr("browser-cancel"), m(Msg::CancelSignIn))
                     .kind(ButtonKind::Secondary)
                     .size(ButtonSize::Sm)
                     .into_element(),
@@ -284,11 +299,14 @@ impl crate::App {
             );
             content = content.push(
                 row![
-                    enz_button("Sign in with ChatGPT", m(Msg::SignIn))
-                        .kind(ButtonKind::Accent)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
-                    enz_button("Settings", m(Msg::OpenSettings))
+                    enz_button(
+                        crate::i18n::tr("browser-sign-in-with-chatgpt"),
+                        m(Msg::SignIn)
+                    )
+                    .kind(ButtonKind::Accent)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
+                    enz_button(crate::i18n::tr("browser-settings"), m(Msg::OpenSettings))
                         .kind(ButtonKind::Secondary)
                         .size(ButtonSize::Sm)
                         .into_element(),
@@ -313,11 +331,13 @@ impl crate::App {
         let muted = p.text_muted;
         if chats.is_empty() {
             return container(
-                enz_text("No saved chats yet. A chat is kept once the assistant has answered.")
-                    .size_px(SMALL)
-                    .color(muted)
-                    .align(enzui_widgets::text::TextAlign::Center)
-                    .into_element(),
+                enz_text(crate::i18n::tr(
+                    "browser-no-saved-chats-yet-a-chat-is-kept-once-the-assis",
+                ))
+                .size_px(SMALL)
+                .color(muted)
+                .align(enzui_widgets::text::TextAlign::Center)
+                .into_element(),
             )
             .center_x(Length::Fill)
             .padding(24)
@@ -349,8 +369,8 @@ impl crate::App {
             line = line.push(if hovered {
                 enz_toolbar_icon("trash-2", m(Msg::DeleteChat(saved.id.clone())))
                     .size(22.0, 13.0)
-                    .aria_label("Delete this chat")
-                    .tooltip("Delete")
+                    .aria_label(crate::i18n::tr("browser-delete-this-chat"))
+                    .tooltip("")
                     .into_element()
             } else {
                 space().width(22).height(22).into()
@@ -553,7 +573,7 @@ impl crate::App {
         // Replies, messages and step details can be selected and copied.
         let selectable = enzui_widgets::selection_scope::enz_selection_scope(scroll)
             .id("assistant-transcript-selection")
-            .label("Conversation")
+            .label(crate::i18n::tr("browser-conversation"))
             .on_copy(|text| m(Msg::Copy(text)))
             .into_element();
         enz_tail_follow(selectable)
@@ -623,7 +643,7 @@ impl crate::App {
                                 .size(11.0)
                                 .tint(muted)
                                 .into_element(),
-                            enz_text("Steering")
+                            enz_text(crate::i18n::tr("browser-steering"))
                                 .size_px(TINY)
                                 .color(muted)
                                 .into_element()
@@ -669,8 +689,8 @@ impl crate::App {
                             row![
                                 enz_toolbar_icon("copy", m(Msg::Copy(text.clone())))
                                     .size(22.0, 13.0)
-                                    .aria_label("Copy the reply")
-                                    .tooltip("Copy")
+                                    .aria_label(crate::i18n::tr("browser-copy-the-reply"))
+                                    .tooltip("")
                                     .into_element()
                             ]
                             .spacing(4),
@@ -809,7 +829,7 @@ impl crate::App {
                     }
                     if !output.is_empty() {
                         detail = detail.push(
-                            enz_text("Result")
+                            enz_text(crate::i18n::tr("browser-result"))
                                 .size_px(TINY)
                                 .color(muted)
                                 .weight(Weight::Semibold)
@@ -885,10 +905,13 @@ impl crate::App {
                 let footer: Element<'a, Message> = match decision {
                     Decision::Pending => row![
                         space().width(Length::Fill),
-                        enz_button("Deny", m(Msg::Decide(id.clone(), Choice::Deny)))
-                            .kind(ButtonKind::Quiet)
-                            .size(ButtonSize::Sm)
-                            .into_element(),
+                        enz_button(
+                            crate::i18n::tr("browser-deny"),
+                            m(Msg::Decide(id.clone(), Choice::Deny))
+                        )
+                        .kind(ButtonKind::Quiet)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
                         enz_button(
                             "Allow for this chat",
                             m(Msg::Decide(id.clone(), Choice::Chat))
@@ -896,10 +919,13 @@ impl crate::App {
                         .kind(ButtonKind::Secondary)
                         .size(ButtonSize::Sm)
                         .into_element(),
-                        enz_button("Allow", m(Msg::Decide(id.clone(), Choice::Once)))
-                            .kind(ButtonKind::Accent)
-                            .size(ButtonSize::Sm)
-                            .into_element(),
+                        enz_button(
+                            crate::i18n::tr("browser-allow"),
+                            m(Msg::Decide(id.clone(), Choice::Once))
+                        )
+                        .kind(ButtonKind::Accent)
+                        .size(ButtonSize::Sm)
+                        .into_element(),
                     ]
                     .spacing(6)
                     .align_y(Alignment::Center)
@@ -969,12 +995,12 @@ impl crate::App {
                 if *error && !running && last {
                     column = column.push(
                         row![
-                            enz_button("Try again", m(Msg::Retry))
+                            enz_button(crate::i18n::tr("browser-try-again"), m(Msg::Retry))
                                 .kind(ButtonKind::Secondary)
                                 .size(ButtonSize::Sm)
                                 .icon("rotate-ccw")
                                 .into_element(),
-                            enz_button("Settings", m(Msg::OpenSettings))
+                            enz_button(crate::i18n::tr("browser-settings"), m(Msg::OpenSettings))
                                 .kind(ButtonKind::Quiet)
                                 .size(ButtonSize::Sm)
                                 .into_element(),
@@ -1004,7 +1030,7 @@ impl crate::App {
         let mut leading = vec![
             enz_toolbar_icon("image-plus", m(Msg::AttachFiles))
                 .size(26.0, 15.0)
-                .aria_label("Attach pictures")
+                .aria_label(crate::i18n::tr("browser-attach-pictures"))
                 .tooltip("Attach pictures (or paste them with Ctrl+V)")
                 .into_element(),
             self.model_select(),
@@ -1040,12 +1066,12 @@ impl crate::App {
             .id(COMPOSER)
             .card(true)
             .wrapped_rows(true)
-            .aria_label("Message the assistant");
+            .aria_label(crate::i18n::tr("browser-message-the-assistant"));
         if running.is_some() && !empty {
             composer = composer.rail_trailing(vec![
                 enz_toolbar_icon("square", m(Msg::Stop))
-                    .aria_label("Stop")
-                    .tooltip("Stop")
+                    .aria_label(crate::i18n::tr("browser-stop"))
+                    .tooltip("")
                     .into_element(),
             ]);
         }
@@ -1103,7 +1129,7 @@ impl crate::App {
                             m(Msg::Unattach(index)),
                         )
                         .style(PressableStyle::Plain)
-                        .aria_label("Remove the picture")
+                        .aria_label(crate::i18n::tr("browser-remove-the-picture"))
                         .width(Length::Shrink)
                         .into_element()
                     )
@@ -1132,47 +1158,65 @@ impl crate::App {
         let a = &self.assistant;
         let p = &self.look().palette;
         let mut body = column![
-            enz_preferences_row("Assistant")
-                .icon("ai.assistant")
-                .subtitle("A chat beside the page that can read and use your tabs. Off, it takes no memory or connection.")
-                .switch(s.enabled, |on| m(Msg::Set(Change::Enabled(on))))
-                .into_element()
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "Assistant",
+                enz_preferences_row("Assistant")
+                    .icon("ai.assistant")
+                    .subtitle(crate::i18n::tr(
+                        "browser-a-chat-beside-the-page-that-can-read-and-use-you"
+                    ))
+                    .switch(s.enabled, |on| m(Msg::Set(Change::Enabled(on))))
+                    .into_element()
+            )
         ]
         .spacing(4);
         if !s.enabled {
             return enzui_widgets::preferences_group::enz_preferences_group(body)
-                .title("Assistant")
+                .title(crate::i18n::tr("browser-assistant"))
                 .bordered(true)
                 .into_element();
         }
         body = body.push(
-            enz_preferences_row("Prefer system AI")
-                .icon("ai.assistant")
-                .subtitle("Use the on-device text model when enzimOS makes it available. Otherwise, use your selected model service.")
-                .switch(s.prefer_system_ai, |on| m(Msg::Set(Change::PreferSystemAi(on))))
-                .into_element(),
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "Prefer system AI",
+                enz_preferences_row("Prefer system AI")
+                    .icon("ai.assistant")
+                    .subtitle(crate::i18n::tr(
+                        "browser-use-the-on-device-text-model-when-enzimos-makes",
+                    ))
+                    .switch(s.prefer_system_ai, |on| {
+                        m(Msg::Set(Change::PreferSystemAi(on)))
+                    })
+                    .into_element(),
+            ),
         );
         body = body.push(self.assistant_services(p));
         body = body.push(
-            enz_preferences_row("System prompt")
-                .icon("scroll-text")
-                .subtitle(if s.system_prompt.trim().is_empty() {
-                    "What the assistant is told before every chat: the browser's own."
-                } else {
-                    "What the assistant is told before every chat: your own."
-                })
-                .action("Edit…", m(Msg::EditPrompt))
-                .into_element(),
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "System prompt",
+                enz_preferences_row("System prompt")
+                    .icon("scroll-text")
+                    .subtitle(if s.system_prompt.trim().is_empty() {
+                        "What the assistant is told before every chat: the browser's own."
+                    } else {
+                        "What the assistant is told before every chat: your own."
+                    })
+                    .action("Edit…", m(Msg::EditPrompt))
+                    .into_element(),
+            ),
         );
         body = body.push(
-            enz_preferences_row("Memory")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Assistant memory", enz_preferences_row("Memory")
                 .icon("brain")
                 .subtitle(format!(
                     "Lets the assistant keep short notes about you between chats (up to {} characters, kept in this profile) and search your saved chats.",
                     super::memory::LIMIT
                 ))
                 .switch(s.memory, |on| m(Msg::Set(Change::Memory(on))))
-                .into_element(),
+                .into_element()),
         );
         if s.memory {
             let muted = p.text_muted;
@@ -1183,7 +1227,15 @@ impl crate::App {
                 left: 46.0,
             });
             if s.memories.is_empty() {
-                notes = notes.push(enz_text("No notes yet. Ask it to remember something, or it will note lasting facts you share.").size_px(SMALL).color(muted).wrap(true).into_element());
+                notes = notes.push(
+                    enz_text(crate::i18n::tr(
+                        "browser-no-notes-yet-ask-it-to-remember-something-or-it",
+                    ))
+                    .size_px(SMALL)
+                    .color(muted)
+                    .wrap(true)
+                    .into_element(),
+                );
             }
             for (index, note) in s.memories.iter().enumerate() {
                 notes = notes.push(
@@ -1195,8 +1247,8 @@ impl crate::App {
                             .into_element(),
                         enz_toolbar_icon("x", m(Msg::Set(Change::Forget(index))))
                             .size(24.0, 12.0)
-                            .aria_label("Forget this note")
-                            .tooltip("Forget")
+                            .aria_label(crate::i18n::tr("browser-forget-this-note"))
+                            .tooltip("")
                             .into_element(),
                     ]
                     .spacing(6)
@@ -1206,35 +1258,42 @@ impl crate::App {
             if !s.memories.is_empty() {
                 notes = notes.push(row![
                     space().width(Length::Fill),
-                    enz_button("Forget all", m(Msg::Set(Change::ForgetAll)))
-                        .kind(ButtonKind::Quiet)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
+                    enz_button(
+                        crate::i18n::tr("browser-forget-all"),
+                        m(Msg::Set(Change::ForgetAll))
+                    )
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
                 ]);
             }
             body = body.push(notes);
         }
         body = body.push(
-            enz_preferences_row("Access to pages")
-                .icon("shield-check")
-                .subtitle(access_help(s.access))
-                .control(self.access_picker("assistant-access-settings", false))
-                .accessory_width(190.0)
-                .into_element(),
+            self.settings_row(
+                crate::browser::settings_search::Section::Assistant,
+                "Access to pages",
+                enz_preferences_row("Access to pages")
+                    .icon("shield-check")
+                    .subtitle(access_help(s.access))
+                    .control(self.access_picker("assistant-access-settings", false))
+                    .accessory_width(190.0)
+                    .into_element(),
+            ),
         );
         body = body.push(
-            enz_preferences_row("Link previews")
+            self.settings_row(crate::browser::settings_search::Section::Assistant, "Link previews", enz_preferences_row("Link previews")
                 .icon("link")
                 .subtitle("Offer a preview of pages the assistant links; a site sees a plain request when you ask for its preview.")
                 .switch(s.link_previews, |on| m(Msg::Set(Change::LinkPreviews(on))))
-                .into_element(),
+                .into_element()),
         );
         let center = super::mcp::program("enzui-mcp").is_some();
         let enrolled = super::mcp::credential_path().is_file();
         let apps = enz_preferences_row("Use other apps")
             .icon("blocks")
             .subtitle(if !center {
-                "Install the enzUI agent center to let the assistant use other apps.".to_owned()
+                "Install the Agent Center to let the assistant use other apps.".to_owned()
             } else if let Some(error) = &a.enroll_error {
                 error.clone()
             } else if enrolled {
@@ -1256,7 +1315,11 @@ impl crate::App {
         } else {
             apps
         };
-        body = body.push(apps.into_element());
+        body = body.push(self.settings_row(
+            crate::browser::settings_search::Section::Assistant,
+            "Use other apps",
+            apps.into_element(),
+        ));
         if !matches!(
             self.browser.saved.layout,
             crate::browser::Layout::Sidebar | crate::browser::Layout::Icons
@@ -1272,16 +1335,22 @@ impl crate::App {
             .tab_id_prefix("assistant-side")
             .into_element();
             body = body.push(
-                enz_preferences_row("Panel position")
-                    .icon("panel-left-right-dashed")
-                    .subtitle("With a sidebar, the panel takes the other side.")
-                    .control(side)
-                    .accessory_width(190.0)
-                    .into_element(),
+                self.settings_row(
+                    crate::browser::settings_search::Section::Assistant,
+                    "Panel position",
+                    enz_preferences_row("Panel position")
+                        .icon("panel-left-right-dashed")
+                        .subtitle(crate::i18n::tr(
+                            "browser-with-a-sidebar-the-panel-takes-the-other-side",
+                        ))
+                        .control(side)
+                        .accessory_width(190.0)
+                        .into_element(),
+                ),
             );
         }
         enzui_widgets::preferences_group::enz_preferences_group(body)
-            .title("Assistant")
+            .title(crate::i18n::tr("browser-assistant"))
             .bordered(true)
             .into_element()
     }
@@ -1378,6 +1447,16 @@ impl crate::App {
         if !s.chatgpt_email.is_empty() {
             services.push((CHATGPT.to_owned(), "ChatGPT".to_owned(), "message-circle"));
         }
+        if self.assistant.loading.contains(super::GATEWAY)
+            || self
+                .assistant
+                .models
+                .get(super::GATEWAY)
+                .is_some_and(|list| list.as_ref().is_ok_and(|models| !models.is_empty()))
+            || s.service == super::GATEWAY
+        {
+            services.push((super::GATEWAY.into(), "enzimOS".into(), "message-circle"));
+        }
         let mut list = enz_menu()
             .width(SERVICES_WIDTH)
             .id_prefix("assistant-services");
@@ -1459,6 +1538,8 @@ impl crate::App {
                 if !shown_any {
                     rows = rows.push(if query.is_empty() {
                         note("This service lists no models.".into(), p.text_muted)
+                    } else if shown == super::GATEWAY {
+                        note("No matching system models.".into(), p.text_muted)
                     } else {
                         // A model the list does not name can still be used.
                         enz_menu_row(
@@ -1484,20 +1565,13 @@ impl crate::App {
             None => rows = rows.push(note("Reading the models…".into(), p.text_muted)),
         }
         let filter = container(
-            enzui_widgets::text_field::enz_text_field(
-                "",
-                "Filter models",
-                &self.assistant.model_query,
-                |query| m(Msg::ModelQuery(query)),
-            )
+            enzui_widgets::search_field::enz_search_field(&self.assistant.model_query, |query| {
+                m(Msg::ModelQuery(query))
+            })
             .id(iced::advanced::widget::Id::new(MODEL_FILTER))
             .size(enzui_widgets::text_field::TextFieldSize::Sm)
-            .leading(
-                enz_icon("search")
-                    .size(13.0)
-                    .tint(p.text_muted)
-                    .into_element(),
-            )
+            .placeholder("Filter models")
+            .responsive(false)
             .into_element(),
         )
         .padding(Padding {
@@ -1632,12 +1706,14 @@ impl crate::App {
                     enz_toolbar_icon("pencil", m(Msg::EditService(Some(service.id.clone()))))
                         .size(28.0, 14.0)
                         .aria_label(format!("Change {}", service.name))
-                        .tooltip("Change")
+                        .tooltip("")
                         .into_element(),
                     enz_toolbar_icon("trash-2", m(Msg::RemoveService(service.id.clone())))
                         .size(28.0, 14.0)
                         .aria_label(format!("Remove {}", service.name))
-                        .tooltip("Remove, and its key from the keyring")
+                        .tooltip(crate::i18n::tr(
+                            "browser-remove-and-its-key-from-the-keyring",
+                        ))
                         .into_element(),
                 ],
             ));
@@ -1649,7 +1725,7 @@ impl crate::App {
                 s.chatgpt_email.clone(),
                 s.service == CHATGPT,
                 vec![
-                    enz_button("Sign out", m(Msg::SignOut))
+                    enz_button(crate::i18n::tr("browser-sign-out"), m(Msg::SignOut))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
                         .into_element(),
@@ -1662,7 +1738,17 @@ impl crate::App {
                 "Finish signing in on the page that opened.".into(),
                 false,
                 vec![
-                    enz_button("Cancel", m(Msg::CancelSignIn))
+                    enz_button(crate::i18n::tr("browser-try-again"), m(Msg::RetrySignIn))
+                        .size(ButtonSize::Sm)
+                        .into_element(),
+                    enz_button(
+                        "Copy link",
+                        m(Msg::Copy(a.sign_in_url.clone().unwrap_or_default())),
+                    )
+                    .enabled(a.sign_in_url.is_some())
+                    .size(ButtonSize::Sm)
+                    .into_element(),
+                    enz_button(crate::i18n::tr("browser-cancel"), m(Msg::CancelSignIn))
                         .kind(ButtonKind::Quiet)
                         .size(ButtonSize::Sm)
                         .into_element(),
@@ -1677,10 +1763,17 @@ impl crate::App {
                     .unwrap_or_else(|| "Use your ChatGPT plan.".into()),
                 false,
                 vec![
-                    enz_button("Sign in…", m(Msg::SignIn))
-                        .kind(ButtonKind::Secondary)
-                        .size(ButtonSize::Sm)
-                        .into_element(),
+                    enz_button(
+                        crate::i18n::tr(if a.sign_in_error.is_some() {
+                            "browser-try-again"
+                        } else {
+                            "browser-sign-in-with-chatgpt"
+                        }),
+                        m(Msg::SignIn),
+                    )
+                    .kind(ButtonKind::Secondary)
+                    .size(ButtonSize::Sm)
+                    .into_element(),
                 ],
             )
         };
@@ -1712,19 +1805,44 @@ impl crate::App {
         column![
             row![
                 column![
-                    enz_text(if s.prefer_system_ai { "Fallback model services" } else { "Model services" }).size_px(BODY).weight(Weight::Semibold).into_element(),
-                    enz_text("Choose the model under the message field. Keys are kept in your desktop keyring.").size_px(SMALL).color(muted).wrap(true).into_element(),
+                    enz_text(if s.prefer_system_ai {
+                        "Fallback model services"
+                    } else {
+                        "Model services"
+                    })
+                    .size_px(BODY)
+                    .weight(Weight::Semibold)
+                    .into_element(),
+                    enz_text(crate::i18n::tr(
+                        "browser-choose-the-model-under-the-message-field-keys-ar"
+                    ))
+                    .size_px(SMALL)
+                    .color(muted)
+                    .wrap(true)
+                    .into_element(),
                 ]
                 .spacing(2)
                 .width(Length::Fill),
-                enz_button("Add service", m(Msg::EditService(None))).kind(ButtonKind::Secondary).size(ButtonSize::Sm).icon("plus").into_element(),
+                enz_button(
+                    crate::i18n::tr("browser-add-service"),
+                    m(Msg::EditService(None))
+                )
+                .kind(ButtonKind::Secondary)
+                .size(ButtonSize::Sm)
+                .icon("plus")
+                .into_element(),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
             framed,
         ]
         .spacing(10)
-        .padding(Padding { top: 6.0, right: 12.0, bottom: 10.0, left: 12.0 })
+        .padding(Padding {
+            top: 6.0,
+            right: 12.0,
+            bottom: 10.0,
+            left: 12.0,
+        })
         .into()
     }
 
@@ -1738,18 +1856,33 @@ impl crate::App {
         let is_default = text.trim() == super::SYSTEM.trim();
         let soft = p.accent_soft;
         let header = row![
-            container(enz_icon("scroll-text").size(18.0).tint(p.accent).into_element()).center(36).style(move |_| container::Style {
+            container(
+                enz_icon("scroll-text")
+                    .size(18.0)
+                    .tint(p.accent)
+                    .into_element()
+            )
+            .center(36)
+            .style(move |_| container::Style {
                 background: Some(soft.into()),
-                border: iced::Border { radius: 10.0.into(), ..Default::default() },
+                border: iced::Border {
+                    radius: 10.0.into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             }),
             column![
-                enz_text("System prompt").size_px(16.0).weight(Weight::Semibold).into_element(),
-                enz_text("What the assistant is told before every chat. Each message also names the tab you are on.")
-                    .size_px(SMALL)
-                    .color(muted)
-                    .wrap(true)
+                enz_text(crate::i18n::tr("browser-system-prompt"))
+                    .size_px(16.0)
+                    .weight(Weight::Semibold)
                     .into_element(),
+                enz_text(crate::i18n::tr(
+                    "browser-what-the-assistant-is-told-before-every-chat-eac"
+                ))
+                .size_px(SMALL)
+                .color(muted)
+                .wrap(true)
+                .into_element(),
             ]
             .spacing(2)
             .width(Length::Fill),
@@ -1760,7 +1893,9 @@ impl crate::App {
             enzui_widgets::text_area::enz_text_area(prompt, |action| m(Msg::PromptEdit(action)))
                 .id(iced::advanced::widget::Id::new(PROMPT_EDITOR))
                 .area_height((self.browser.viewport.height - 260.0).clamp(140.0, 340.0))
-                .placeholder("Empty, the browser's own prompt is used.")
+                .placeholder(crate::i18n::tr(
+                    "browser-empty-the-browser-s-own-prompt-is-used",
+                ))
                 .into_element();
         let state = enz_text(if is_default {
             "This is the browser's own prompt."
@@ -1773,28 +1908,30 @@ impl crate::App {
         .color(muted)
         .into_element();
         let buttons = row![
-            enz_button("Restore default", m(Msg::RestorePrompt))
-                .kind(ButtonKind::Quiet)
-                .icon("rotate-ccw")
-                .enabled(!is_default)
-                .into_element(),
+            enz_button(
+                crate::i18n::tr("browser-restore-default"),
+                m(Msg::RestorePrompt)
+            )
+            .kind(ButtonKind::Quiet)
+            .icon("rotate-ccw")
+            .enabled(!is_default)
+            .into_element(),
             space().width(Length::Fill),
-            enz_button("Cancel", m(Msg::ClosePrompt))
+            enz_button(crate::i18n::tr("browser-cancel"), m(Msg::ClosePrompt))
                 .kind(ButtonKind::Secondary)
                 .into_element(),
-            enz_button("Save", m(Msg::SavePrompt))
+            enz_button(crate::i18n::tr("browser-save"), m(Msg::SavePrompt))
                 .kind(ButtonKind::Primary)
                 .into_element(),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
         Some(
-            enzui_widgets::modal_surface::enz_modal_surface(
-                column![header, column![editor, state].spacing(6), buttons]
-                    .spacing(16)
-                    .into(),
-            )
-            .padding(22.0)
+            enzui_widgets::modal_surface::enz_modal_surface(crate::browser::dialog_body(
+                column![header, column![editor, state].spacing(6), buttons].spacing(16),
+                22.0,
+            ))
+            .padding(0.0)
             .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(560.0)))
             .into_element(),
         )
@@ -1865,18 +2002,24 @@ impl crate::App {
                     .size_px(16.0)
                     .weight(Weight::Semibold)
                     .into_element(),
-                    enz_text("Any service that speaks the OpenAI API.")
-                        .size_px(SMALL)
-                        .color(muted)
-                        .into_element(),
+                    enz_text(crate::i18n::tr(
+                        "browser-any-service-that-speaks-the-openai-api"
+                    ))
+                    .size_px(SMALL)
+                    .color(muted)
+                    .into_element(),
                 ]
                 .spacing(2),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
-            column![label("Start from"), presets.into_element()].spacing(6),
             column![
-                label("Name"),
+                label(crate::i18n::tr("browser-start-from")),
+                presets.into_element()
+            ]
+            .spacing(6),
+            column![
+                label(crate::i18n::tr("browser-name")),
                 enzui_widgets::text_field::enz_text_field(
                     "",
                     "Work, Personal, Local…",
@@ -1889,7 +2032,7 @@ impl crate::App {
             ]
             .spacing(6),
             column![
-                label("Address"),
+                label(crate::i18n::tr("browser-address")),
                 enzui_widgets::text_field::enz_text_field(
                     "",
                     "https://api.openai.com/v1",
@@ -1902,7 +2045,7 @@ impl crate::App {
             ]
             .spacing(6),
             column![
-                label("API key"),
+                label(crate::i18n::tr("browser-api-key")),
                 enzui_widgets::text_field::enz_text_field(
                     "",
                     if editing.is_some() {
@@ -1919,10 +2062,12 @@ impl crate::App {
                 .secure(true)
                 .on_submit(m(Msg::SaveService))
                 .into_element(),
-                enz_text("Kept in your desktop keyring, never in the browser's files.")
-                    .size_px(TINY)
-                    .color(muted)
-                    .into_element(),
+                enz_text(crate::i18n::tr(
+                    "browser-kept-in-your-desktop-keyring-never-in-the-browse"
+                ))
+                .size_px(TINY)
+                .color(muted)
+                .into_element(),
             ]
             .spacing(6),
         ]
@@ -1939,7 +2084,7 @@ impl crate::App {
         form = form.push(
             row![
                 space().width(Length::Fill),
-                enz_button("Cancel", m(Msg::CloseService))
+                enz_button(crate::i18n::tr("browser-cancel"), m(Msg::CloseService))
                     .kind(ButtonKind::Secondary)
                     .into_element(),
                 enz_button(
@@ -1963,10 +2108,12 @@ impl crate::App {
             .spacing(8),
         );
         Some(
-            enzui_widgets::modal_surface::enz_modal_surface(form.into())
-                .padding(22.0)
-                .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(460.0)))
-                .into_element(),
+            enzui_widgets::modal_surface::enz_modal_surface(crate::browser::dialog_body(
+                form, 22.0,
+            ))
+            .padding(0.0)
+            .width(Length::Fill.max((self.browser.viewport.width - 32.0).min(460.0)))
+            .into_element(),
         )
     }
 
@@ -1988,7 +2135,9 @@ impl crate::App {
             Some(labels[selected].clone()),
             |_| m(Msg::Tick),
         )
-        .aria_label("What the assistant may do without asking")
+        .aria_label(crate::i18n::tr(
+            "browser-what-the-assistant-may-do-without-asking",
+        ))
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
         .id_prefix(id)
         .selected_index(Some(selected))
@@ -2211,8 +2360,8 @@ fn link_card<'a>(
     row![
         card,
         enz_toolbar_icon("eye", m(Msg::LoadPreview(url.to_owned())))
-            .aria_label("Show a preview")
-            .tooltip("Show a preview")
+            .aria_label(crate::i18n::tr("browser-show-a-preview"))
+            .tooltip(crate::i18n::tr("browser-show-a-preview"))
             .into_element(),
     ]
     .spacing(4)

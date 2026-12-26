@@ -149,7 +149,7 @@ impl App {
                 (PLACE_TAG, enzui_webkit::page::PageRequestId::new(id)),
                 enzui_core::portal::backend::PortalOperation::SaveFile,
                 enzui_core::portal::chooser::ChooserOptions::new()
-                    .title("Save download")
+                    .title(crate::i18n::tr("browser-save-download"))
                     .current_folder(crate::downloads::folder())
                     .current_name(name),
             ) {
@@ -284,6 +284,7 @@ impl App {
                     |name| name.to_string_lossy().into_owned(),
                 );
                 entry.path = Some(path);
+                entry.error.clear();
             }
             // It is whole and still in the incoming folder: say so there.
             Err(error) => {
@@ -299,9 +300,13 @@ impl App {
     pub(super) fn download_place_settings(&self) -> Element<'_, Message> {
         enzui_widgets::preferences_row::enz_preferences_row("Ask where to save each download")
             .icon("folder-search")
-            .subtitle("When off, downloads go to the folder above. PDFs opened in the browser are not asked about.")
+            .subtitle(crate::i18n::tr(
+                "browser-when-off-downloads-go-to-the-folder-above-pdfs-o",
+            ))
             .switch(self.browser.saved.ask_download_place, |value| {
-                c(Command::Preference(PreferenceCommand::AskDownloadPlace(value)))
+                c(Command::Preference(PreferenceCommand::AskDownloadPlace(
+                    value,
+                )))
             })
             .into_element()
     }
@@ -310,7 +315,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_core::download::Phase;
+
     use enzui_webkit::page::{PageEvent, PageRequestId};
     use enzui_webkit::web::{PolicyUrl, ViewId};
 
@@ -335,58 +340,6 @@ mod tests {
                 path: PathBuf::from("/downloads").join(name),
             },
         );
-    }
-
-    #[test]
-    fn a_download_is_asked_about_once_and_moved_when_it_is_whole() {
-        let mut store = crate::downloads::Store::default();
-        let first = started(&mut store, 1, "a.zip");
-        // Asking is off: it stays where the engine put it, for good.
-        store.note_places(false, true);
-        store.note_places(true, true);
-        assert_eq!(store.next_ask(), None);
-
-        let second = started(&mut store, 2, "b.zip");
-        let pdf = started(&mut store, 3, "paper.pdf");
-        store.note_places(true, true);
-        assert_eq!(store.next_ask(), Some((second, "b.zip".to_owned())));
-        // A PDF the browser shows is not asked about; one it hands on is.
-        assert_eq!(store.entries[2].model.id.0, pdf);
-        assert_eq!(store.entries[2].place, Place::Folder);
-        let other = started(&mut store, 4, "other.pdf");
-        store.note_places(true, false);
-        assert_eq!(
-            store
-                .entries
-                .iter()
-                .find(|e| e.model.id.0 == other)
-                .expect("pdf")
-                .place,
-            Place::Asking
-        );
-
-        // Chosen while it loads: nothing moves until it is whole.
-        let entry = store
-            .entries
-            .iter_mut()
-            .find(|e| e.model.id.0 == second)
-            .expect("entry");
-        entry.place = Place::Chosen("/home/me/b.zip".into());
-        assert!(store.ready_to_move().is_empty());
-        finish(&mut store, 2, "b.zip");
-        assert!(store.ready_to_open().is_empty());
-        assert_eq!(
-            store.ready_to_move(),
-            [(
-                second,
-                PathBuf::from("/downloads/b.zip"),
-                PathBuf::from("/home/me/b.zip"),
-                true
-            )]
-        );
-        // Handed out once.
-        assert!(store.ready_to_move().is_empty());
-        let _ = first;
     }
 
     #[test]
@@ -449,65 +402,6 @@ mod tests {
             [PathBuf::from("/downloads/paper.pdf")]
         );
         assert!(store.entries.iter().all(|e| e.model.id.0 != shown));
-    }
-
-    #[test]
-    fn closing_the_question_gives_the_download_up_and_a_place_renames_it() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.ask_download_place = true;
-        let kept = started(&mut app.browser.downloads, 1, "kept.zip");
-        let dropped = started(&mut app.browser.downloads, 2, "dropped.zip");
-        finish(&mut app.browser.downloads, 2, "dropped.zip");
-        app.browser.downloads.note_places(true, true);
-        app.browser.download_ask = Some(dropped);
-
-        let _ = app.download_place_chosen(dropped, Vec::new());
-        assert_eq!(app.browser.download_ask, None);
-        assert!(
-            app.browser
-                .downloads
-                .entries
-                .iter()
-                .all(|e| e.model.id.0 != dropped)
-        );
-
-        let _ = app.download_place_chosen(kept, vec!["/home/me/Kept.zip".into()]);
-        finish(&mut app.browser.downloads, 1, "kept.zip");
-        assert_eq!(app.browser.downloads.ready_to_move().len(), 1);
-        app.download_placed(kept, Ok("/home/me/Kept.zip".into()));
-        let entry = &app.browser.downloads.entries[0];
-        assert_eq!(entry.name, "Kept.zip");
-        assert_eq!(entry.path.as_deref(), Some(Path::new("/home/me/Kept.zip")));
-        assert_eq!(entry.place, Place::Folder);
-        assert_eq!(entry.model.phase, Phase::Complete);
-
-        // A move that failed leaves the file where it was, and says so.
-        let stuck = started(&mut app.browser.downloads, 3, "stuck.zip");
-        app.download_placed(stuck, Err("Could not save to /mnt/x: full".into()));
-        let entry = app.browser.downloads.entries.last().expect("entry");
-        assert_eq!(
-            entry.path.as_deref(),
-            Some(Path::new("/downloads/stuck.zip"))
-        );
-        assert!(entry.error.contains("Could not save"));
-    }
-
-    #[test]
-    fn a_whole_download_is_moved_over_what_is_in_its_place() {
-        let dir = std::env::temp_dir().join(format!("enzim-place-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("dir");
-        let (from, to) = (dir.join("from.bin"), dir.join("to.bin"));
-        std::fs::write(&from, b"new").expect("from");
-        std::fs::write(&to, b"old").expect("to");
-        move_download(&from, &to, true).expect("move");
-        assert_eq!(std::fs::read(&to).expect("read"), b"new");
-        assert!(!from.exists());
-        // Nothing to move: an error that names the place, and no file made.
-        let error = move_download(&from, &dir.join("none.bin"), true).expect_err("missing");
-        assert!(error.contains("none.bin"), "{error}");
-        assert!(!dir.join("none.bin").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

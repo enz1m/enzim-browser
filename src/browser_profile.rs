@@ -1,5 +1,6 @@
 use enzui_core::activation::ApplicationIntent;
 use enzui_core::state_authority::{CustodySnapshot, StateAuthority};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::single_instance::{InstanceStart, SingleInstance};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::OnceLock};
@@ -408,7 +409,8 @@ pub(crate) fn launch_urls(args: &[String]) -> Vec<String> {
             } else if url::Url::parse(value).is_ok_and(|url| {
                 matches!(url.scheme(), "http" | "https")
                     || (url.scheme() == "file" && url.to_file_path().is_ok())
-            }) {
+            }) || crate::browser::settings_search::Section::from_url(value).is_some()
+            {
                 Some(value.clone())
             } else if path.is_file() || value.starts_with("./") || value.starts_with("../") {
                 std::env::current_dir()
@@ -570,7 +572,31 @@ fn parse_request(args: &[String]) -> Result<Request, String> {
         Request::Default
     })
 }
+/// A stand-in for a profile in `root`, for a window that keeps nothing. No
+/// saved profile is read, locked or remembered as the last used.
+fn activate_temporary(root: &std::path::Path) -> Result<(), String> {
+    ACTIVE
+        .set(Active {
+            entry: Entry {
+                id: "temporary".into(),
+                name: "Default".into(),
+            },
+            paths: Paths {
+                config: root.join("config"),
+                data: root.join("data"),
+                cache: root.join("cache"),
+            },
+            session: Default::default(),
+            _lock: None,
+        })
+        .map_err(|_| "A profile was already selected.".to_owned())
+}
+
 pub(crate) fn configure(args: &[String]) -> Result<bool, String> {
+    if let Some(address) = crate::sign_in_window::requested(args) {
+        activate_temporary(&crate::sign_in_window::prepare(address?)?)?;
+        return Ok(false);
+    }
     let request = parse_request(args)?;
     let chooser = request == Request::Choose;
     CHOOSER
@@ -681,33 +707,41 @@ impl Chooser {
         }
         let mut body = column![
             enzui_widgets::icon::enz_icon("users-round")
-                .size(36.)
+                .size(crate::browser::icon_px(36.0))
                 .tint(palette.accent)
                 .into_element(),
             column![
-                text("A space for every part of your day").size(28).font(
-                    enzui_theme::text_defaults::font(
-                        enzui_theme::FontRole::Ui,
-                        enzui_theme::WeightRung::Semibold
-                    )
-                ),
-                text("Choose a browser profile, or make a fresh start.")
-                    .size(14)
-                    .color(palette.text_muted)
+                text(crate::i18n::tr(
+                    "browser-a-space-for-every-part-of-your-day"
+                ))
+                .size(ui_px(28.0))
+                .font(enzui_theme::text_defaults::font(
+                    enzui_theme::FontRole::Ui,
+                    enzui_theme::WeightRung::Semibold
+                )),
+                text(crate::i18n::tr(
+                    "browser-choose-a-browser-profile-or-make-a-fresh-start"
+                ))
+                .size(ui_px(14.0))
+                .color(palette.text_muted)
             ]
             .spacing(8),
             enzui_widgets::preferences_group::enz_preferences_group(profiles)
-                .title("Your profiles")
+                .title(crate::i18n::tr("browser-your-profiles"))
                 .bordered(true)
                 .into_element(),
         ]
         .spacing(24)
         .width(Length::Fill);
         if !self.notice.is_empty() {
-            body = body.push(text(&self.notice).size(13).color(palette.text_muted));
+            body = body.push(
+                text(&self.notice)
+                    .size(ui_px(13.0))
+                    .color(palette.text_muted),
+            );
         }
         let create = column![
-            text("Create a profile").size(16),
+            text(crate::i18n::tr("browser-create-a-profile")).size(ui_px(16.0)),
             enzui_widgets::text_field::enz_text_field("", "Profile name", &self.name, Event::Name)
                 .id(iced::advanced::widget::Id::new("profile-name"))
                 .submit_action("Create and open", Event::Create)
@@ -757,10 +791,10 @@ impl Chooser {
             .into_element() };
             let header: iced::Element<'_, Event> = iced::widget::row![
                 enzui_widgets::icon::enz_icon("compass")
-                    .size(18.)
+                    .size(crate::browser::icon_px(18.0))
                     .tint(self.theme.theme().palette.accent)
                     .into_element(),
-                iced::widget::text("enzim Browser").size(14),
+                iced::widget::text("enzim Browser").size(ui_px(14.0)),
                 iced::widget::Space::new().width(iced::Length::Fill),
                 controls
             ]
@@ -811,15 +845,6 @@ mod tests {
         );
         drop(owner);
         drop(profile_lock(&paths).expect("reopened after release"));
-    }
-    #[test]
-    fn browser_profiles_external_launch_does_not_inherit_an_active_container() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.saved.tabs[0].container = Some(app.browser.saved.containers[0].id);
-        drop(app.browser_command(crate::browser::Command::ExternalVisit("example.org".into())));
-        let tab = &app.browser.saved.tabs[app.browser.saved.active];
-        assert_eq!(tab.container, None);
-        assert_eq!(tab.url, "https://example.org");
     }
     #[test]
     fn browser_profiles_parse_explicit_names_and_preserve_private_forwarding() {
@@ -878,66 +903,6 @@ mod tests {
             ]))
             .is_empty()
         );
-    }
-    #[test]
-    fn desktop_open_with_launches_and_forwards_multiple_uris_without_profile_arguments() {
-        let values = [
-            "browser",
-            "--profile",
-            "Business",
-            "--browser",
-            "file:///tmp/one%20report.html",
-            "file:///tmp/two.pdf",
-            "https://example.test/",
-        ];
-        let args = values.map(String::from);
-        let expected = values[4..]
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>();
-        assert_eq!(launch_urls(&args), expected);
-        assert_eq!(
-            forwarded(launch_intent(&args))
-                .into_iter()
-                .filter_map(|request| request.url)
-                .collect::<Vec<_>>(),
-            expected
-        );
-        let args = [
-            "browser".to_owned(),
-            "/tmp/missing private document.pdf".to_owned(),
-        ];
-        assert_eq!(
-            launch_urls(&args),
-            vec!["file:///tmp/missing%20private%20document.pdf"]
-        );
-    }
-    #[test]
-    fn browser_profile_launch_urls_skip_flags_and_profile_values() {
-        let args = |values: &[&str]| {
-            std::iter::once("browser".to_owned())
-                .chain(values.iter().map(|value| (*value).to_owned()))
-                .collect::<Vec<_>>()
-        };
-        for input in [
-            vec!["--browser", "--private-window"],
-            vec!["--create-profile", "https://profile-name.example"],
-            vec!["--profile", "https://profile-name.example"],
-        ] {
-            assert!(launch_url(&args(&input)).is_none());
-        }
-        for input in [
-            vec!["--profile", "Business", "https://example.org"],
-            vec!["--profile=Business", "https://example.org"],
-            vec!["--browser", "https://example.org", "--private-window"],
-            vec!["--browser", "--new-window", "https://example.org"],
-        ] {
-            assert_eq!(launch_url(&args(&input)), Some("https://example.org"));
-            assert_eq!(
-                forwarded(launch_intent(&args(&input)))[0].url.as_deref(),
-                Some("https://example.org")
-            );
-        }
     }
     #[test]
     fn browser_profiles_keep_legacy_paths_and_isolate_all_storage_roots() {

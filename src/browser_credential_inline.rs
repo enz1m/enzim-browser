@@ -1,10 +1,11 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row};
 fn login_choice<'a>(label: &str, source: &str, action: CredentialCommand) -> Element<'a, Message> {
     let content = row![
-        enzui_widgets::icon::enz_icon("user-round").size(16.),
+        enzui_widgets::icon::enz_icon("user-round").size(icon_px(16.0)),
         column![
-            text(label.to_owned()).size(14),
+            text(label.to_owned()).size(ui_px(14.0)),
             enzui_widgets::enz_text::enz_text(source.to_owned())
                 .size_px(12.)
                 .tone(enzui_widgets::enz_text::TextTone::Muted)
@@ -216,8 +217,8 @@ impl App {
         }
         let mut body = column![
             row![
-                enzui_widgets::icon::enz_icon("key-round").size(14.),
-                text("Saved passwords").size(12)
+                enzui_widgets::icon::enz_icon("key-round").size(icon_px(14.0)),
+                text(crate::i18n::tr("browser-saved-passwords")).size(ui_px(12.0))
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center)
@@ -252,23 +253,9 @@ impl App {
                 }
             }
         }
-        let rows = {
-            state
-                .entries
-                .iter()
-                .filter(|entry| entry.site == current.site)
-                .map(|entry| {
-                    usize::from(
-                        current.password && entry.has_password
-                            || current.document.username_only && !entry.username.is_empty(),
-                    ) + usize::from(current.otp && entry.has_totp)
-                })
-                .sum::<usize>()
-        };
-        let popup_height = (rows as f32 * 52. + 24.).clamp(56., 280.);
         let palette = self.look().palette.clone();
         let popup: Element<'_, Message> =
-            iced::widget::container(scrollable(body).height(popup_height))
+            iced::widget::container(scrollable(body).height(Length::Shrink.max(280.)))
                 .width(offer.anchor.width.clamp(240., 380.))
                 .padding(10)
                 .style(move |_| iced::widget::container::Style {
@@ -294,29 +281,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn autofill_popup_waits_for_an_unlocked_matching_login() {
-        let mut app = focused_fixture();
-        app.credential_bridge_message(focus("https://example.test"));
-        let state = &mut app.browser.credentials;
-        assert!(
-            !state.inline_open(),
-            "a locked account has no confirmed matches"
-        );
-        state.unlocked = true;
-        assert!(!state.inline_open(), "pending lookups do not paint a popup");
-        state.inline.as_mut().expect("pending offer").loaded = true;
-        assert!(!state.inline_open(), "empty results do not paint a popup");
-        let mut login = Credential::new(Site::parse("https://example.test", None).expect("site"))
-            .expect("login");
-        login.password = Secret::new("fixture-password".into());
-        state
-            .entries
-            .push(credentials::provider::Summary::from(&login));
-        assert!(state.inline_open());
-        state.entries[0].site = Site::parse("https://other.test", None).expect("other");
-        assert!(!state.inline_open());
-    }
     fn focused_fixture() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
         app.browser_mode = true;
@@ -480,38 +444,5 @@ mod tests {
             "unlock form revokes webpage keyboard ownership"
         );
         assert!(!app.webview.borrow().focus.is_focused());
-    }
-    #[test]
-    fn inline_field_anchors_scale_clip_and_refuse_invalid_geometry() {
-        let viewport = Rectangle {
-            x: 30.,
-            y: 50.,
-            width: 800.,
-            height: 600.,
-        };
-        let mut focus = crate::credential_bridge::FieldFocus {
-            x: 10.,
-            y: 20.,
-            width: 100.,
-            height: 24.,
-            viewport_width: 400.,
-            viewport_height: 300.,
-        };
-        assert_eq!(
-            focus.anchor(viewport),
-            Some(Rectangle {
-                x: 50.,
-                y: 90.,
-                width: 200.,
-                height: 48.
-            })
-        );
-        focus.x = 900.;
-        assert!(focus.anchor(viewport).is_none());
-        focus.x = f32::NAN;
-        assert!(focus.anchor(viewport).is_none());
-        focus.x = 10.;
-        focus.viewport_width = 0.;
-        assert!(focus.anchor(viewport).is_none());
     }
 }

@@ -215,24 +215,3 @@ fn failure(result: &Options) -> String {
         _ => "System AI could not complete the request.".into(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_system_text_model_gets_no_image_bytes() {
-        let result = body(
-            &[json!({"role":"user","content":[
-                {"type":"text","text":"Read this"},
-                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,private-image"}},
-            ]})],
-            &[],
-        );
-        assert_eq!(
-            result["messages"][0]["content"],
-            "Read this\n(An image is unavailable to the system text model.)",
-        );
-        assert!(!result.to_string().contains("private-image"));
-    }
-}

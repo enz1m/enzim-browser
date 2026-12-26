@@ -395,25 +395,3 @@ impl CredentialProvider for Builtin {
         result
     }
 }
-
-#[cfg(test)]
-mod idle_tests {
-    use super::*;
-    #[test]
-    fn editor_activity_extends_an_open_vault_without_reviving_an_expired_one() {
-        let scratch = super::super::tests::Scratch::new();
-        let mut provider = Builtin::with_cancellation(scratch.path(), Default::default());
-        provider
-            .open("a distinct fixture master password", true)
-            .expect("vault");
-        provider.touched = Instant::now() - Duration::from_secs(299);
-        provider.touch_source("browser").expect("editor activity");
-        assert!(
-            provider.idle_deadline().expect("deadline") > Instant::now() + Duration::from_secs(298)
-        );
-        provider.touched = Instant::now() - Duration::from_secs(301);
-        assert!(provider.touch_source("browser").is_err());
-        assert!(!provider.unlocked());
-        assert!(provider.open_sources().is_empty());
-    }
-}

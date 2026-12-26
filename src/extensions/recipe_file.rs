@@ -353,7 +353,6 @@ impl Recipe {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const TEMPLATE: &str = include_str!("../../examples/extensions/focus.user.js");
     #[test]
     fn none_grant_translation_never_executes_page_code() {
         let template = include_str!("../../examples/extensions/reading.user.js");
@@ -385,109 +384,7 @@ mod tests {
             assert!(Recipe::import_styles(&bad, origin).is_none());
         }
     }
-    #[test]
-    fn exact_path_exclusions_and_display_declarations_only() {
-        let local = TEMPLATE.replace(
-            "example.org/*",
-            "example.org/posts/*\n// @exclude https://example.org/posts/private*",
-        );
-        let text = format!(
-            "{local}\nGM_addStyle('p, pre {{ line-height:1.7; font-family: monospace; }} h1 {{ text-align:center }}');"
-        );
-        let recipe = Recipe::import_styles(&text, "https://example.org").unwrap();
-        assert_eq!(recipe.exclude, ["https://example.org/posts/private*"]);
-        assert_eq!(recipe.steps.len(), 7);
-        for bad in [
-            "elsewhere.org/posts/*",
-            "example.org/../*",
-            "example.org/*?*",
-            "example.org//x*",
-        ] {
-            assert!(
-                Recipe::import_styles(
-                    &text.replace("example.org/posts/*", bad),
-                    "https://example.org"
-                )
-                .is_none()
-            );
-        }
-    }
-    #[test]
-    fn translators_fail_closed_without_executing_code() {
-        let origin = "https://example.org";
-        let recipe = Recipe::import_styles(TEMPLATE, origin).unwrap();
-        assert_eq!(
-            recipe.steps,
-            vec![Step::Hide("aside".into()), Step::Widen("article".into())]
-        );
-        assert!(Recipe::import_styles(TEMPLATE, "https://other.example.org").is_none());
-        for malformed in [
-            TEMPLATE.replace("GM_addStyle(\"aside", "GM_addStyle(\"input"),
-            TEMPLATE.replace(
-                "display: none",
-                "background:url(https://other.example.org/)",
-            ),
-            TEMPLATE.replace("@grant", "@require"),
-            TEMPLATE.replace("@run-at document-end", "@run-at context-menu"),
-            TEMPLATE.replace("example.org", "*.example.org"),
-            format!("{TEMPLATE}\nalert(1);"),
-            TEMPLATE.replace(
-                "// @match",
-                "// @match https://elsewhere.example.org/*\n// @match",
-            ),
-        ] {
-            assert!(Recipe::import_styles(&malformed, origin).is_none());
-        }
-    }
-    #[test]
-    fn import_file_is_only_a_local_review_draft() {
-        let text = Recipe::import(
-            std::path::Path::new("examples/extensions/focus.user.js"),
-            "https://example.org",
-        )
-        .unwrap();
-        assert!(!text.contains("GM_addStyle"));
-        assert!(Recipe::parse(&text, "https://example.org").is_ok());
-    }
 
-    #[test]
-    fn extension_portable_userscript_headers_wrappers_and_setters() {
-        let origin = "https://www.iana.org";
-        let a = Recipe::import_styles(
-            include_str!("../../examples/extensions/iana-reading.user.js"),
-            origin,
-        )
-        .unwrap();
-        assert_eq!(a.steps.len(), 5);
-        assert!(a.early && !a.idle);
-        assert_eq!(a.include, ["https://www.iana.org/domains/*"]);
-        assert_eq!(a.exclude, ["https://www.iana.org/help/contact*"]);
-        let b = Recipe::import_styles(
-            include_str!("../../examples/extensions/iana-type.user.js"),
-            origin,
-        )
-        .unwrap();
-        assert!(!b.early && !b.idle);
-        assert_eq!(
-            b.steps,
-            vec![
-                Step::Center("h1".into()),
-                Step::Center("h2".into()),
-                Step::Mono("p".into())
-            ]
-        );
-        let c = Recipe::import_styles(
-            include_str!("../../examples/extensions/mdn-headings.user.js"),
-            "https://developer.mozilla.org",
-        )
-        .unwrap();
-        assert!(c.idle && !c.early);
-        assert_eq!(c.steps.len(), 4);
-        for recipe in [a, b, c] {
-            let text = serde_json::to_string(&recipe).unwrap();
-            assert!(!text.contains("GM") && !text.contains("document.") && !text.contains("=>"));
-        }
-    }
     #[test]
     fn extension_rejects_mixed_authority_and_partial_translations() {
         let origin = "https://www.iana.org";

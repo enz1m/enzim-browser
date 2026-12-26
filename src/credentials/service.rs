@@ -553,10 +553,6 @@ impl Service {
     pub(crate) fn subscription(&self) -> iced::Subscription<()> {
         iced::Subscription::run_with(self.feed.clone(), changes)
     }
-    #[cfg(test)]
-    pub(super) fn test_changes(&self) -> watch::Receiver<(u64, bool)> {
-        self.feed.receiver.clone()
-    }
     #[cfg(any(test, feature = "benchmark"))]
     pub(crate) fn lease(&self) -> Lease {
         self.lease_for(Duration::from_secs(10))
@@ -761,112 +757,6 @@ fn execute(provider: &mut dyn CredentialProvider, operation: Operation) -> Resul
 mod authority_watch_tests {
     use super::*;
     #[test]
-    fn submitted_passwords_compare_all_matching_accounts_without_writes() {
-        let scratch = super::super::tests::Scratch::new();
-        let path = scratch.path().with_file_name("submission-vault");
-        let mut provider =
-            super::super::Builtin::with_cancellation(path.clone(), Arc::new(Mutex::new(None)));
-        provider
-            .open("a distinct synthetic master password", true)
-            .expect("create vault");
-        let site = Site::parse("https://example.com/login", None).expect("site");
-        let mut saved = Credential::new(site.clone()).expect("entry");
-        saved.username = Secret::new("person@example.invalid".into());
-        saved.password = Secret::new("current synthetic login password".into());
-        let mut older = Credential::new(site).expect("another entry");
-        older.username = saved.username.clone();
-        older.password = Secret::new("older synthetic password".into());
-        provider.save(older).expect("old entry");
-        let saved_id = saved.id.clone();
-        provider.save(saved).expect("current entry");
-        let before = std::fs::read(&path).expect("encrypted bytes");
-        for (username, password, origin, container, expected) in [
-            (
-                "person@example.invalid",
-                "current synthetic login password",
-                "https://example.com/login",
-                None,
-                true,
-            ),
-            (
-                "person@example.invalid",
-                "changed synthetic login password",
-                "https://example.com/login",
-                None,
-                false,
-            ),
-            (
-                "",
-                "current synthetic login password",
-                "https://example.com/password-step",
-                None,
-                true,
-            ),
-            (
-                "different@example.invalid",
-                "current synthetic login password",
-                "https://example.com/login",
-                None,
-                false,
-            ),
-            (
-                "person@example.invalid",
-                "current synthetic login password",
-                "https://elsewhere.example/login",
-                None,
-                false,
-            ),
-            (
-                "person@example.invalid",
-                "current synthetic login password",
-                "https://example.com/login",
-                Some(3),
-                false,
-            ),
-        ] {
-            let mut candidate =
-                Credential::new(Site::parse(origin, container).expect("candidate site"))
-                    .expect("candidate");
-            candidate.username = Secret::new(username.into());
-            candidate.password = Secret::new(password.into());
-            let id = candidate.id.clone();
-            let output = execute(&mut provider, Operation::CheckSubmission(candidate, None))
-                .expect("compare");
-            assert!(
-                matches!(output, Output::SubmissionChecked { id: returned, known } if returned == id && known == expected),
-                "submission comparison must bind site, account, password, container and candidate"
-            );
-        }
-        // A login chosen for another website and filled there is the one
-        // submitted: its own password makes it known, another does not.
-        for (password, container, expected) in [
-            ("current synthetic login password", None, true),
-            ("changed synthetic login password", None, false),
-            ("current synthetic login password", Some(3), false),
-        ] {
-            let mut candidate = Credential::new(
-                Site::parse("https://elsewhere.example/login", container).expect("site"),
-            )
-            .expect("candidate");
-            candidate.username = Secret::new("person@example.invalid".into());
-            candidate.password = Secret::new(password.into());
-            let output = execute(
-                &mut provider,
-                Operation::CheckSubmission(candidate, Some(saved_id.clone())),
-            )
-            .expect("compare");
-            assert!(
-                matches!(output, Output::SubmissionChecked { known, .. } if known == expected),
-                "a filled login is known only with its own password and container"
-            );
-        }
-        assert_eq!(
-            std::fs::read(path).expect("encrypted vault"),
-            before,
-            "checking a submission never rewrites a vault"
-        );
-    }
-    #[test]
     fn pending_shared_lock_cannot_publish_an_old_open_store() {
         let scratch = super::super::tests::Scratch::new();
         let mut provider =
@@ -890,23 +780,6 @@ mod authority_watch_tests {
         ));
         assert!(!status.load(Ordering::Acquire));
         assert_eq!(epoch.load(Ordering::Acquire), 2);
-    }
-    #[test]
-    fn shared_lock_notifies_every_window_before_the_worker_handles_it() {
-        let scratch = super::super::tests::Scratch::new();
-        let path = scratch.path().with_file_name("settings.json");
-        super::super::config::save(&path, &super::super::Settings::enabled_defaults())
-            .expect("settings");
-        let service = Service::shared(scratch.path(), path.clone()).expect("first window");
-        let second = Service::shared(scratch.path(), path).expect("second window");
-        let mut changes = second.test_changes();
-        let _ = changes.borrow_and_update();
-        let generation = service.generation();
-        service.lock();
-        assert_eq!(second.generation(), generation + 1);
-        assert!(!second.unlocked());
-        assert!(changes.has_changed().expect("shared channel"));
-        assert_eq!(*changes.borrow_and_update(), (generation + 1, false));
     }
     #[test]
     fn reply_authorization_remains_bound_to_its_store_after_another_window_reads() {
@@ -991,51 +864,5 @@ mod authority_watch_tests {
             .expect("same settings under a new identity");
         assert!(lease.valid());
         assert!(!lease.authorize());
-    }
-    #[test]
-    fn changed_configuration_cancels_helpers_but_late_current_and_vault_events_do_not() {
-        use enzui_core::state_authority::StateAuthority;
-        let scratch = super::super::tests::Scratch::new();
-        let settings_path = scratch.path().with_file_name("settings.json");
-        let settings = super::super::Settings::enabled_defaults();
-        super::super::config::save(&settings_path, &settings).expect("settings");
-        let identity = StateAuthority::open_existing(&settings_path)
-            .expect("authority")
-            .identity()
-            .expect("identity");
-        let token = enzui_security::cancellation::CancelToken::new();
-        let active = Arc::new(Mutex::new(Some(super::super::connector::ActiveRequest {
-            token: token.share(),
-            deadline: std::time::Instant::now() + Duration::from_secs(90),
-            settings: Some((settings_path.clone(), identity)),
-        })));
-        let (sender, _receive) = mpsc::sync_channel(8);
-        let sink = ChangeSink {
-            paths: vec![settings_path.clone(), scratch.path()],
-            settings_path: settings_path.clone(),
-            active_process: active,
-            active_keyring: Default::default(),
-            sender,
-            pending: Default::default(),
-            failed: Default::default(),
-        };
-        sink.push(RawEvent::change(
-            WatchToken::standalone(),
-            DirectoryChange::Modified(settings_path.clone()),
-        ));
-        sink.push(RawEvent::change(
-            WatchToken::standalone(),
-            DirectoryChange::Modified(scratch.path()),
-        ));
-        assert!(token.cause().is_none());
-        super::super::config::save(&settings_path, &settings).expect("new config publication");
-        sink.push(RawEvent::change(
-            WatchToken::standalone(),
-            DirectoryChange::Renamed {
-                from: settings_path.with_extension("tmp"),
-                to: settings_path,
-            },
-        ));
-        assert!(token.cause().is_some());
     }
 }

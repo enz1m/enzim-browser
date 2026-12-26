@@ -87,12 +87,6 @@ impl Toasts {
         self.revision
     }
 
-    /// Every toast pushed so far, oldest first.
-    #[cfg(test)]
-    pub(crate) fn texts(&self) -> &[(ToastTone, String)] {
-        &self.log
-    }
-
     /// Wakes for the earliest toast deadline, or nothing while none expires.
     pub(crate) fn subscription(&self) -> iced::Subscription<ToastEvent> {
         match self.schedule.armed() {

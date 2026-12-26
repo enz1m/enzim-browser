@@ -471,6 +471,43 @@ impl Entry {
     }
 }
 impl Registry {
+    /// Saves "show segments" on every approved video host of a segment tool,
+    /// after the user agreed to the lookups in the install review.
+    pub(crate) fn grant_lookups(&mut self, id: &str) -> Result<(), String> {
+        let mut entries = self.entries.as_ref().clone();
+        let entry = entries
+            .iter_mut()
+            .find(|e| e.manifest.id == id && e.enabled)
+            .ok_or("Extension no longer installed.")?;
+        if entry.manifest.toolbar_action != Some(Tool::Segments) {
+            return Ok(());
+        }
+        let rule = Rule::Inline(Inline::Ask);
+        let origins: Vec<String> = entry
+            .manifest
+            .host_permissions
+            .iter()
+            .filter_map(|pattern| match_host(pattern))
+            .map(|host| format!("https://{host}"))
+            .filter(|origin| rule.valid(Tool::Segments, origin))
+            .collect();
+        for origin in origins {
+            if !entry
+                .grants
+                .iter()
+                .any(|g| g.origin == origin && g.rule.same_slot(&rule))
+            {
+                entry.grants.push(Grant {
+                    origin,
+                    enabled: true,
+                    rule: rule.clone(),
+                });
+            }
+        }
+        entry.validate_grants()?;
+        *self = Self::validated(entries)?;
+        Ok(())
+    }
     pub(crate) fn edit(&mut self, revision: &str, id: &str, edit: Edit) -> Result<(), String> {
         if revision != self.revision() {
             return Err("The extension changed. Try again.".into());

@@ -1,13 +1,17 @@
 use super::*;
 use crate::imports::{Options, Part, Preview, Source};
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
 use std::{path::PathBuf, sync::Arc};
 const IMPORT_TAG: u64 = u64::MAX - 3;
+pub(super) const FILE_TAG: u64 = u64::MAX - 14;
 #[derive(Clone, Debug)]
 pub(crate) enum ImportCommand {
     Open,
     Scan,
     Choose,
+    /// Choose a bookmarks file another browser exported.
+    ChooseFile,
     Select(usize),
     Read,
     Cancel,
@@ -45,7 +49,11 @@ fn snapshot_cache() -> PathBuf {
         .join("import-snapshots")
 }
 impl App {
-    pub(super) fn import_folder_chosen(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+    pub(super) fn import_source_chosen(
+        &mut self,
+        paths: Vec<PathBuf>,
+        find: fn(&std::path::Path) -> Result<Vec<Source>, String>,
+    ) -> Task<Message> {
         if self.browser.private || self.browser.importing.applying {
             return Task::none();
         }
@@ -60,7 +68,7 @@ impl App {
         self.browser.importing.completed = false;
         background(
             "find-browser-profile",
-            move || crate::imports::from_folder(&path),
+            move || find(&path),
             move |result| {
                 c(Command::Import(ImportCommand::Found(
                     generation, true, result,
@@ -110,7 +118,26 @@ impl App {
                     (IMPORT_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenDirectory,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Choose browser profile folder"),
+                        .title(crate::i18n::tr("browser-choose-browser-profile-folder")),
+                ) {
+                    self.browser
+                        .toasts
+                        .error("import", format!("Could not open chooser: {error:?}"));
+                }
+            }
+            ChooseFile => {
+                if self.browser.importing.busy {
+                    return Task::none();
+                }
+                let filter = enzui_core::portal::chooser::FileFilter::new("Bookmarks files")
+                    .glob("*.html")
+                    .glob("*.htm");
+                if let Err(error) = self.browser.chooser.start(
+                    (FILE_TAG, enzui_webkit::page::PageRequestId::new(0)),
+                    enzui_core::portal::backend::PortalOperation::OpenFile,
+                    enzui_core::portal::chooser::ChooserOptions::new()
+                        .title("Choose a bookmarks file")
+                        .filter(filter),
                 ) {
                     self.browser
                         .toasts
@@ -140,7 +167,7 @@ impl App {
                         state.review = None;
                         state.completed = false;
                         state.notice = if state.profiles.is_empty() {
-                            "No browser profiles were detected. Choose a profile folder to continue.".into()
+                            "No browser profiles were detected. Choose a profile folder or a bookmarks file.".into()
                         } else {
                             String::new()
                         };
@@ -321,7 +348,7 @@ impl App {
             |_| c(Command::Import(ImportCommand::Select(0))),
         )
         .id_prefix("import-profile")
-        .aria_label("Source browser profile")
+        .aria_label(crate::i18n::tr("browser-source-browser-profile"))
         .selected_index(state.selected)
         .on_select_index(|i| c(Command::Import(ImportCommand::Select(i))))
         .enabled(!state.busy)
@@ -331,7 +358,7 @@ impl App {
         if let Some(profile) = state.selected.and_then(|i| state.profiles.get(i)) {
             source = source.push(
                 text(profile.path.display().to_string())
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(p.text_muted)
                     .wrapping(iced::widget::text::Wrapping::None)
                     .ellipsis(iced::widget::text::Ellipsis::Middle),
@@ -342,6 +369,12 @@ impl App {
                 "Choose folder…",
                 "folder-open",
                 ImportCommand::Choose,
+                !state.busy
+            ),
+            import_button(
+                "Bookmarks file…",
+                "file",
+                ImportCommand::ChooseFile,
                 !state.busy
             ),
             ink_icon(
@@ -419,7 +452,7 @@ impl App {
             if !data.notes.is_empty() {
                 let mut notes = column![].spacing(6);
                 for note in &data.notes {
-                    notes = notes.push(text(note.clone()).size(12).color(p.text_muted));
+                    notes = notes.push(text(note.clone()).size(ui_px(12.0)).color(p.text_muted));
                 }
                 body = body.push(notes);
             }
@@ -448,15 +481,13 @@ impl App {
             ));
         }
         if !state.notice.is_empty() {
-            body = body.push(
-                text(state.notice.clone())
-                    .size(13)
-                    .color(if state.completed {
-                        p.text
-                    } else {
-                        p.text_muted
-                    }),
-            );
+            body = body.push(text(state.notice.clone()).size(ui_px(13.0)).color(
+                if state.completed {
+                    p.text
+                } else {
+                    p.text_muted
+                },
+            ));
         }
         if state.completed {
             body = body.push(action(
@@ -465,10 +496,21 @@ impl App {
                 Command::Import(ImportCommand::Read),
             ));
         }
-        body=body.push(column![
-            text("Adds selected website data without replacing existing data or your default search engine.").size(12).color(p.text_muted),
-            text("Passwords, cookies, tabs, autofill, other browser settings are not imported.").size(12).color(p.text_muted),
-        ].spacing(6));
+        body = body.push(
+            column![
+                text(crate::i18n::tr(
+                    "browser-adds-selected-website-data-without-replacing-exi"
+                ))
+                .size(ui_px(12.0))
+                .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-passwords-cookies-tabs-autofill-other-browser-se"
+                ))
+                .size(ui_px(12.0))
+                .color(p.text_muted),
+            ]
+            .spacing(6),
+        );
         self.page_document(
             "Import browser data",
             "download",
@@ -510,7 +552,7 @@ fn import_option(
         .icon(symbol)
         .subtitle(subtitle)
         .accessory_width(52.)
-        .label_min_width(120.)
+        .label_min_width(ui_px(120.0))
         .switch(value, move |value| {
             c(Command::Import(ImportCommand::Toggle(part, value)))
         })
@@ -531,6 +573,7 @@ fn merge(saved: &mut Saved, data: &Preview, options: Options) -> (usize, usize, 
                 continue;
             }
             saved.bookmarks.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -580,7 +623,7 @@ mod tests {
                 browser: "Firefox".into(),
                 name: "Work".into(),
                 path: "/unused".into(),
-                family: crate::imports::Family::Firefox,
+                family: Some(crate::imports::Family::Firefox),
             },
             bookmarks: vec![
                 crate::imports::Bookmark {

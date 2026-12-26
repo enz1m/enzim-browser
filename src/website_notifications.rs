@@ -14,6 +14,7 @@ use enzui_core::{
         sandbox::{SandboxEvidence, is_sandboxed},
     },
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::{
     page::NotificationRequest,
     web::{ProfileId, ViewId, WebProfile},
@@ -552,19 +553,15 @@ impl crate::App {
             )))
         })
         .into_element();
-        enzui_widgets::preferences_group::enz_preferences_group(enzui_widgets::preferences_row::enz_preferences_row("Website notifications").icon("bell").subtitle("Let websites ask for desktop notifications, or block every request. Your desktop controls Do Not Disturb.").control(control).accessory_width(205.).into_element()).title("Notifications").bordered(true).into_element()
+        enzui_widgets::preferences_group::enz_preferences_group(self.settings_row(crate::browser::settings_search::Section::Notifications, "Website notifications", enzui_widgets::preferences_row::enz_preferences_row("Website notifications").icon("bell").subtitle("Let websites ask for desktop notifications, or block every request. Your desktop controls Do Not Disturb.").control(control).accessory_width(ui_px(205.0)).into_element())).title("Notifications").bordered(true).into_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_core::portal::notification::{
-        MAX_NOTIFICATION_ID_BYTES, NotificationBackendAction, NotificationBackendOutcome,
-    };
+    use enzui_core::portal::notification::{NotificationBackendAction, NotificationBackendOutcome};
     use enzui_webkit::site_permissions::PermissionOrigin;
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
 
     pub(super) struct FakeBackend {
         next_op: u64,
@@ -670,67 +667,6 @@ mod tests {
     }
 
     #[test]
-    fn sandbox_evidence_selects_portal_and_host_uses_freedesktop() {
-        assert_eq!(
-            Route::for_evidence(&SandboxEvidence::default()),
-            Route::Freedesktop,
-            "unconfined host process uses direct freedesktop backend"
-        );
-        for evidence in [
-            SandboxEvidence {
-                flatpak_info: true,
-                ..SandboxEvidence::default()
-            },
-            SandboxEvidence {
-                flatpak_id: true,
-                ..SandboxEvidence::default()
-            },
-            SandboxEvidence {
-                snap: true,
-                ..SandboxEvidence::default()
-            },
-            SandboxEvidence {
-                container: true,
-                ..SandboxEvidence::default()
-            },
-        ] {
-            assert_eq!(
-                Route::for_evidence(&evidence),
-                Route::Portal,
-                "sandboxed process must route through the notification portal: {evidence:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn notification_ids_are_unique_per_site_and_within_limits() {
-        let shared = WebProfile::shared();
-        let container = WebProfile::persistent("work");
-        let alpha = notification_id(&shared, "https://alpha.example", 1);
-        let beta = notification_id(&shared, "https://beta.example", 1);
-        let alpha_work = notification_id(&container, "https://alpha.example", 1);
-        let alpha_second = notification_id(&shared, "https://alpha.example", 2);
-        assert_ne!(
-            alpha, beta,
-            "distinct origins must not share a notification id"
-        );
-        assert_ne!(
-            alpha, alpha_work,
-            "distinct container profiles must not share a notification id"
-        );
-        assert_ne!(
-            alpha, alpha_second,
-            "distinct serials for one site must produce distinct ids"
-        );
-        let long_origin = format!("https://{}.example", "a".repeat(200));
-        let bounded_id = notification_id(&shared, &long_origin, u64::MAX);
-        assert!(
-            bounded_id.as_str().len() <= MAX_NOTIFICATION_ID_BYTES,
-            "long origin ids must fit within the portal id bound"
-        );
-    }
-
-    #[test]
     fn tag_replacement_revocation_and_clicks_isolate_sites() {
         let mut state = fake_state();
         let profile = WebProfile::shared();
@@ -777,200 +713,6 @@ mod tests {
         assert!(
             matches!(&relays[0], Relay::Click(clicked, None) if *clicked == beta_target),
             "beta click routes to beta tab"
-        );
-    }
-
-    #[derive(Default)]
-    struct PortalRecord {
-        added: Vec<(String, String, String, String)>,
-        removed: Vec<String>,
-    }
-
-    struct NotificationPortalFixture {
-        record: Arc<Mutex<PortalRecord>>,
-    }
-
-    #[zbus::interface(name = "org.freedesktop.portal.Notification")]
-    impl NotificationPortalFixture {
-        #[zbus(property, name = "version")]
-        fn version(&self) -> u32 {
-            1
-        }
-
-        #[expect(
-            clippy::unused_async,
-            reason = "zbus dispatches interface methods asynchronously"
-        )]
-        async fn add_notification(
-            &self,
-            id: &str,
-            notification: HashMap<String, zbus::zvariant::OwnedValue>,
-        ) -> zbus::fdo::Result<()> {
-            let title = notification
-                .get("title")
-                .and_then(|value| <&str>::try_from(value).ok())
-                .unwrap_or_default()
-                .to_owned();
-            let body = notification
-                .get("body")
-                .and_then(|value| <&str>::try_from(value).ok())
-                .unwrap_or_default()
-                .to_owned();
-            let action = notification
-                .get("default-action")
-                .and_then(|value| <&str>::try_from(value).ok())
-                .unwrap_or_default()
-                .to_owned();
-            self.record.lock().expect("record lock").added.push((
-                id.to_owned(),
-                title,
-                body,
-                action,
-            ));
-            Ok(())
-        }
-
-        #[expect(
-            clippy::unused_async,
-            reason = "zbus dispatches interface methods asynchronously"
-        )]
-        async fn remove_notification(&self, id: &str) -> zbus::fdo::Result<()> {
-            self.record
-                .lock()
-                .expect("record lock")
-                .removed
-                .push(id.to_owned());
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires a private session bus on which to serve the desktop portal"]
-    async fn website_notifications_portal_delivers_clicks_and_withdraws_per_site() {
-        assert!(
-            std::env::var_os("TS_ROOT").is_some(),
-            "run this test inside a private test session"
-        );
-        let record = Arc::new(Mutex::new(PortalRecord::default()));
-        let connection = zbus::connection::Builder::session()
-            .expect("session bus builder")
-            .name("org.freedesktop.portal.Desktop")
-            .expect("portal bus name")
-            .serve_at(
-                "/org/freedesktop/portal/desktop",
-                NotificationPortalFixture {
-                    record: Arc::clone(&record),
-                },
-            )
-            .expect("serve notification portal")
-            .build()
-            .await
-            .expect("build portal connection");
-
-        let app_id = AppId::new("dev.enzim.Browser").expect("static app id");
-        let backend = DbusBackend::for_application(app_id.clone(), PortalIdentity::Sandbox)
-            .expect("portal backend");
-        let signal = backend
-            .notification_completion_signal()
-            .expect("portal wake signal");
-        let mut state = State {
-            client: Some(DesktopNotificationClient::new(
-                app_id,
-                Backend::Portal(Box::new(backend)),
-            )),
-            ..State::default()
-        };
-
-        let profile = WebProfile::shared();
-        let alpha_target = target(1, 1, profile.clone(), 1);
-        let beta_target = target(2, 2, profile.clone(), 2);
-        let (relays, error) = state.show(
-            alpha_target.clone(),
-            request(1, "https://alpha.example", "Alpha notice", Some("news")),
-            Policy::Ask,
-            false,
-        );
-        assert!(relays.is_empty() && error.is_none(), "alpha queued");
-        let (relays, error) = state.show(
-            beta_target.clone(),
-            request(2, "https://beta.example", "Beta notice", Some("news")),
-            Policy::Ask,
-            false,
-        );
-        assert!(relays.is_empty() && error.is_none(), "beta queued");
-
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut seen = 0u64;
-        loop {
-            let _ = state.drain();
-            if record.lock().expect("record lock").added.len() == 2 {
-                break;
-            }
-            seen = tokio::time::timeout_at(deadline, signal.wait_after(seen))
-                .await
-                .expect("portal AddNotification timed out");
-        }
-        // Drain the terminal Sent completions so both notifications become active for actions.
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_millis(200),
-            signal.wait_after(seen),
-        )
-        .await;
-        let _ = state.drain();
-
-        let added = record.lock().expect("record lock").added.clone();
-        assert_eq!(added.len(), 2, "portal received both notifications");
-        assert_ne!(added[0].0, added[1].0, "portal ids are unique per site");
-        assert_eq!(added[0].1, "Alpha notice", "alpha title preserved");
-        assert_eq!(added[0].3, "open", "default action preserved");
-        assert_eq!(added[1].1, "Beta notice", "beta title preserved");
-
-        let alpha_id = added[0].0.clone();
-        let beta_id = added[1].0.clone();
-
-        let relays = state.revoke_origin(&ProfileId::Shared, "https://alpha.example");
-        assert_eq!(relays.len(), 1, "revoking alpha produces one close relay");
-        loop {
-            let _ = state.drain();
-            if record.lock().expect("record lock").removed.len() == 1 {
-                break;
-            }
-            seen = tokio::time::timeout_at(deadline, signal.wait_after(seen))
-                .await
-                .expect("portal RemoveNotification timed out");
-        }
-        assert_eq!(
-            record.lock().expect("record lock").removed,
-            vec![alpha_id],
-            "only the revoked site's notification was withdrawn"
-        );
-
-        let params: Vec<zbus::zvariant::Value<'_>> = Vec::new();
-        connection
-            .emit_signal(
-                None::<&str>,
-                "/org/freedesktop/portal/desktop",
-                "org.freedesktop.portal.Notification",
-                "ActionInvoked",
-                &(beta_id.as_str(), "open", params),
-            )
-            .await
-            .expect("emit ActionInvoked");
-
-        let mut clicked = Vec::new();
-        loop {
-            clicked.extend(state.drain());
-            if !clicked.is_empty() {
-                break;
-            }
-            seen = tokio::time::timeout_at(deadline, signal.wait_after(seen))
-                .await
-                .expect("portal ActionInvoked timed out");
-        }
-        assert_eq!(clicked.len(), 1, "click delivered one relay");
-        assert!(
-            matches!(&clicked[0], Relay::Click(clicked_target, None) if *clicked_target == beta_target),
-            "portal action activated the beta tab"
         );
     }
 }

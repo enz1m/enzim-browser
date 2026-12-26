@@ -1,5 +1,6 @@
 use super::*;
 use enzui_core::menu_model::{CheckState, CloseCause, MenuEntryModel, MenuModel};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::menu_button::{MenuButtonEvent, apply_event};
 use iced::widget::{Space, row, text};
 
@@ -129,7 +130,7 @@ impl App {
         .kind(enzui_widgets::menu_button::MenuButtonKind::Quiet(
             enzui_widgets::button::ButtonSize::Sm,
         ))
-        .aria_label("Page zoom")
+        .aria_label(crate::i18n::tr("browser-page-zoom"))
         .menu_id(iced::widget::Id::new("address-zoom"))
         .popup_width(220.)
         .alignment(enzui_core::placement::Alignment::End)
@@ -153,6 +154,7 @@ impl App {
         let control = |symbol, label, value, available| {
             enzui_widgets::toolbar_icon::enz_toolbar_icon(symbol, c(Command::MenuZoom(value)))
                 .aria_label(label)
+                .tooltip(hint(symbol, label))
                 .id(iced::widget::Id::from(format!(
                     "browser-menu-zoom-{symbol}"
                 )))
@@ -162,7 +164,9 @@ impl App {
         iced::widget::mouse_area(
             iced::widget::container(
                 row![
-                    text("Zoom").size(13).width(Length::Fill),
+                    text(crate::i18n::tr("browser-zoom"))
+                        .size(ui_px(13.0))
+                        .width(Length::Fill),
                     control(
                         "minus",
                         "Zoom out",
@@ -170,8 +174,8 @@ impl App {
                         percent > 25
                     ),
                     text(format!("{percent}%"))
-                        .size(13)
-                        .width(46)
+                        .size(ui_px(13.0))
+                        .width(ui_px(46.0))
                         .align_x(iced::Alignment::Center),
                     control(
                         "plus",

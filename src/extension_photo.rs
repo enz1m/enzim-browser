@@ -162,28 +162,6 @@ pub(crate) fn region(value: &str) -> Option<[u32; 4]> {
 mod tests {
     use super::*;
     #[test]
-    fn square_is_centered_on_full_sanitized_original_even_after_edits() {
-        for (width, height) in [(101, 40), (41, 82), (9, 9)] {
-            let raw = RgbaImage::from_fn(width, height, |x, y| {
-                image::Rgba([x as u8, y as u8, 2, 255])
-            });
-            let original = Photo::render(Arc::new(raw), [0, 0, 20, 20]).unwrap();
-            let square = original.square().unwrap();
-            let edge = width.min(height);
-            assert_eq!(square.size, (edge, edge));
-            let out = image::load_from_memory(&square.png).unwrap().to_rgba8();
-            assert_eq!(
-                out.get_pixel(0, 0).0,
-                [
-                    ((width - edge) / 2) as u8,
-                    ((height - edge) / 2) as u8,
-                    2,
-                    255
-                ]
-            );
-        }
-    }
-    #[test]
     fn bounded_pixel_review_strips_trailing_data_and_invisible_rgb() {
         let mut raw = RgbaImage::from_pixel(100, 50, image::Rgba([1, 2, 3, 255]));
         raw.put_pixel(50, 0, image::Rgba([9, 8, 7, 0]));

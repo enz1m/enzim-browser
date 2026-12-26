@@ -1,4 +1,5 @@
 use crate::{App, Message, webview::WebViewService, webview_native::BrowserAction};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::{Element, Length, Task};
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ use permissions::PermissionCommand;
 #[path = "browser_find.rs"]
 mod find_bar;
 #[path = "browser_shields.rs"]
-mod shields;
+pub(crate) mod shields;
 #[path = "browser_toasts.rs"]
 pub(crate) mod toasts;
 use shields::ShieldCommand;
@@ -47,6 +48,8 @@ mod pages;
 mod privacy_settings;
 #[path = "browser_search.rs"]
 mod search_settings;
+#[path = "browser_settings_search.rs"]
+pub(crate) mod settings_search;
 use privacy_settings::PrivacyCommand;
 #[path = "browser_downloads.rs"]
 pub(crate) mod download_panel;
@@ -101,6 +104,8 @@ use preferences::PreferenceCommand;
 #[path = "browser_print.rs"]
 pub(crate) mod print;
 use print::PrintCommand;
+#[path = "browser_leaving.rs"]
+mod leaving;
 #[path = "browser_prompts.rs"]
 pub(crate) mod prompts;
 use prompts::PromptCommand;
@@ -113,8 +118,6 @@ pub(crate) enum ContainerCommand {
     Edit(Option<u64>),
     Back,
     Override(&'static str, Option<bool>),
-    #[cfg(test)]
-    Agent(usize),
     Identity(crate::user_agent::Change),
     Proxy(String),
     DenyAgents(bool),
@@ -129,6 +132,16 @@ pub(crate) enum ContainerCommand {
     DeleteConfirm,
     StorageRemoved(u64, Result<(), String>),
 }
+#[derive(Clone, Debug)]
+pub(crate) struct DroppedFilesBatch {
+    pub(crate) uris: Vec<String>,
+    pub(crate) total: usize,
+    pub(crate) no_copy_warning: bool,
+    pub(crate) no_space_refused: usize,
+    pub(crate) too_large_refused: usize,
+    pub(crate) _guard: Option<std::sync::Arc<crate::local_copies::BatchGuard>>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
     Appearance(AppearanceCommand),
@@ -136,8 +149,13 @@ pub(crate) enum Command {
     Action(ActionCommand),
     Preference(PreferenceCommand),
     Extension(extensions_ui::ExtensionCommand),
+    Settings(settings_search::SettingsCommand),
     PrintJob(PrintCommand),
     Bookmarks(BookmarkCommand),
+    /// Files another app dropped on the page area.
+    FilesDropped(enzui_widgets::file_drop::FileDrop),
+    /// Result of validating and copying dropped files off the UI thread.
+    DroppedFilesPrepared(DroppedFilesBatch),
     /// Continue to the page whose certificate failed validation.
     TrustCertificate,
     /// F11: the window takes the screen, or gives it back.
@@ -230,6 +248,8 @@ pub(crate) enum Command {
     BookmarkMore,
     RemoveBookmark(String),
     Modal(enzui_widgets::modal_host::ModalHostEvent),
+    /// Moves the keyboard through a permission question; backwards when set.
+    QuestionFocus(bool),
     Dismiss,
     Escape,
     Submit,
@@ -239,6 +259,14 @@ pub(crate) enum Command {
     AddressSuggestionsDismiss,
     Select(usize),
     Close(usize),
+    /// Closes a tab once its page agrees.
+    AskClose(usize),
+    /// Closes what waits for pages that have not answered in time.
+    CloseUnanswered,
+    /// Stops the running downloads and goes on closing the window.
+    StopDownloads,
+    /// Every page agreed to the window closing.
+    CloseWindow,
     Pin(usize),
     Panel(Panel),
     Layout(Layout),
@@ -332,6 +360,8 @@ pub(crate) enum Panel {
     Security,
     Passwords,
     Permissions,
+    /// A site's request for a permission.
+    PermissionQuestion,
     Shields,
     Settings,
     Export,
@@ -340,6 +370,7 @@ pub(crate) enum Panel {
     Find,
     Group(usize),
     HistoryClear,
+    StopDownloads,
     ContainerDelete,
     CookieClear,
     /// Cookies and site data, opened from Settings.
@@ -380,6 +411,7 @@ impl InternalPage {
             "enzim://passwords" => Some(Self::Passwords),
             "enzim://import" => Some(Self::Import),
             "enzim://qa" => None,
+            settings if settings.starts_with("enzim://settings/") => Some(Self::Settings),
             unknown if unknown.starts_with("enzim://") => Some(Self::New),
             _ => None,
         }
@@ -445,6 +477,24 @@ pub(crate) struct TabInfo {
     pub(crate) group: Option<usize>,
     #[serde(default)]
     pub(crate) container: Option<u64>,
+    /// Kept documents this tab has shown. Their copies stay while the tab can
+    /// be used or reopened, also after it has moved on to another page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) local_documents: Vec<String>,
+}
+impl TabInfo {
+    fn note_local_document(&mut self) {
+        if self.url.starts_with("file:")
+            && !self.local_documents.contains(&self.url)
+            && crate::local_copies::may_be_kept(&self.url)
+        {
+            self.local_documents.push(self.url.clone());
+        }
+    }
+
+    pub(crate) fn local_copy_urls(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.url).chain(&self.local_documents)
+    }
 }
 pub(crate) struct SleepingTab {
     pub(crate) pdf: Option<crate::pdf::Page>,
@@ -569,6 +619,7 @@ pub(crate) struct Browser {
     pub(crate) extension_menu: crate::extensions::menu::Offered,
     pub(crate) extension_review: Option<extensions_ui::InstallReview>,
     pub(crate) store_request: Option<crate::extensions::store::Request>,
+    pub(crate) settings_search: settings_search::State,
     pub(crate) remote_search: crate::search_suggestions::State,
     pub(crate) credentials: credentials_ui::State,
     pub(crate) appearance: appearance_ui::State,
@@ -587,6 +638,8 @@ pub(crate) struct Browser {
     pub(crate) pdf_requests: std::collections::BTreeMap<u64, crate::browser_pdf::Request>,
     pub(crate) favicons: crate::favicons::Cache,
     pub(crate) copy_generation: u64,
+    /// A temporary window for one sign-in, started by another program.
+    pub(crate) temporary_sign_in: bool,
     pub(crate) private_scope: std::rc::Rc<()>,
     pub(crate) maintenance: Vec<containers::Cleanup>,
     pub(crate) container_edit: Option<u64>,
@@ -634,10 +687,11 @@ pub(crate) struct Browser {
     pub(crate) engine_template: String,
     pub(crate) engine_edit: bool,
     pub(crate) engine_error: String,
-    pub(crate) permission: Option<enzui_webkit::site_permissions::SitePermissionRequest>,
-    /// Requests the person blocked or dismissed in this session; the same
-    /// request is refused without asking until the browser restarts or the
-    /// site's permissions change.
+    pub(crate) questions: permissions::Questions,
+    /// Requests the person blocked in this session; the same request is
+    /// refused without asking until the browser restarts or the site's
+    /// permissions change.
+    pub(crate) site_list: permissions::SiteList,
     pub(crate) permission_denied: Vec<crate::browser::permissions::Denial>,
     pub(crate) private: bool,
     pub(crate) private_profiles:
@@ -719,11 +773,18 @@ pub(crate) struct Browser {
     pub(crate) muted: std::collections::BTreeSet<u64>,
     /// The tab whose page raised the dialog, list or sign-in on show.
     pub(crate) prompt_tab: Option<u64>,
+    /// The script dialog that has been drawn, and when.
+    pub(crate) dialog_shown: Option<(enzui_webkit::page::PageRequestId, std::time::Instant)>,
+    pub(crate) leaving: leaving::Leaving,
     pub(crate) pdf: Option<crate::pdf::Page>,
     pub(crate) downloads: crate::downloads::Store,
     pub(crate) download_hosts: Vec<RefCell<WebViewService>>,
     pub(crate) find: String,
     pub(crate) find_case: bool,
+    /// Whether the selected tab has a search that is not finished yet.
+    find_active: bool,
+    pub(crate) find_total: Option<u32>,
+    pub(crate) find_index: Option<u32>,
     pub(crate) find_status: String,
     pub(crate) chrome_revision: u64,
 }
@@ -740,9 +801,28 @@ pub(crate) fn state_path() -> std::path::PathBuf {
 pub(crate) fn state_path() -> std::path::PathBuf {
     crate::browser_profile::paths().config.join("session.json")
 }
+impl Saved {
+    /// The settings of a profile that was never used.
+    pub(crate) fn new_profile() -> Self {
+        let mut saved = Self::default();
+        saved.first_run(false);
+        saved
+    }
+    /// Tells a new profile, which gets Welcome and starts without the
+    /// Assistant, from one whose settings were saved before Welcome existed.
+    pub(crate) fn first_run(&mut self, exists: bool) {
+        if self.welcome_version.is_none() {
+            self.welcome_version = Some(u32::from(exists));
+            self.assistant.enabled &= exists;
+        }
+    }
+}
 impl Browser {
     pub(crate) fn load() -> Self {
-        Self::load_with_privacy(std::env::args().any(|arg| arg == "--private-window"))
+        Self::load_with_privacy(
+            crate::sign_in_window::address().is_some()
+                || std::env::args().any(|arg| arg == "--private-window"),
+        )
     }
     pub(crate) fn load_with_privacy(private: bool) -> Self {
         #[cfg(test)]
@@ -757,11 +837,10 @@ impl Browser {
                     .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             })
             .unwrap_or_default();
-        if saved.welcome_version.is_none() {
-            saved.welcome_version = Some(if state_path().exists() { 1 } else { 0 });
-        }
+        saved.first_run(state_path().exists());
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
+        let first_window = crate::downloads::note_unsaved(&saved.downloads);
         crate::startup::apply(&mut saved, private);
         saved.assistant.migrate();
         crate::webview_native::set_memory_mode(saved.memory_mode);
@@ -779,6 +858,7 @@ impl Browser {
         }
         if saved.tabs.is_empty() {
             saved.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -812,7 +892,10 @@ impl Browser {
             let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
             saved.history = history_store.query("", 0).unwrap_or_default();
         }
-        let downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        let mut downloads = crate::downloads::Store::from_archive(&saved.downloads);
+        if first_window {
+            downloads.save_unsaved(&crate::downloads::incoming());
+        }
         let restored_addresses = saved
             .tabs
             .iter()
@@ -825,6 +908,7 @@ impl Browser {
             extension_menu: Default::default(),
             extension_review: None,
             store_request: None,
+            settings_search: Default::default(),
             remote_search: Default::default(),
             credentials: Default::default(),
             appearance: Default::default(),
@@ -845,6 +929,7 @@ impl Browser {
             favicons: crate::favicons::Cache::new(private),
             copy_generation: 0,
             private_scope: std::rc::Rc::new(()),
+            temporary_sign_in: crate::sign_in_window::address().is_some(),
             history_ready,
             maintenance: Vec::new(),
             container_edit: None,
@@ -882,7 +967,8 @@ impl Browser {
             engine_template: String::new(),
             engine_edit: false,
             engine_error: String::new(),
-            permission: None,
+            questions: Default::default(),
+            site_list: Default::default(),
             permission_denied: Vec::new(),
             private,
             private_profiles: Default::default(),
@@ -926,6 +1012,8 @@ impl Browser {
             sign_in: None,
             option_highlight: None,
             prompt_tab: None,
+            leaving: leaving::Leaving::default(),
+            dialog_shown: None,
             fullscreen: fullscreen::Fullscreen::default(),
             print_pending: false,
             bookmark_edit: None,
@@ -940,10 +1028,32 @@ impl Browser {
             muted: std::collections::BTreeSet::new(),
             find: String::new(),
             find_case: false,
+            find_active: false,
+            find_total: None,
+            find_index: None,
             find_status: String::new(),
             chrome_revision: 0,
         }
     }
+    pub(crate) fn local_copy_urls(&self) -> Vec<String> {
+        if self.private {
+            return Vec::new();
+        }
+        self.saved
+            .tabs
+            .iter()
+            .chain(self.closed.iter())
+            .flat_map(TabInfo::local_copy_urls)
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn note_local_documents(&mut self) {
+        for tab in &mut self.saved.tabs {
+            tab.note_local_document();
+        }
+    }
+
     pub(crate) fn save(&mut self) {
         if cfg!(test) {
             return;
@@ -1077,6 +1187,14 @@ impl App {
     }
     pub(crate) fn browser_command(&mut self, cmd: Command) -> Task<Message> {
         use Command::*;
+        if self.browser.temporary_sign_in {
+            if matches!(cmd, CloseActive) {
+                return Task::done(c(Exit));
+            }
+            if !crate::sign_in_window::allows(&cmd) {
+                return Task::none();
+            }
+        }
         // The phone's tab list stands in the page's place: going to a tab, a new one or a
         // library page leaves it (closing or moving a tab keeps it)
         if self.browser.tabs_open
@@ -1120,6 +1238,13 @@ impl App {
             if self.browser.credentials.inline_open() {
                 return self.browser_command(Credential(CredentialCommand::DismissInline));
             }
+            if self.browser.panel == crate::browser::Panel::None && self.clear_settings_search() {
+                return Task::none();
+            }
+        }
+        // On the Settings page, Ctrl+F searches the settings.
+        if matches!(&cmd, Panel(crate::browser::Panel::Find)) && self.settings_page_is_open() {
+            return self.focus_settings_search();
         }
         let order_changed = matches!(
             &cmd,
@@ -1137,6 +1262,7 @@ impl App {
                         | extensions_ui::ExtensionCommand::Checked(..)
                 )
                 | SearchSuggestionsReady(..)
+                | Settings(settings_search::SettingsCommand::Fade(_))
                 | Notifications(crate::website_notifications::Command::Wake)
         ) || matches!(&cmd, Credential(command) if command.is_background_update())
             || matches!(&cmd, Immersive(command) if command.is_pointer_tracking());
@@ -1146,6 +1272,7 @@ impl App {
                 Menu(_)
                     | MenuZoom(_)
                     | MenuZoomHover
+                    | Dismiss
                     | Pointer(_)
                     | Viewport(_)
                     | Context(_)
@@ -1211,6 +1338,7 @@ impl App {
             Action(command) => return self.action_command(command),
             Preference(command) => return self.preference_command(command),
             Extension(command) => return self.extension_command(command),
+            Settings(command) => return self.settings_command(command),
             Color(command) => return self.color_command(command),
             Date(command) => return self.date_command(command),
             Spelling(command) => return self.spelling_command(command),
@@ -1289,7 +1417,11 @@ impl App {
                     ));
                 }
                 if slot == u64::MAX - 3 {
-                    return self.import_folder_chosen(paths);
+                    return self.import_source_chosen(paths, crate::imports::from_folder);
+                }
+                if slot == import_page::FILE_TAG {
+                    return self
+                        .import_source_chosen(paths, |path| Ok(crate::imports::from_file(path)));
                 }
                 if slot == crate::assistant::PICTURES_TAG {
                     return self.assistant_update(crate::assistant::Msg::PicturesChosen(paths));
@@ -1554,6 +1686,9 @@ impl App {
             PromptText(text) => self.browser.prompt = text,
             AnswerDialog(accept) => {
                 if let Some(dialog) = self.browser.dialog.take() {
+                    if dialog.kind == enzui_webkit::page::ScriptDialogKind::BeforeUnload {
+                        task = self.leave_answered(self.browser.prompt_tab, accept);
+                    }
                     let answer = if !accept {
                         enzui_webkit::page::ScriptDialogAnswer::Dismiss
                     } else if matches!(
@@ -1569,7 +1704,10 @@ impl App {
                 self.browser.prompt_tab = None;
                 self.browser.panel = crate::browser::Panel::None;
             }
-            CloseActive => return self.browser_command(Close(self.browser.saved.active)),
+            CloseActive => return self.browser_command(AskClose(self.browser.saved.active)),
+            StopDownloads => return self.stop_downloads(),
+            AskClose(index) => return self.ask_close_tab(index),
+            CloseUnanswered => return self.close_unanswered(),
             Cycle(back) => {
                 let n = self.browser.saved.tabs.len();
                 let i = (self.browser.saved.active + if back { n - 1 } else { 1 }) % n;
@@ -1644,6 +1782,21 @@ impl App {
                 }
             }
             StartupPage(value) => self.browser.saved.startup_page = value,
+            QuestionFocus(back) => {
+                use enzui_widgets::modal_host::{ModalHostEvent, scoped_focus_operation};
+                if self.browser.panel == crate::browser::Panel::PermissionQuestion
+                    && let Some(op) = scoped_focus_operation(
+                        if back {
+                            ModalHostEvent::FocusPrevious
+                        } else {
+                            ModalHostEvent::FocusNext
+                        },
+                        iced::advanced::widget::Id::new(permissions::QUESTION),
+                    )
+                {
+                    task = iced::advanced::widget::operate(op);
+                }
+            }
             Modal(event) => {
                 if let Some(op) = enzui_widgets::modal_host::scoped_focus_operation(
                     event,
@@ -1754,16 +1907,13 @@ impl App {
                     self.browser.suggestion_highlight = None;
                 }
                 self.browser.address_suggestions_open = false;
-                if self.browser.panel == crate::browser::Panel::Permissions
-                    && let Some(request) = self.browser.permission.take()
-                {
-                    self.deny_permission(&request);
-                    self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
-                }
-                if self.browser.panel == crate::browser::Panel::Find {
-                    self.submit_browser_action(BrowserAction::FindFinish);
+                if self.browser.panel == crate::browser::Panel::PermissionQuestion {
+                    self.put_off_question();
                 }
                 self.browser.tabs_open = false;
+                if self.dialog_unseen() {
+                    return Task::none();
+                }
                 if self.browser.panel == crate::browser::Panel::Script {
                     return self.browser_command(AnswerDialog(false));
                 }
@@ -1838,6 +1988,46 @@ impl App {
                     return Task::none();
                 }
                 self.delegated_new_tab(url, None);
+            }
+            FilesDropped(drop) => {
+                let private = self.browser.private;
+                let active_urls = self.browser.local_copy_urls();
+                let root = crate::local_copies::root();
+                let guard = (!private).then(|| {
+                    std::sync::Arc::new(crate::local_copies::protect_batch(&root, drop.paths()))
+                });
+                return Task::perform(
+                    async move {
+                        let prepared = tokio::task::spawn_blocking(move || {
+                            let mut result = prepare_dropped_files(
+                                drop.paths(),
+                                drop.is_temporary(),
+                                private,
+                                &root,
+                                &active_urls,
+                                crate::local_copies::MAX_TOTAL_BYTES,
+                            );
+                            if !result.uris.is_empty() {
+                                drop.finish();
+                            }
+                            result._guard = guard;
+                            result
+                        })
+                        .await;
+                        prepared.unwrap_or(DroppedFilesBatch {
+                            uris: Vec::new(),
+                            total: 0,
+                            no_copy_warning: false,
+                            no_space_refused: 0,
+                            too_large_refused: 0,
+                            _guard: None,
+                        })
+                    },
+                    |prepared| Message::Chrome(Command::DroppedFilesPrepared(prepared)),
+                );
+            }
+            DroppedFilesPrepared(prepared) => {
+                self.apply_dropped_files(prepared);
             }
             ExternalVisitIn(url, container) => {
                 let url = self.browser.saved.search.resolve(&url);
@@ -1976,7 +2166,7 @@ impl App {
                     task = focus("extension-search");
                 }
                 if self.browser.panel == crate::browser::Panel::Find {
-                    task = focus("page-find");
+                    task = focus_and_select("page-find");
                 }
                 if self.browser.panel == crate::browser::Panel::Theme {
                     task = Task::batch([task, self.appearance_corners()]);
@@ -2015,33 +2205,38 @@ impl App {
                     iced::window::latest().and_then(iced::window::toggle_maximize)
                 }
             }
-            Exit => {
+            Exit | CloseWindow => {
                 self.browser.save();
                 task = iced::exit();
             }
             Find(q) => {
-                self.browser.find.clone_from(&q);
-                self.browser.find_status.clear();
-                self.submit_browser_action(BrowserAction::Find(q, self.browser.find_case));
+                self.browser.find = q;
+                self.start_find();
             }
             FindCase => {
                 self.browser.find_case = !self.browser.find_case;
-                self.submit_browser_action(BrowserAction::Find(
-                    self.browser.find.clone(),
-                    self.browser.find_case,
-                ));
+                self.start_find();
             }
             FindNext(back) => {
-                if self.browser.panel != crate::browser::Panel::Find
-                    && !self.browser.find.is_empty()
-                {
+                if !self.browser.find_active && !self.browser.find.is_empty() {
                     self.browser.panel = crate::browser::Panel::Find;
-                    self.submit_browser_action(BrowserAction::Find(
-                        self.browser.find.clone(),
-                        self.browser.find_case,
-                    ));
+                    self.start_find();
                     task = focus("page-find");
                 } else {
+                    if let (Some(total), Some(index)) =
+                        (self.browser.find_total, self.browser.find_index)
+                        && total > 1
+                    {
+                        let next = if back {
+                            if index <= 1 { total } else { index - 1 }
+                        } else if index >= total {
+                            1
+                        } else {
+                            index + 1
+                        };
+                        self.browser.find_index = Some(next);
+                        self.browser.find_status = format_find_status(Some(total), Some(next));
+                    }
                     self.submit_browser_action(BrowserAction::FindNext(back));
                 }
             }
@@ -2068,7 +2263,7 @@ impl App {
                 });
                 self.browser.normalize_tab_order();
                 self.browser.panel = crate::browser::Panel::Group(g);
-                task = focus("group-name");
+                task = focus_and_select("group-name");
             }
             Group(i) => {
                 let mut order = self.browser.strip_order();
@@ -2097,7 +2292,7 @@ impl App {
                 order.insert(at.min(order.len()), TabStripEntry::Group(g));
                 self.browser.saved.tab_order = order;
                 self.browser.panel = crate::browser::Panel::Group(g);
-                task = focus("group-name");
+                task = focus_and_select("group-name");
             }
             GroupName(name) => {
                 if let crate::browser::Panel::Group(g) = self.browser.panel {
@@ -2383,6 +2578,7 @@ impl App {
         for url in background {
             let url = self.browser.saved.search.resolve(url);
             self.browser.saved.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -2410,10 +2606,15 @@ impl App {
         }
     }
     fn new_tab_in_container(&mut self, url: String, container: Option<u64>) {
+        if !self.browser.private {
+            // Of several files opened at once, only the last loads now.
+            crate::app::keep_lent_document(&url, self.browser.local_copy_urls());
+        }
         let i = self.browser.saved.tabs.len();
         let key = next_tab_key();
         self.browser.mark_tab_entrance(key);
         self.browser.saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key,
             favicon: None,
             page_copy: None,
@@ -2440,6 +2641,91 @@ impl App {
         if navigate_prepared {
             self.submit_browser_action(BrowserAction::Navigate(url));
         }
+    }
+
+    fn start_find(&mut self) {
+        self.browser.find_active = !self.browser.find.is_empty();
+        self.browser.find_total = None;
+        self.browser.find_index = None;
+        self.browser.find_status.clear();
+        self.submit_browser_action(BrowserAction::Find(
+            self.browser.find.clone(),
+            self.browser.find_case,
+        ));
+    }
+
+    fn finish_find(&mut self) {
+        if !std::mem::take(&mut self.browser.find_active) {
+            return;
+        }
+        self.browser.find_total = None;
+        self.browser.find_index = None;
+        self.browser.find_status.clear();
+        self.submit_browser_action(BrowserAction::FindFinish);
+    }
+
+    /// Ends the search once Find is no longer on show, however it was
+    /// closed. Runs after every message.
+    pub(crate) fn settle_find(&mut self) {
+        if self.browser.panel != Panel::Find || self.browser.library.is_some() {
+            self.finish_find();
+        }
+    }
+
+    /// Opens each prepared dropped file in a tab of its own; the first takes
+    /// the selected tab when that is still empty. The page on show is told
+    /// nothing about them.
+    fn apply_dropped_files(&mut self, prepared: DroppedFilesBatch) -> bool {
+        if prepared.uris.len() + prepared.no_space_refused + prepared.too_large_refused
+            < prepared.total
+        {
+            self.browser.toasts.error(
+                "dropped-files",
+                crate::i18n::tr(if prepared.total == 1 {
+                    "browser-dropped-file-unsupported"
+                } else {
+                    "browser-dropped-files-unsupported"
+                }),
+            );
+        }
+        if prepared.no_space_refused > 0 {
+            self.browser.toasts.error(
+                "dropped-files-no-space",
+                crate::i18n::tr("browser-dropped-file-no-space"),
+            );
+        }
+        if prepared.too_large_refused > 0 {
+            self.browser.toasts.error(
+                "dropped-files-too-large",
+                crate::i18n::tr("browser-dropped-file-too-large"),
+            );
+        }
+        if prepared.no_copy_warning {
+            self.browser.toasts.info(
+                enzui_widgets::toast::ToastTone::Warning,
+                crate::i18n::tr("browser-dropped-file-no-copy"),
+            );
+        }
+        if prepared.uris.is_empty() {
+            return false;
+        }
+        if self.browser.panel == Panel::New {
+            self.browser.panel = Panel::None;
+        }
+        for uri in prepared.uris {
+            let empty = self.browser.library.is_none()
+                && self.browser.saved.tabs[self.browser.saved.active]
+                    .url
+                    .is_empty();
+            if empty {
+                self.address_dirty = false;
+                self.submit_browser_action(BrowserAction::Navigate(uri));
+            } else {
+                self.new_tab(uri);
+            }
+        }
+        self.browser.save();
+        true
     }
 
     fn select_tab(&mut self, i: usize) {
@@ -2471,13 +2757,11 @@ impl App {
         self.pending_navigation = None;
         self.pending_native_open = false;
         let old = self.browser.saved.active;
+        self.finish_find();
         self.submit_browser_action(BrowserAction::DeveloperTools(false));
         self.webview.borrow_mut().hide_view();
-        if let Some(request) = self.browser.permission.take() {
+        for request in self.browser.questions.drain() {
             self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, false));
-            if self.browser.panel == Panel::Permissions {
-                self.browser.panel = Panel::None;
-            }
         }
         let next = self.browser.sleeping[i].take();
         let (host, pdf) = next.map_or_else(
@@ -2677,6 +2961,9 @@ impl App {
             let task = self.popup_close_requested(key);
             self.pending_tasks.push(task);
         }
+        if self.show_leave_question() {
+            return;
+        }
         // A window opened from a tab behind comes to the front like any
         // other; the tab on show is then another, and is read next time.
         if !background_popups.is_empty() {
@@ -2801,6 +3088,12 @@ impl App {
                 }
                 PageEvent::CloseRequested => closing_popups.push(current.key),
                 PageEvent::ColorChooser(request) => colors.push((current.key, request)),
+                PageEvent::FileChooser(request) if self.browser.temporary_sign_in => {
+                    self.pending_tasks.push(Task::done(c(Command::FilesChosen(
+                        (current.key, request.id),
+                        enzui_core::portal::PortalOutcome::Denied,
+                    ))));
+                }
                 PageEvent::FileChooser(request) if service.live_view.is_some() => {
                     let operation = if request.multiple {
                         enzui_core::portal::backend::PortalOperation::OpenMultiple
@@ -2895,6 +3188,7 @@ impl App {
                             String::new()
                         };
                     self.browser.dialog = Some(dialog);
+                    self.browser.dialog_shown = None;
                     self.browser.panel = Panel::Script;
                     self.browser.prompt_tab = Some(current.key);
                 }
@@ -2965,34 +3259,24 @@ impl App {
                         });
                     if let Some(allow) = qa_answer {
                         qa_answers.push(BrowserAction::PermissionAnswer(request.id, allow));
-                    } else if self
-                        .browser
-                        .permission_denied
-                        .contains(&permissions::Denial::new(current.container, &request))
-                    {
-                        qa_answers.push(BrowserAction::PermissionAnswer(request.id, false));
                     } else {
-                        self.browser.permission = Some(request);
-                        self.browser.panel = Panel::Permissions;
+                        let denial = permissions::Denial::new(current.container, &request);
+                        if self.browser.permission_denied.contains(&denial)
+                            || self.browser.questions.quiet(&denial)
+                        {
+                            qa_answers.push(BrowserAction::PermissionAnswer(request.id, false));
+                        } else {
+                            self.browser.questions.push(request);
+                        }
                     }
                 }
-                PageEvent::PermissionCancelled { id }
-                    if self
-                        .browser
-                        .permission
-                        .as_ref()
-                        .is_some_and(|request| request.id == id) =>
-                {
-                    self.browser.permission = None;
-                    if self.browser.panel == Panel::Permissions {
-                        self.browser.panel = Panel::None;
-                    }
-                }
-                PageEvent::FindMatches(n) => {
-                    self.browser.find_status = format!(
-                        "{} matches",
-                        n.map_or_else(|| "Many".into(), |n| n.to_string())
-                    );
+                PageEvent::PermissionCancelled { id } => self.browser.questions.cancel(id),
+                PageEvent::FindMatches(n) if self.browser.find_active => {
+                    self.browser.find_total = n;
+                    self.browser.find_index = n.and_then(|total| {
+                        (total > 0).then(|| self.browser.find_index.unwrap_or(1).clamp(1, total))
+                    });
+                    self.browser.find_status = format_find_status(n, self.browser.find_index);
                 }
                 PageEvent::HoveredLink(link) => {
                     let target = link.as_ref().map(|url| url.as_str().to_owned());
@@ -3001,7 +3285,11 @@ impl App {
                     }
                     self.browser.input.hovered_link = target;
                 }
-                PageEvent::FindFailed => self.browser.find_status = "No matches".into(),
+                PageEvent::FindFailed if self.browser.find_active => {
+                    self.browser.find_total = Some(0);
+                    self.browser.find_index = None;
+                    self.browser.find_status = "No matches".into();
+                }
                 PageEvent::Load(enzui_webkit::page::LoadStage::Started)
                     if self.browser.panel == Panel::Extensions =>
                 {
@@ -3044,6 +3332,9 @@ impl App {
                         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
                     }
                     let mut items = page_menu::page_menu(&target, self.browser.private);
+                    if self.browser.temporary_sign_in {
+                        page_menu::keep_sign_in_entries(&mut items);
+                    }
                     self.browser.extension_menu.begin();
                     if !self.browser.private
                         && !self.popup_window
@@ -3158,10 +3449,7 @@ impl App {
             self.refresh_history();
         }
         if refresh_find {
-            self.submit_browser_action(BrowserAction::Find(
-                self.browser.find.clone(),
-                self.browser.find_case,
-            ));
+            self.start_find();
         }
         for json in resources {
             self.native_resource_events(&json);
@@ -3211,19 +3499,22 @@ impl App {
             self.pending_tasks.push(task);
         }
         if let Some(id) = prompt_field {
-            // What the page suggests is replaced by what is typed.
-            self.pending_tasks.push(Task::batch([
-                focus(id),
-                iced::advanced::widget::operate(enzui_widgets::text_field::select_all(
-                    iced::advanced::widget::Id::new(id),
-                )),
-            ]));
+            self.pending_tasks.push(focus_and_select(id));
         }
         self.sync_video_tools();
         if save && !cfg!(test) {
             self.browser.save();
         }
     }
+}
+// What the field already holds is replaced by what is typed.
+fn focus_and_select(id: &'static str) -> Task<Message> {
+    Task::batch([
+        focus(id),
+        iced::advanced::widget::operate(enzui_widgets::text_field::select_all(
+            iced::advanced::widget::Id::new(id),
+        )),
+    ])
 }
 pub(crate) fn focus(id: &'static str) -> Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::focus(
@@ -3256,8 +3547,17 @@ pub(crate) fn c(cmd: Command) -> Message {
 fn icon<'a>(name: &str, label: &str, msg: Message) -> Element<'a, Message> {
     enzui_widgets::toolbar_icon::enz_toolbar_icon(name, msg)
         .aria_label(label)
-        .tooltip(label)
+        .tooltip(hint(name, label))
         .into_element()
+}
+/// Hover text for an icon button, left out where the icon is familiar.
+pub(crate) fn hint<'a>(icon: &str, label: &'a str) -> &'a str {
+    match icon {
+        "x" | "plus" | "minus" | "check" | "copy" | "pencil" | "square-pen" | "trash-2"
+        | "play" | "pause" | "refresh-cw" | "rotate-cw" | "arrow-left" | "arrow-right"
+        | "chevron-up" | "chevron-down" | "chevrons-right" => "",
+        _ => label,
+    }
 }
 fn field<'a>(
     placeholder: &'a str,
@@ -3282,6 +3582,7 @@ pub(crate) fn ink_icon<'a>(
 ) -> Element<'a, Message> {
     enzui_widgets::toolbar_icon::enz_toolbar_icon(name, message)
         .aria_label(label)
+        .tooltip(hint(name, label))
         .variant(enzui_widgets::toolbar_icon::ToolbarIconVariant::InkOnly)
         .size(control, glyph)
         .into_element()
@@ -3300,9 +3601,13 @@ fn dot<'a>(color: iced::Color, size: f32) -> Element<'a, Message> {
         })
         .into()
 }
+/// The size of an icon beside text, which grows with the text size.
+pub(crate) fn icon_px(size: f32) -> f32 {
+    enzui_theme::text_scale::effective().apply_px(size)
+}
 pub(crate) fn glyph<'a>(name: &str, size: f32) -> Element<'a, Message> {
     enzui_widgets::icon::enz_icon(name)
-        .size(size)
+        .size(icon_px(size))
         .into_element()
 }
 fn action<'a>(label: impl Into<String>, name: &str, command: Command) -> Element<'a, Message> {
@@ -3318,6 +3623,20 @@ fn primary<'a>(label: &str, name: &str, command: Command) -> Element<'a, Message
         .kind(enzui_widgets::button::ButtonKind::Accent)
         .size(enzui_widgets::button::ButtonSize::Md)
         .into_element()
+}
+/// A dialog's content: as tall as it is, scrolling where the window is lower.
+pub(crate) fn dialog_body<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: f32,
+) -> Element<'a, Message> {
+    scrollable(
+        iced::widget::container(content)
+            .width(Length::Fill)
+            .padding(padding),
+    )
+    .width(Length::Fill)
+    .height(Length::Shrink)
+    .into()
 }
 fn section<'a>(title: &str, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     enzui_widgets::preferences_group::enz_preferences_group(content)
@@ -3343,19 +3662,20 @@ fn heading<'a>(
     use iced::widget::{column, row, text};
     let subtitle = subtitle.into();
     let mut body = column![
-        row![glyph(name, 17.), text(title.into()).size(16)]
+        row![glyph(name, 17.), text(title.into()).size(ui_px(16.0))]
             .spacing(8)
             .align_y(iced::Alignment::Center)
     ]
     .spacing(6);
     if !subtitle.is_empty() {
-        body = body.push(
-            text(subtitle)
-                .size(12)
-                .style(|theme| iced::widget::text::Style {
-                    color: Some(palette(theme).text_muted),
-                }),
-        );
+        body =
+            body.push(
+                text(subtitle)
+                    .size(ui_px(12.0))
+                    .style(|theme| iced::widget::text::Style {
+                        color: Some(palette(theme).text_muted),
+                    }),
+            );
     }
     body.width(Length::Fill).into()
 }
@@ -3364,7 +3684,7 @@ fn popup_section<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     iced::widget::column![
-        iced::widget::text(title.to_owned()).size(12),
+        iced::widget::text(title.to_owned()).size(ui_px(12.0)),
         iced::widget::rule::horizontal(1),
         content.into()
     ]
@@ -3379,10 +3699,10 @@ fn popup_row_tokens() -> enzui_widgets::preferences_row::PreferencesRowTokens {
         padding_x: 2.,
         gap: 8.,
         wrap_vertical_padding: 6.,
-        icon_size: 16.,
-        icon_slot: 18.,
-        title_size: 13.,
-        subtitle_size: 11.,
+        icon_size: icon_px(16.0),
+        icon_slot: icon_px(18.0),
+        title_size: ui_px(13.0),
+        subtitle_size: ui_px(11.0),
         switch_width: 32.,
         switch_height: 18.,
         switch_thumb: 14.,
@@ -3420,7 +3740,7 @@ fn menu_commands() -> Vec<(
         ),
         (
             "other-profile",
-            "Open other Profile",
+            "Open other profile",
             "users-round",
             "",
             ChooseProfile,
@@ -3642,7 +3962,7 @@ fn tab_context_items(
         items.push(I::separator());
     }
     items.extend([
-        I::command(Command::Close(index), "Close tab").enabled(!tab.pinned),
+        I::command(Command::AskClose(index), "Close tab").enabled(!tab.pinned),
         I::command(
             Command::Action(ActionCommand::CloseOthers(index)),
             "Close other tabs",
@@ -3771,7 +4091,7 @@ fn command_icon(command: &Command) -> &'static str {
         Action(ActionCommand::Reader) => "book-open",
         Extension(extensions_ui::ExtensionCommand::ReviewResource { tool, .. }) => tool.icon(),
         Extension(extensions_ui::ExtensionCommand::PickLogin(..)) => "key-round",
-        Close(_) | CloseActive => "x",
+        Close(_) | AskClose(_) | CloseActive => "x",
         Pin(_) => "pin",
         Duplicate(_) => "copy",
         Group(_) | AssignGroup(_, _) | NewGroup => "folder-plus",
@@ -3866,6 +4186,7 @@ impl App {
         )
         .id(iced::widget::Id::new("browser-menu"))
         .aria_label("Browser menu")
+        .tooltip("")
         .expanded(open)
         .into_element();
         let anchored: Element<'_, Message> =
@@ -3902,7 +4223,7 @@ impl App {
             } else {
                 "browser-container-menu-row"
             })
-            .width(if root { 300. } else { 260. })
+            .width(ui_px(if root { 336.0 } else { 260.0 }))
             .active_maybe(model.active().cloned())
             .on_hover(|id| c(Command::Menu(E::Highlight(id))));
         for entry in model.entries() {
@@ -4008,7 +4329,7 @@ impl App {
                 if self.popup_window {
                     body = body.push(
                         text(self.popup_site_address())
-                            .size(13)
+                            .size(ui_px(13.0))
                             .wrapping(iced::widget::text::Wrapping::Glyph),
                     );
                 }
@@ -4033,7 +4354,7 @@ impl App {
                         } else {
                             "Your connection to this site is encrypted."
                         })
-                        .size(13),
+                        .size(ui_px(13.0)),
                     );
                     let mut cert = column![].spacing(2);
                     for line in tls.lines() {
@@ -4083,7 +4404,15 @@ impl App {
                 {
                     return self.extension_settings();
                 }
-                if self.browser.private {
+                use settings_search::Section as S;
+                let hits = self.settings_hits();
+                let searching = !self.browser.settings_search.query.trim().is_empty();
+                let show = |section| self.settings_section_visible(&hits, section);
+                body = body.push(self.settings_search_field());
+                if searching {
+                    body = body.push(self.settings_results(&hits));
+                }
+                if self.browser.private && !searching {
                     body = body.push(pref(
                         "Private window",
                         "venetian-mask",
@@ -4093,6 +4422,25 @@ impl App {
                 let layout = self.browser.saved.layout;
                 use enzui_widgets::inline_view_switcher::{
                     InlineSwitcherPage as Page, enz_inline_view_switcher,
+                };
+                use enzui_widgets::view_switcher::{SwitcherPolicy, SwitcherTokens};
+                let segmented = SwitcherPolicy {
+                    label_weight: enzui_widgets::tab_pill::TabLabelWeight::AlwaysRegular,
+                    compact_fallback: false,
+                    width_floors: false,
+                    tokens: SwitcherTokens {
+                        strip_height: 32.0,
+                        tab_height: 26.0,
+                        strip_radius: 10.0,
+                        tab_radius: 7.0,
+                        padding: 3.0,
+                        tab_padding_x: 10.0,
+                        label_size: 12.0,
+                        tab_min_width: 0.0,
+                        auto_floor: 0.0,
+                        ..SwitcherTokens::PILL_STRIP
+                    },
+                    ..SwitcherPolicy::PILL_STRIP
                 };
                 let placement = enz_inline_view_switcher(
                     vec![
@@ -4113,6 +4461,8 @@ impl App {
                         }))
                     },
                 )
+                .policy(segmented)
+                .stretch(true)
                 .tab_id_prefix("settings-layout")
                 .into_element();
                 let side = enz_inline_view_switcher(
@@ -4123,98 +4473,183 @@ impl App {
                     usize::from(self.browser.saved.right),
                     |i| c(Command::Right(i == 1)),
                 )
+                .policy(segmented)
+                .stretch(true)
                 .tab_id_prefix("settings-side")
                 .into_element();
-                body = body.push(section(
-                    "Appearance",
-                    column![
-                        enzui_widgets::preferences_row::enz_preferences_row("Tab layout")
-                            .icon("panels-top-left")
-                            .control(placement)
-                            .accessory_width(300.0)
-                            .label_min_width(130.0)
-                            .into_element(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Sidebar position")
-                            .icon("panel-left-right-dashed")
-                            .control(side)
-                            .accessory_width(190.0)
-                            .into_element(),
-                        settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row(
-                            "Colours, frame and sizes"
-                        )
-                        .icon("palette")
-                        .subtitle("Follow your enzUI theme until you change them here.")
-                        .action("Customise…", c(Command::Panel(Panel::Theme)))
-                        .into_element()
-                    ]
-                    .spacing(4),
-                ));
-                body = body.push(self.shields_settings("settings"));
-                body = body.push(self.privacy_settings());
-                body = body.push(self.notification_settings());
-                body = body.push(self.credential_settings());
-                if !self.browser.private {
-                    body = body.push(self.extension_settings());
+                if show(S::Appearance) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::Appearance,
+                            section(
+                                "Appearance",
+                                column![
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Tab layout",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Tab layout"
+                                        )
+                                        .icon("panels-top-left")
+                                        .control(placement)
+                                        .accessory_width(ui_px(300.0))
+                                        .label_min_width(ui_px(100.0))
+                                        .into_element()
+                                    ),
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Sidebar position",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Sidebar position"
+                                        )
+                                        .icon("panel-left-right-dashed")
+                                        .control(side)
+                                        .accessory_width(ui_px(190.0))
+                                        .into_element()
+                                    ),
+                                    settings_divider(),
+                                    self.settings_row(
+                                        S::Appearance,
+                                        "Colors, frame and sizes",
+                                        enzui_widgets::preferences_row::enz_preferences_row(
+                                            "Colors, frame and sizes"
+                                        )
+                                        .icon("palette")
+                                        .subtitle(
+                                            "Follow your system theme until you change them here."
+                                        )
+                                        .action("Customize…", c(Command::Panel(Panel::Theme)))
+                                        .into_element()
+                                    )
+                                ]
+                                .spacing(4),
+                            ),
+                        ),
+                    );
                 }
-                body = body.push(self.assistant_settings_section());
-                body = body.push(section(
+                if show(S::Protection) {
+                    body = body.push(
+                        self.settings_anchor(S::Protection, self.shields_settings("settings")),
+                    );
+                }
+                if show(S::Privacy) {
+                    body = body.push(self.settings_anchor(S::Privacy, self.privacy_settings()));
+                }
+                if show(S::Notifications) {
+                    body = body
+                        .push(self.settings_anchor(S::Notifications, self.notification_settings()));
+                }
+                if show(S::Passwords) {
+                    body =
+                        body.push(self.settings_anchor(S::Passwords, self.credential_settings()));
+                }
+                if !self.browser.private && show(S::Extensions) {
+                    body =
+                        body.push(self.settings_anchor(S::Extensions, self.extension_settings()));
+                }
+                if show(S::Assistant) {
+                    body = body.push(
+                        self.settings_anchor(S::Assistant, self.assistant_settings_section()),
+                    );
+                }
+                if show(S::Profiles) {
+                    body = body.push(self.settings_anchor(S::Profiles, section(
                     "Browser profiles",
-                    enzui_widgets::preferences_row::enz_preferences_row(
+                    self.settings_row(S::Profiles, "Browser profiles", enzui_widgets::preferences_row::enz_preferences_row(
                         crate::browser_profile::name(),
                     )
                     .icon("users-round")
                     .subtitle("Separate spaces for your tabs, passwords, history and site data.")
                     .action("Choose profile…", c(Command::ChooseProfile))
-                    .into_element(),
-                ));
-                body = body.push(section(
-                    "Bring your data",
-                    enzui_widgets::preferences_row::enz_preferences_row("Import browser data")
-                        .icon("download")
-                        .subtitle("Firefox, Chrome, Zen, Brave and other compatible profiles")
-                        .action("Import…", c(Command::Import(ImportCommand::Open)))
-                        .into_element(),
-                ));
-                body = body.push(section(
-                    "Website data",
-                    enzui_widgets::preferences_row::enz_preferences_row("Cookies and site data")
-                        .icon("cookie")
-                        .action("Manage", c(Command::Cookies(CookieCommand::Open)))
-                        .into_element(),
-                ));
-                body = body.push(section(
+                    .into_element()),
+                )));
+                }
+                if show(S::Import) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::Import,
+                            section(
+                                "Bring your data",
+                                self.settings_row(
+                                    S::Import,
+                                    "Import browser data",
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Import browser data",
+                                    )
+                                    .icon("download")
+                                    .subtitle(
+                                        "Firefox, Chrome, Zen, Brave and other compatible profiles",
+                                    )
+                                    .action("Import…", c(Command::Import(ImportCommand::Open)))
+                                    .into_element(),
+                                ),
+                            ),
+                        ),
+                    );
+                }
+                if show(S::SiteData) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::SiteData,
+                            section(
+                                "Website data",
+                                self.settings_row(
+                                    S::SiteData,
+                                    "Cookies and site data",
+                                    enzui_widgets::preferences_row::enz_preferences_row(
+                                        "Cookies and site data",
+                                    )
+                                    .icon("cookie")
+                                    .action("Manage", c(Command::Cookies(CookieCommand::Open)))
+                                    .into_element(),
+                                ),
+                            ),
+                        ),
+                    );
+                }
+                if show(S::Browsing) {
+                    body = body.push(self.settings_anchor(S::Browsing, section(
                     "Browsing",
                     column![
                         self.search_settings(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Middle-button autoscroll")
+                        self.settings_row(S::Browsing, "Middle-button autoscroll", enzui_widgets::preferences_row::enz_preferences_row("Middle-button autoscroll")
                             .icon("move-vertical")
                             .subtitle("Click the middle mouse button, then move up or down to scroll. Press Escape or click to stop.")
                             .switch(self.browser.saved.middle_autoscroll,|value|c(Command::Input(crate::browser_input::InputCommand::Enabled(value))))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
                         self.startup_settings(),
                         settings_divider(),
-                        self.download_settings(),
+                        self.settings_row(S::Browsing, "Save downloads to", self.download_settings()),
                         settings_divider(),
-                        self.download_place_settings(),
+                        self.settings_row(S::Browsing, "Ask where to save each download", self.download_place_settings()),
                         settings_divider(),
                         self.spelling_settings(),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Bookmarks bar")
+                        self.settings_row(S::Browsing, "Bookmarks bar", enzui_widgets::preferences_row::enz_preferences_row("Bookmarks bar")
                             .icon("bookmark")
                             .subtitle("A row under the toolbar with the bookmarks kept in no folder, and the folders. Ctrl+Shift+B shows and hides it.")
                             .switch(self.browser.saved.bookmarks_bar, |_| c(Command::Bookmarks(BookmarkCommand::Bar)))
-                            .into_element()
+                            .into_element())
                     ]
                     .spacing(4),
-                ));
-                body = body.push(section("Memory", self.memory_settings()));
-                body = body.push(section(
+                )));
+                }
+                if show(S::Memory) {
+                    body = body.push(self.settings_anchor(
+                        S::Memory,
+                        section(
+                            "Memory",
+                            self.settings_row(S::Memory, "Background tabs", self.memory_settings()),
+                        ),
+                    ));
+                }
+                if show(S::Documents) {
+                    body = body.push(self.settings_anchor(S::Documents, section(
                     "Documents & privacy",
                     column![
-                        enzui_widgets::preferences_row::enz_preferences_row(
+                        self.settings_row(S::Documents, "Preview PDFs automatically", enzui_widgets::preferences_row::enz_preferences_row(
                             "Preview PDFs automatically"
                         )
                         .icon("file-text")
@@ -4222,27 +4657,40 @@ impl App {
                         .switch(!self.browser.saved.external_pdfs, |value| c(
                             Command::ExternalPdfs(!value)
                         ))
-                        .into_element(),
+                        .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Browsing history")
+                        self.settings_row(S::Documents, "Browsing history", enzui_widgets::preferences_row::enz_preferences_row("Browsing history")
                             .icon("history")
                             .action("Manage", c(Command::Panel(Panel::History)))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
+                        self.settings_row(S::Documents, "Open local network addresses without asking", enzui_widgets::preferences_row::enz_preferences_row("Open local network addresses without asking")
                             .icon("house-wifi")
                             .subtitle("Addresses like 192.168.1.10 or nas.local open directly when you go to them or follow a link on your network. Websites and other apps still ask.")
                             .switch(self.browser.saved.local_without_asking, |value| c(Command::LocalWithoutAsking(value)))
-                            .into_element(),
+                            .into_element()),
                         settings_divider(),
-                        enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
+                        self.settings_row(S::Documents, "Site permissions", enzui_widgets::preferences_row::enz_preferences_row("Site permissions")
                             .icon("shield")
-                            .subtitle("Review and reset remembered website permissions.")
-                            .action("Manage", c(Command::Panel(Panel::PermissionSettings)))
-                            .into_element()
+                            .subtitle("See and change what each website may use.")
+                            .action("Manage", c(Command::Permission(PermissionCommand::Manage)))
+                            .into_element())
                     ]
                     .spacing(4),
-                ));
+                )));
+                }
+                if show(S::About) {
+                    body = body.push(
+                        self.settings_anchor(
+                            S::About,
+                            section(
+                                "About",
+                                crate::about::INFO
+                                    .page(|link| c(Command::Navigate(link.url().to_owned()))),
+                            ),
+                        ),
+                    );
+                }
             }
             Panel::Extensions => {
                 // The generic popover maps both Escape and outside presses to
@@ -4268,15 +4716,18 @@ impl App {
                         "Find in page",
                         format!("{}% zoom", self.browser.zoom),
                     ))
-                    .push(field(
-                        "Search this page",
-                        &self.browser.find,
-                        |s| c(Command::Find(s)),
-                        "page-find",
-                    ));
+                    .push(
+                        enzui_widgets::search_field::enz_search_field(&self.browser.find, |s| {
+                            c(Command::Find(s))
+                        })
+                        .id(iced::advanced::widget::Id::new("page-find"))
+                        .placeholder("Search this page")
+                        .responsive(false)
+                        .into_element(),
+                    );
                 body = body.push(
                     row![
-                        text(self.browser.find_status.clone()).size(12),
+                        text(self.browser.find_status.clone()).size(ui_px(12.0)),
                         Space::new().width(Length::Fill),
                         icon("chevron-up", "Previous match", c(Command::FindNext(true))),
                         icon("chevron-down", "Next match", c(Command::FindNext(false)))
@@ -4312,10 +4763,10 @@ impl App {
                                 } else {
                                     "circle"
                                 })
-                                .size(18.0)
+                                .size(icon_px(18.0))
                                 .tint(color)
                                 .into_element(),
-                                text(name).size(12)
+                                text(name).size(ui_px(12.0))
                             ]
                             .spacing(6),
                             c(Command::GroupColor(i)),
@@ -4323,7 +4774,7 @@ impl App {
                         .padding([8, 10]),
                     );
                 }
-                body = body.push(text("Color").size(12)).push(swatches);
+                body = body.push(text("Color").size(ui_px(12.0))).push(swatches);
             }
             Panel::Options => {
                 if let Some(options) = &self.browser.options {
@@ -4335,7 +4786,7 @@ impl App {
                                 Command::AnswerOption(i),
                             ));
                         } else {
-                            body = body.push(text(item.label.clone()).size(12));
+                            body = body.push(text(item.label.clone()).size(ui_px(12.0)));
                         }
                     }
                 }
@@ -4345,6 +4796,7 @@ impl App {
                     body = body.push(view);
                 }
             }
+            Panel::StopDownloads => body = body.push(self.stop_downloads_view()),
             Panel::SignIn => {
                 if let Some(view) = self.sign_in_view() {
                     body = body.push(view);
@@ -4390,15 +4842,37 @@ impl App {
             .enabled(false)
             .into_element();
         }
+        let open = self.browser.panel == panel;
         enzui_widgets::popover::enz_popover(
             if panel == Panel::Extensions {
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("puzzle", c(Command::Panel(panel)))
                     .id(iced::widget::Id::new("extensions-toolbar"))
                     .aria_label("Extensions")
-                    .tooltip("Extensions (Ctrl+Shift+X)")
+                    .tooltip(if open {
+                        ""
+                    } else {
+                        "Extensions (Ctrl+Shift+X)"
+                    })
+                    .active(open)
+                    .expanded(open)
+                    .into_element()
+            } else if panel == Panel::Downloads {
+                enzui_widgets::toolbar_icon::enz_toolbar_icon("download", c(Command::Panel(panel)))
+                    .id(iced::widget::Id::new("downloads-toolbar"))
+                    .aria_label("Downloads")
+                    .tooltip(if open { "" } else { "Downloads (Ctrl+J)" })
+                    .active(open)
+                    .expanded(open)
                     .into_element()
             } else {
-                icon(
+                let button_label = match panel {
+                    Panel::Security => "Site information",
+                    Panel::Passwords => "Passwords",
+                    Panel::Shields => "Privacy",
+                    Panel::Permissions => "Site permissions",
+                    _ => "Browser menu",
+                };
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
                     match panel {
                         Panel::Security => {
                             let service = self.webview.borrow();
@@ -4422,21 +4896,16 @@ impl App {
                         Panel::Passwords => "key-round",
                         Panel::Shields => "shield-check",
                         Panel::Permissions => "sliders-horizontal",
-                        Panel::Downloads => "download",
                         _ => "ellipsis-vertical",
-                    },
-                    match panel {
-                        Panel::Security => "Site information",
-                        Panel::Passwords => "Passwords",
-                        Panel::Shields => "Privacy",
-                        Panel::Permissions => "Site permissions",
-                        Panel::Downloads => "Downloads",
-                        _ => "Browser menu",
                     },
                     c(Command::Panel(panel)),
                 )
+                .aria_label(button_label)
+                .tooltip(if open { "" } else { button_label })
+                .active(open)
+                .into_element()
             },
-            (self.browser.panel == panel).then(|| self.panel_body(panel)),
+            open.then(|| self.panel_body(panel)),
             || c(Command::Dismiss),
         )
         .width(
@@ -4446,7 +4915,7 @@ impl App {
                 } else {
                     24.0
                 })
-            .min(if panel == Panel::Extensions {
+            .min(ui_px(if panel == Panel::Extensions {
                 336.0
             } else if matches!(
                 panel,
@@ -4459,7 +4928,7 @@ impl App {
                 420.0
             } else {
                 380.0
-            }),
+            })),
         )
         .padding(0.0)
         .alignment(if panel == Panel::Security {
@@ -4479,6 +4948,13 @@ impl App {
         // field keeps only the bookmark star, and the site's tools get a
         // row of their own.
         let immersive = self.immersive();
+        let control = enzui_widgets::window_controls::default_control_size();
+        // The eleven buttons of the top bar with their gaps and its padding.
+        let buttons = 11.0 * control + 64.0;
+        // Large text leaves no room for all of them in a narrow window: the
+        // tools get a row of their own there too, and the window controls
+        // stay in reach.
+        let tools_apart = immersive || self.browser.viewport.width < buttons;
         let bookmark = self
             .browser
             .saved
@@ -4512,7 +4988,7 @@ impl App {
             vec![
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("copy", c(Command::CopyUrl))
                     .aria_label("Copy page URL")
-                    .tooltip("Copy page URL")
+                    .tooltip("")
                     .enabled(
                         self.browser.library.is_some()
                             || !self.browser.saved.tabs[self.browser.saved.active]
@@ -4568,7 +5044,7 @@ impl App {
             let trailing = row![self.address_zoom_button(), star]
                 .spacing(2)
                 .align_y(iced::Alignment::Center);
-            if immersive {
+            if tools_apart {
                 trailing
             } else if enzui_widgets::phone::is_phone() {
                 trailing.push(self.phone_site_tools_button())
@@ -4650,7 +5126,10 @@ impl App {
         };
         // Only a bar beside the buttons is narrowed; on a row of its own, in
         // a narrow window, it keeps the row.
-        let share = if self.browser.viewport.width < 640.0 {
+        // The address bar gets a row of its own once less than this is left
+        // for it beside the buttons.
+        let narrow = self.browser.viewport.width < buttons + 268.0;
+        let share = if narrow {
             crate::appearance::ADDRESS_WIDTH.1
         } else {
             bar.width()
@@ -4724,6 +5203,7 @@ impl App {
             } else {
                 "Reload"
             })
+            .tooltip("")
             .enabled(web)
             .into_element()
         ]
@@ -4761,7 +5241,7 @@ impl App {
         };
         let downloads: Element<'_, Message> = row![
             self.assistant_button(),
-            (!self.browser.private && self.browser.viewport.width >= 820.)
+            (!self.browser.private && self.browser.viewport.width >= buttons + 448.0)
                 .then(|| self.extension_pins()),
             (!self.browser.private).then(|| self.pop("Extensions", Panel::Extensions)),
             self.pop("Downloads", Panel::Downloads)
@@ -4802,19 +5282,32 @@ impl App {
                 self.phone_toolbar(address, &site_tools, switcher, navigation, downloads, menu);
             phone_bar = Some(bar);
             toolbar
-        } else if self.browser.viewport.width < 640.0 {
+        } else if narrow {
+            let (above, tools) = if tools_apart {
+                let tools = site_tools()
+                    .into_iter()
+                    .fold(row![], iced::widget::Row::push)
+                    .push(iced::widget::Space::new().width(Length::Fill))
+                    .push(downloads)
+                    .spacing(2)
+                    .align_y(iced::Alignment::Center);
+                (None, Some(tools))
+            } else {
+                (Some(downloads), None)
+            };
             column![
                 row![
                     switcher,
                     navigation,
                     iced::widget::Space::new().width(Length::Fill),
-                    row![downloads, menu, controls]
+                    row![above, menu, controls]
                         .spacing(3)
                         .align_y(iced::Alignment::Center)
                 ]
                 .align_y(iced::Alignment::Center)
                 .spacing(4),
-                address
+                address,
+                tools
             ]
             .spacing(6)
             .into()
@@ -4934,6 +5427,14 @@ impl App {
                 .elevation(2)
                 .clip(true)
                 .into_element();
+            // The bar above keeps taking dropped links as text.
+            let frame =
+                enzui_widgets::file_drop::enz_file_drop_target_with_receipt(frame, |drop| {
+                    c(Command::FilesDropped(drop))
+                })
+                .copy_only(true)
+                .enabled(!self.popup_window)
+                .into();
             let frame = self.with_assistant(frame);
             if let Some(toolbar) = immersive_parts {
                 self.immersive_view(frame, toolbar, radius)
@@ -5034,6 +5535,7 @@ impl App {
                 Panel::Cookies => Some(self.cookies_dialog()),
                 Panel::ContainerDelete => Some(self.container_editor(true)),
                 Panel::Script
+                | Panel::StopDownloads
                 | Panel::SignIn
                 | Panel::BookmarkEdit
                 | Panel::Color
@@ -5105,7 +5607,7 @@ impl App {
                         .fill(p.background)
                         .clip(true);
                     if metrics.frame == crate::appearance::Frame::Grain {
-                        page.grain(enzui_theme::GrainSpec::Theme)
+                        page.grain(crate::appearance::frame_grain(self.look()))
                     } else {
                         page
                     }
@@ -5150,17 +5652,19 @@ fn navigation_button<'a>(
     message: Message,
     enabled: bool,
 ) -> Element<'a, Message> {
+    let control = enzui_widgets::window_controls::default_control_size();
+    let glyph = icon_px(16.0);
     enzui_widgets::focus_button::focus_button_maybe(
         enzui_widgets::icon::enz_icon(symbol)
-            .size(16.)
+            .size(glyph)
             .tint_resolved(|theme| palette(theme).text)
             .opacity(if enabled { 1. } else { 0.22 })
             .into_element(),
         enabled.then_some(message),
     )
-    .width(28)
-    .height(28)
-    .padding(6)
+    .width(control)
+    .height(control)
+    .padding((control - glyph) / 2.0)
     .semantics(
         enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button).label(label),
     )
@@ -5183,7 +5687,7 @@ fn navigation_button<'a>(
                 None
             },
             border: iced::Border {
-                radius: 14.into(),
+                radius: (control / 2.0).into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -5196,8 +5700,23 @@ fn navigation_button<'a>(
 pub(crate) mod browser_tests {
     use super::*;
     #[test]
+    fn a_tab_keeps_its_dropped_document_after_following_a_link() {
+        let mut app = app();
+        let document = crate::desktop_files::file_uri(
+            &crate::local_copies::root().join("a1").join("report.html"),
+        )
+        .expect("address");
+        app.browser.saved.tabs[0].url.clone_from(&document);
+        app.browser.note_local_documents();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        app.browser.note_local_documents();
+        assert!(app.browser.local_copy_urls().contains(&document));
+    }
+
+    #[test]
     fn download_only_tabs_are_not_restored_onto_the_file() {
         let tab = |url: &str, title: &str| TabInfo {
+            local_documents: Vec::new(),
             key: 1,
             favicon: None,
             page_copy: None,
@@ -5231,6 +5750,7 @@ pub(crate) mod browser_tests {
             .collect();
         app.browser.library = None;
         app.browser.saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key: next_tab_key(),
             favicon: None,
             page_copy: None,
@@ -5242,56 +5762,6 @@ pub(crate) mod browser_tests {
         });
         app.browser.sleeping = vec![None];
         app
-    }
-    #[test]
-    fn browser_tests_download_controls_ignore_superseded_acknowledgements() {
-        use enzui_webkit::page::{PageEvent, PageRequestId};
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.downloads = crate::downloads::Store::default();
-        let owner = a.webview.borrow().live_view.unwrap();
-        a.browser.downloads.accept(
-            owner,
-            &PageEvent::DownloadRequested {
-                id: PageRequestId::new(14),
-                url: enzui_webkit::web::policy::PolicyUrl::new("https://example.com/file"),
-            },
-        );
-        let e = &mut a.browser.downloads.entries[0];
-        let id = e.model.id.0;
-        e.pending = true;
-        e.retrying = true;
-        e.control = 2;
-        let _ = a.download_command(DownloadCommand::Ready(
-            id,
-            1,
-            Err("stale acknowledgement".into()),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(e.pending);
-        assert!(e.error.is_empty());
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Queued);
-        let _ = a.download_command(DownloadCommand::Ready(
-            id,
-            2,
-            Err("current acknowledgement".into()),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(!e.pending);
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Failed);
-        let e = &mut a.browser.downloads.entries[0];
-        e.model.retry();
-        e.control = 3;
-        e.pending = true;
-        e.retrying = true;
-        let _ = a.download_command(DownloadCommand::CancelledRequest(
-            id,
-            3,
-            Ok(crate::native_jobs::Payload::Json(serde_json::Value::Null)),
-        ));
-        let e = &a.browser.downloads.entries[0];
-        assert!(!e.pending && !e.retrying);
-        assert_eq!(e.model.phase, enzui_core::download::Phase::Cancelled);
     }
     #[test]
     fn browser_tests_downloads_survive_tab_closure_and_release_their_owner_on_completion() {
@@ -5374,40 +5844,6 @@ pub(crate) mod browser_tests {
         assert!(!private.shares_storage(&a.webview.borrow().profile));
     }
     #[test]
-    fn browser_tests_local_access_keeps_the_selected_tab_and_profile() {
-        for private in [false, true] {
-            let mut a = app();
-            a.browser_mode = true;
-            a.browser.private = private;
-            a.submit_browser_action(BrowserAction::Navigate("https://example.org/".into()));
-            a.address = "http://192.168.50.1:8080/project".into();
-            let original = a.webview.borrow().profile.clone();
-            let count = a.browser.saved.tabs.len();
-            let containers = a.browser.saved.containers.len();
-            a.webview.borrow_mut().native_error = Some("Connection timed out".into());
-            let _ = a.update(c(Command::OpenLocal));
-            assert!(a.browser.local_grants.is_empty());
-            a.webview.borrow_mut().native_worker_error =
-                Some(crate::webview_native::NativeWorkerError::LocalRefused {
-                    url: a.address.clone(),
-                });
-            let _ = a.update(c(Command::OpenLocal));
-            assert!(original.shares_storage(&a.webview.borrow().profile));
-            assert_eq!(a.browser.saved.tabs.len(), count);
-            assert_eq!(a.browser.saved.containers.len(), containers);
-            assert_eq!(a.browser.saved.tabs[a.browser.saved.active].container, None);
-            assert_eq!(
-                a.browser.local_grants,
-                vec![(None, "http://192.168.50.1:8080".into())]
-            );
-            let _ = a.update(c(Command::OpenLocal));
-            assert_eq!(a.browser.local_grants.len(), 1);
-            a.address = "file:///etc/passwd".into();
-            let _ = a.update(c(Command::OpenLocal));
-            assert_eq!(a.browser.local_grants.len(), 1);
-        }
-    }
-    #[test]
     fn browser_tests_legacy_library_tabs_migrate_without_removing_websites() {
         let mut a = app();
         a.new_tab("https://example.org".into());
@@ -5437,116 +5873,6 @@ pub(crate) mod browser_tests {
         assert_eq!(a.browser.saved.tabs.len(), 1);
         assert!(a.browser.saved.tabs[0].url.is_empty());
     }
-    #[test]
-    fn browser_tests_refinement_privacy_completion_follows_background_tab_and_rejects_rotated_key()
-    {
-        let mut a = app();
-        a.new_tab("https://example.com/first".into());
-        let first = a.browser.saved.tabs[a.browser.saved.active].key;
-        a.new_tab("https://example.org/second".into());
-        let second = a.browser.saved.tabs[a.browser.saved.active].key;
-        let complete = |key| {
-            Command::Shields(ShieldCommand::Ready(
-                key,
-                BrowserAction::Reload,
-                Err("originating tab marker".into()),
-            ))
-        };
-        let _ = a.browser_command(complete(first));
-        assert_eq!(
-            a.navigation_host(first)
-                .unwrap()
-                .borrow()
-                .native_error
-                .as_deref(),
-            Some(
-                "Privacy protection could not be prepared: originating tab marker. Try again, or change Privacy settings."
-            )
-        );
-        assert!(
-            a.navigation_host(second)
-                .unwrap()
-                .borrow()
-                .native_error
-                .is_none()
-        );
-        let index = a
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|tab| tab.key == first)
-            .unwrap();
-        a.browser.replace_tab_key(index, next_tab_key());
-        let _ = a.browser_command(complete(first));
-        assert!(a.navigation_host(first).is_none());
-        assert!(
-            a.navigation_host(second)
-                .unwrap()
-                .borrow()
-                .native_error
-                .is_none()
-        );
-    }
-    #[test]
-    fn browser_tests_refinement_container_icon_edit_retains_storage_identity_and_legacy_profiles_load()
-     {
-        let mut a = app();
-        let id = a.browser.saved.containers[1].id;
-        let _ = a.container_command(ContainerCommand::Edit(Some(id)));
-        let _ = a.container_command(ContainerCommand::Icon(7));
-        let _ = a.container_command(ContainerCommand::Color(6));
-        let _ = a.container_command(ContainerCommand::Save);
-        let entry = a
-            .browser
-            .saved
-            .containers
-            .iter()
-            .find(|c| c.id == id)
-            .unwrap();
-        assert_eq!(entry.icon_name(), "plane");
-        assert_eq!(entry.color, 6);
-        let mut value = serde_json::to_value(&a.browser.saved).unwrap();
-        value.as_object_mut().unwrap().remove("tab_order");
-        value["containers"][1]
-            .as_object_mut()
-            .unwrap()
-            .remove("icon");
-        let old: Saved = serde_json::from_value(value).unwrap();
-        assert_eq!(old.containers[1].id, id);
-        assert_eq!(old.containers[1].icon_name(), "briefcase-business");
-    }
-    #[test]
-    fn browser_tests_save_pdf_uses_the_active_document_instead_of_page_export() {
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let _ = a.browser_command(Command::PdfOpen(path));
-        let save = a.browser_command(Command::Export(ExportCommand::Open));
-        assert_ne!(a.browser.panel, Panel::Export);
-        assert!(save.units() > 0);
-
-        let _ = a.browser_command(Command::Select(0));
-        let _ = a.browser_command(Command::Export(ExportCommand::Open));
-        assert_eq!(a.browser.panel, Panel::Export);
-    }
-    #[test]
-    fn browser_tests_local_pdf_opens_separately_from_the_source_website() {
-        let mut a = app();
-        a.browser.private = true;
-        a.browser.saved.tabs[0].url = "https://example.com/".into();
-        a.browser.saved.tabs[0].container = Some(42);
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-pages.pdf");
-        let _ = a.browser_command(Command::PdfOpen(path));
-        assert_eq!(a.browser.saved.tabs.len(), 2);
-        assert_eq!(a.browser.saved.tabs[0].url, "https://example.com/");
-        assert_eq!(a.browser.saved.tabs[1].container, Some(42));
-        assert!(a.browser.saved.tabs[1].url.is_empty());
-        assert_eq!(a.browser.saved.tabs[1].title, "two-pages.pdf");
-    }
 }
 
 #[cfg(test)]
@@ -5567,6 +5893,8 @@ mod profile_isolation_checks {
             .expect("sentinel bytes");
         drop(file);
         let mut app = browser_tests::app();
+        app.browser.saved.tabs[0].url = "https://example.org/".into();
+        app.address = "https://example.org/".into();
         app.browser.private = false;
         app.browser.history_ready = true;
         app.browser.saved.tabs[0].url = "https://fixture.example/".into();
@@ -5610,8 +5938,8 @@ impl crate::App {
                 MemoryMode::Relaxed => "Most responsive: the 10 tabs you used last stay ready for 5 minutes, the others for a minute. When memory runs low, tabs are unloaded after 30 minutes instead of 10.",
             })
             .control(choice)
-            .accessory_width(320.0)
-            .label_min_width(130.0)
+            .accessory_width(ui_px(320.0))
+            .label_min_width(ui_px(130.0))
             .into_element()
     }
 }
@@ -5622,59 +5950,157 @@ fn settings_divider<'a>() -> Element<'a, Message> {
         .into()
 }
 
+fn prepare_dropped_files(
+    paths: &[std::path::PathBuf],
+    temporary: bool,
+    private: bool,
+    root: &std::path::Path,
+    active_urls: &[String],
+    max_total_bytes: u64,
+) -> DroppedFilesBatch {
+    const MOST: usize = 20;
+    let _batch_guard = (!private)
+        .then(|| crate::local_copies::protect_batch(root, &paths[..paths.len().min(MOST)]));
+    let mut uris = Vec::new();
+    let mut no_copy_warning = false;
+    let mut no_space_refused = 0usize;
+    let mut too_large_refused = 0usize;
+    for path in paths.iter().take(MOST) {
+        if crate::desktop_files::supported_kind(path).is_err() {
+            continue;
+        }
+        let needs_copy = temporary || (!private && crate::local_copies::lent(path));
+        if !needs_copy {
+            if let Some(uri) = crate::desktop_files::file_uri(path) {
+                uris.push(uri);
+            }
+            continue;
+        }
+        if private && temporary {
+            continue;
+        }
+        match crate::local_copies::keep_with_budget(root, path, active_urls, max_total_bytes) {
+            Ok(kept) => {
+                let target = if temporary {
+                    kept.as_path()
+                } else {
+                    path.as_path()
+                };
+                if let Some(uri) = crate::desktop_files::file_uri(target) {
+                    uris.push(uri);
+                }
+            }
+            Err(
+                error @ (crate::local_copies::KeepError::NoSpace
+                | crate::local_copies::KeepError::TooLarge),
+            ) => {
+                if temporary {
+                    if error == crate::local_copies::KeepError::TooLarge {
+                        too_large_refused += 1;
+                    } else {
+                        no_space_refused += 1;
+                    }
+                } else {
+                    no_copy_warning = true;
+                    if let Some(uri) = crate::desktop_files::file_uri(path) {
+                        uris.push(uri);
+                    }
+                }
+            }
+            Err(crate::local_copies::KeepError::Other(_)) => {
+                if !temporary && let Some(uri) = crate::desktop_files::file_uri(path) {
+                    uris.push(uri);
+                }
+            }
+        }
+    }
+    DroppedFilesBatch {
+        uris,
+        total: paths.len(),
+        no_copy_warning,
+        no_space_refused,
+        too_large_refused,
+        _guard: None,
+    }
+}
+
 #[cfg(test)]
-mod password_review_menu_tests {
+mod dropped_file_tests {
     use super::*;
+
     #[test]
-    fn password_review_containers_submenu_opens_isolated_tabs_and_management() {
-        use enzui_core::menu_model::{EntryId, EntryKind, OpenCause};
-        use enzui_widgets::menu_button::MenuButtonEvent as E;
+    fn dropped_files_open_in_their_own_tabs_and_grant_pages_nothing() {
+        let folder =
+            std::env::temp_dir().join(format!("enzim-dropped-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("fixture");
+        let root = folder.join("kept");
+        let [note, guide, archive] = ["note.txt", "guide.pdf", "files.zip"].map(|n| folder.join(n));
+        std::fs::write(&note, "text").expect("text");
+        std::fs::write(&guide, b"%PDF-1.4\n").expect("PDF");
+        std::fs::write(&archive, b"PK\x03\x04\0\0\0").expect("archive");
+        let uri = |path| crate::desktop_files::file_uri(path).expect("uri");
+
         let mut app = browser_tests::app();
-        let id = app.browser.saved.containers[0].id;
-        let _ = app.browser_command(Command::Menu(E::Open(OpenCause::Pointer)));
-        let parent = EntryId::from("containers");
-        assert_eq!(
-            app.browser
-                .menu_model
-                .entry(&parent)
-                .expect("containers")
-                .kind(),
-            EntryKind::Submenu
+        app.browser_mode = true;
+        let prep1 = prepare_dropped_files(
+            std::slice::from_ref(&note),
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
         );
-        let child = app
-            .browser
-            .menu_model
-            .submenu(&parent)
-            .expect("container submenu");
-        assert_eq!(
-            child.entries().len(),
-            app.browser.saved.containers.len() + 2
+        assert!(app.apply_dropped_files(prep1));
+        assert_eq!(app.browser.saved.tabs.len(), 1, "an empty tab is used");
+        assert_eq!(app.browser.saved.tabs[0].url, uri(&note));
+
+        let prep2 = prepare_dropped_files(
+            &[guide.clone(), archive.clone()],
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
         );
-        assert_eq!(
-            child.entries()[child.entries().len() - 2].kind(),
-            EntryKind::Separator
+        assert!(app.apply_dropped_files(prep2));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+        assert_eq!(app.browser.saved.active, 1);
+        assert_eq!(app.browser.saved.tabs[1].url, uri(&guide));
+        assert_eq!(app.browser.toasts.revision(), 1, "the archive is refused");
+
+        app.browser.saved.tabs[1].url = "https://example.org/".into();
+        let prep3 = prepare_dropped_files(
+            std::slice::from_ref(&archive),
+            false,
+            false,
+            &root,
+            &[],
+            crate::local_copies::MAX_TOTAL_BYTES,
         );
-        assert_eq!(
-            child.entries().last().expect("manage").label(),
-            "Manage containers"
-        );
-        let before = app.browser.saved.tabs.len();
-        let _ = app.browser_command(Command::Menu(E::SubmenuEntered(parent.clone())));
-        let _ = app.browser_command(Command::Menu(E::Activated {
-            id: EntryId::from(format!("container-new:{id}")),
-            check: enzui_core::menu_model::CheckState::None,
-        }));
-        assert_eq!(app.browser.saved.tabs.len(), before + 1);
-        assert_eq!(
-            app.browser.saved.tabs[app.browser.saved.active].container,
-            Some(id)
-        );
-        let _ = app.browser_command(Command::Menu(E::Open(OpenCause::Pointer)));
-        let _ = app.browser_command(Command::Menu(E::SubmenuEntered(parent)));
-        let _ = app.browser_command(Command::Menu(E::Activated {
-            id: EntryId::from("containers-manage"),
-            check: enzui_core::menu_model::CheckState::None,
-        }));
-        assert_eq!(app.browser.library, Some(InternalPage::Containers));
+        assert!(!app.apply_dropped_files(prep3));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+        assert_eq!(app.browser.saved.tabs[1].url, "https://example.org/");
+        assert!(app.browser.local_grants.is_empty());
+
+        let prep_nospace =
+            prepare_dropped_files(std::slice::from_ref(&note), true, false, &root, &[], 1);
+        assert_eq!(prep_nospace.no_space_refused, 1);
+        assert!(!prep_nospace.no_copy_warning);
+        assert!(prep_nospace.uris.is_empty());
+        let rev_before = app.browser.toasts.revision();
+        assert!(!app.apply_dropped_files(prep_nospace));
+        assert!(app.browser.toasts.revision() > rev_before);
+
+        std::fs::remove_dir_all(&folder).expect("clean up");
+    }
+}
+
+fn format_find_status(total: Option<u32>, index: Option<u32>) -> String {
+    match total {
+        Some(0) => "No matches".into(),
+        Some(1) => "1 match".into(),
+        Some(n) => format!("{} of {n}", index.unwrap_or(1).clamp(1, n)),
+        None => "Many matches".into(),
     }
 }

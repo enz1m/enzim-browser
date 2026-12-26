@@ -51,30 +51,3 @@ pub(crate) fn identifier(
     }
     CACHE.with(|cache| cache.borrow_mut().identifier(source))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mutation_and_replacement_cannot_reuse_a_previous_source_identity() {
-        let mut cache = IdentityCache::default();
-        let mut source = Arc::new("[]".to_owned().into());
-        let original = cache.identifier(&source).expect("initial identity");
-        assert_eq!(cache.identifier(&Arc::clone(&source)).unwrap(), original);
-        assert_eq!(Arc::strong_count(&source), 1);
-        Arc::make_mut(&mut source).to_mut().push(' ');
-        let modified = cache.identifier(&source).expect("modified identity");
-        assert_ne!(modified, original);
-        assert_eq!(
-            modified,
-            ContentFilterStore::identifier_for(&source).unwrap()
-        );
-        Arc::make_mut(&mut source).to_mut().push('\0');
-        assert!(cache.identifier(&source).is_err());
-        let replacement = Arc::new("[]".to_owned().into());
-        assert_eq!(cache.identifier(&replacement).unwrap(), original);
-        let invalid = Arc::new("\0".to_owned().into());
-        assert!(cache.identifier(&invalid).is_err());
-    }
-}

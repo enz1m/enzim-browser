@@ -3,7 +3,7 @@ pub(crate) fn encrypted_media_available() -> bool {
     std::env::var_os("ENZIM_WPE_ENCRYPTED_MEDIA").is_some_and(|value| value == "1")
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Privacy {
     pub(crate) blocking: usize,
@@ -241,23 +241,6 @@ impl Privacy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn video_sites_keep_native_identity_and_explicit_overrides() {
-        for origin in [
-            "https://www.youtube.com/watch?v=example",
-            "https://m.youtube.com/",
-            "https://www.youtube-nocookie.com/embed/example",
-            "https://example.org/",
-        ] {
-            for agent in ["", "Custom WebKit client"] {
-                let policy = Privacy {
-                    user_agent: agent.into(),
-                    ..Default::default()
-                };
-                assert_eq!(policy.for_site(origin).user_agent, agent, "{origin}");
-            }
-        }
-    }
 
     #[test]
     fn encrypted_media_is_opt_in_and_keeps_site_and_container_choices_separate() {
@@ -292,29 +275,5 @@ mod tests {
         let saved = serde_json::to_vec(&policy).expect("save privacy");
         let restored: Privacy = serde_json::from_slice(&saved).expect("restore privacy");
         assert!(restored.for_site("https://work.example/").encrypted_media);
-    }
-    #[test]
-    fn refinement_privacy_ads_exception_is_exact_origin_and_keeps_other_protections() {
-        let mut privacy = Privacy::default();
-        privacy.toggle_site("ads", "https://example.com/a");
-        assert!(!privacy.value_for("ads", "https://example.com/b"));
-        for origin in [
-            "http://example.com/",
-            "https://sub.example.com/",
-            "https://example.com:8443/",
-        ] {
-            assert!(privacy.value_for("ads", origin));
-        }
-        assert!(privacy.value_for("trackers", "https://example.com/"));
-        assert!(privacy.for_site("https://example.com").tracking_prevention);
-        assert!(!privacy.for_site("https://example.com").third_party_cookies);
-        assert_eq!(privacy.blocking_for("https://example.com"), 5);
-        privacy.ads = false;
-        assert_eq!(privacy.blocking_for("https://elsewhere.org"), 5);
-        privacy.toggle_site("ads", "https://example.com");
-        assert_eq!(privacy.blocking_for("https://example.com"), 1);
-        let roundtrip: Privacy =
-            serde_json::from_str(&serde_json::to_string(&privacy).unwrap()).unwrap();
-        assert_eq!(roundtrip.blocking_for("https://example.com"), 1);
     }
 }

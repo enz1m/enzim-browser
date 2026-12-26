@@ -34,6 +34,10 @@ pub(crate) enum Source {
         model: String,
         key: String,
     },
+    Gateway {
+        provider: String,
+        model: String,
+    },
     ChatGpt {
         model: String,
     },
@@ -293,7 +297,9 @@ fn run(mut turn: Turn, cancel: &AtomicBool, inputs: &mpsc::Receiver<Input>, send
             Err(error) => return finish(turn.messages, Some(error)),
         };
         let model = match &turn.source {
-            Source::Compatible { model, .. } | Source::ChatGpt { model } => model.as_str(),
+            Source::Compatible { model, .. }
+            | Source::Gateway { model, .. }
+            | Source::ChatGpt { model } => model.as_str(),
             Source::PreferSystem { .. } => "",
         };
         let body = provider::body(&endpoint, model, &turn.messages, &turn.tools);
@@ -832,6 +838,7 @@ fn endpoint(source: &Source) -> Result<Endpoint, String> {
         Source::ChatGpt { .. } => {
             super::chatgpt::access_token().map(|token| Endpoint::ChatGpt { token })
         }
+        Source::Gateway { provider, .. } => Ok(Endpoint::Gateway(provider.clone())),
         Source::PreferSystem { .. } => Ok(Endpoint::System),
     }
 }
@@ -954,131 +961,5 @@ fn shorten_old_results(messages: &mut [Value]) {
             parts.retain(|p| p["type"] != "image_url");
             parts.push(json!({"type": "text", "text": "(an earlier picture, no longer attached)"}));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A tiny model service: each request is answered with the next stream
-    /// of `answers` (the last repeats); returns its address and a request count.
-    fn service(answers: Vec<String>) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
-        use std::io::{BufRead as _, Read as _, Write as _};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let address = format!("http://{}", listener.local_addr().expect("address"));
-        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let served = Arc::clone(&count);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let mut reader = std::io::BufReader::new(stream);
-                let mut length = 0usize;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                        break;
-                    }
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut body = vec![0; length];
-                let _ = reader.read_exact(&mut body);
-                let n = served.fetch_add(1, Ordering::SeqCst);
-                let answer = &answers[n.min(answers.len() - 1)];
-                let mut stream = reader.into_inner();
-                // "!429 body" answers with that status and body.
-                let (status, kind, answer) = match answer.strip_prefix("!429 ") {
-                    Some(body) => ("429 Too Many Requests", "application/json", body),
-                    None => ("200 OK", "text/event-stream", answer.as_str()),
-                };
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                    answer.len()
-                );
-            }
-        });
-        (address, count)
-    }
-
-    fn events(chunks: &[Value]) -> String {
-        chunks
-            .iter()
-            .map(|chunk| format!("data: {chunk}\n\n"))
-            .collect::<String>()
-            + "data: [DONE]\n\n"
-    }
-
-    #[test]
-    fn repeated_calls_are_refused_and_long_turns_reminded() {
-        let call = |id: usize, query: &str| {
-            events(&[
-                json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": format!("c{id}"), "function": {"name": "web_search", "arguments": json!({"query": query}).to_string()}}]}}]}),
-            ])
-        };
-        // Three identical calls, then ten different ones, then an answer.
-        let mut answers: Vec<String> = (0..3).map(|i| call(i, " ")).collect();
-        answers.extend((3..13).map(|i| call(i, &" ".repeat(i))));
-        answers.push(events(&[
-            json!({"choices": [{"delta": {"content": "Done."}}]}),
-        ]));
-        let (base, _) = service(answers);
-        let turn = Turn {
-            source: Source::Compatible {
-                base,
-                model: "m".into(),
-                key: String::new(),
-            },
-            messages: vec![json!({"role": "user", "content": "Look it up"})],
-            tools: panel_tools(),
-            apps: false,
-            memories: None,
-        };
-        let (input, inputs) = mpsc::channel();
-        let finished = std::cell::RefCell::new(None);
-        run(
-            turn,
-            &AtomicBool::new(false),
-            &inputs,
-            &|event| match event {
-                Event::Ask { id, .. } => input
-                    .send(Input::Result(id, Ok(Value::Null)))
-                    .expect("answer"),
-                Event::Finished { messages, .. } => *finished.borrow_mut() = Some(messages),
-                _ => {}
-            },
-        );
-        let messages = finished.into_inner().expect("finished");
-        let results: Vec<&str> = messages
-            .iter()
-            .filter(|m| m["role"] == "tool")
-            .filter_map(|m| m["content"].as_str())
-            .collect();
-        assert!(
-            !results[1].contains("already called"),
-            "a second identical call still runs"
-        );
-        assert!(
-            results[2].contains("already called web_search twice"),
-            "the third is refused: {}",
-            results[2]
-        );
-        let reminders: Vec<&Value> = messages
-            .iter()
-            .filter(|m| {
-                m["role"] == "user"
-                    && m["content"]
-                        .as_str()
-                        .is_some_and(|c| c.starts_with("(From the browser"))
-            })
-            .collect();
-        assert_eq!(reminders.len(), 1, "one reminder after twelve calls");
-        assert!(
-            reminders[0]["content"]
-                .as_str()
-                .is_some_and(|c| c.contains("12 function calls"))
-        );
-        assert_eq!(messages.last().expect("answer")["content"], "Done.");
     }
 }

@@ -1,6 +1,6 @@
 # Appearance
 
-![Dark rose grain frame and vertical tabs](screenshots/grain.webp)
+![Dark rose grain frame and vertical tabs](screenshots/grain.png)
 
 The palette button beside Bookmarks, History and Containers opens the
 Appearance popup. It is also **Appearance** in the browser menu and

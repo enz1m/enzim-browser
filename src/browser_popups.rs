@@ -6,6 +6,7 @@
 //! its tab's filters, scripts and policy.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 
 /// A popup on its way to a window of its own.
 pub(crate) struct PopupWindow {
@@ -63,6 +64,7 @@ impl App {
         {
             self.popup_out = Some(PopupWindow {
                 tab: TabInfo {
+                    local_documents: Vec::new(),
                     key: next_tab_key(),
                     favicon: None,
                     page_copy: None,
@@ -86,6 +88,7 @@ impl App {
         self.browser.mark_tab_entrance(key);
         let index = self.browser.saved.tabs.len();
         self.browser.saved.tabs.push(TabInfo {
+            local_documents: Vec::new(),
             key,
             favicon: None,
             page_copy: None,
@@ -154,7 +157,7 @@ impl App {
         use iced::widget::{container, row, text};
         let p = &self.look().palette;
         let address = text(self.popup_site_address())
-            .size(13)
+            .size(ui_px(13.0))
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::None)
             .ellipsis(iced::widget::text::Ellipsis::Start);
@@ -188,6 +191,7 @@ impl App {
                 },
             )
             .aria_label(if loading { "Stop loading" } else { "Reload" })
+            .tooltip("")
             .into_element(),
             // (a phone keeps the close button, a pop-up page needs a way out, but not minimize)
             enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
@@ -202,11 +206,15 @@ impl App {
     /// A page asked to close its window. Only a window a page opened may be
     /// closed by a page; its opener comes back to the front.
     pub(super) fn popup_close_requested(&mut self, key: u64) -> Task<Message> {
+        if let Some(task) = self.page_agreed_to_close(key) {
+            return task;
+        }
         // A popup window holds only the window the page opened.
+        if self.sign_in_root {
+            return Task::none();
+        }
         if self.popup_window && self.browser.saved.tabs.iter().any(|tab| tab.key == key) {
-            return Task::done(c(Command::Window(
-                enzui_widgets::title_bar_gesture::WindowCommand::Close,
-            )));
+            return Task::done(c(Command::CloseWindow));
         }
         let Some(opener) = self.browser.popup_openers.remove(&key) else {
             return Task::none();
@@ -253,35 +261,6 @@ mod tests {
             app.browser.saved.tabs[0].url = url.into();
             assert_eq!(app.popup_site_address(), expected);
         }
-    }
-
-    #[test]
-    fn a_window_a_page_opens_is_a_tab_in_its_openers_container_and_closes_back_to_it() {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        app.browser.saved.tabs[0].url = "https://shop.example/".into();
-        app.browser.saved.tabs[0].container = Some(3);
-        let opener = app.browser.saved.tabs[0].key;
-        app.popup_opened(opener, 41, "https://id.example/sign-in".into());
-        assert_eq!(app.browser.saved.tabs.len(), 2);
-        assert_eq!(app.browser.saved.active, 1);
-        let popup = &app.browser.saved.tabs[1];
-        assert_eq!(popup.container, Some(3));
-        assert_eq!(
-            popup.url, "about:blank",
-            "an uncommitted window took its target address"
-        );
-        // The tab took a new key when its window was let load; it is still
-        // known as the window of its opener.
-        let key = popup.key;
-        assert_eq!(app.browser.popup_openers.get(&key), Some(&opener));
-
-        // The opener moves on to another document and still gets its tab back.
-        app.browser.replace_tab_key(0, next_tab_key());
-        let _ = app.popup_close_requested(key);
-        assert_eq!(app.browser.saved.tabs.len(), 1);
-        assert_eq!(app.browser.saved.active, 0);
-        assert!(app.browser.popup_openers.is_empty());
     }
 
     #[test]

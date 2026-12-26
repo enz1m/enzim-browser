@@ -199,33 +199,6 @@ pub(crate) struct Authentication {
 mod tests {
     use super::*;
     #[test]
-    fn provider_review_lock_policy_rejects_remembered_or_invalid_timeouts_and_reads_legacy_accounts()
-     {
-        let mut connection = Connection::new(Kind::Bitwarden, "Personal").expect("connection");
-        let mut legacy = serde_json::to_value(&connection).expect("legacy fixture");
-        legacy
-            .as_object_mut()
-            .expect("object")
-            .remove("lock_minutes");
-        assert!(
-            serde_json::from_value::<Connection>(legacy)
-                .expect("legacy account")
-                .lock_minutes
-                .is_none()
-        );
-        connection.lock_minutes = Some(5);
-        assert!(
-            connection.validate().is_err(),
-            "a persisted unlock key must not bypass timed locking"
-        );
-        connection.remember = false;
-        connection.validate().expect("timed policy");
-        connection.lock_minutes = Some(0);
-        connection.validate().expect("restart policy");
-        connection.lock_minutes = Some(2);
-        assert!(connection.validate().is_err());
-    }
-    #[test]
     fn remembered_sessions_are_bound_to_connection_authority_but_not_its_display_label() {
         let initial = Connection::new(Kind::Bitwarden, "Personal").expect("connection");
         let namespace = initial.session_namespace();

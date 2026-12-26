@@ -72,6 +72,16 @@ impl Range {
 /// Browser starts, as other browsers do.
 pub(crate) const KEEP_MS: i64 = 90 * 86_400_000;
 
+/// Whether a visit's title or address holds every word of `?1`, a JSON array
+/// from [`search_words`]. Listing, counting and clearing share it, so clearing
+/// removes exactly the visits that are listed.
+const MATCHES: &str =
+    "NOT EXISTS(SELECT 1 FROM json_each(?1) AS word WHERE instr(visits.search,word.value)=0)";
+
+fn search_words(filter: &str) -> String {
+    serde_json::json!(filter.to_lowercase().split_whitespace().collect::<Vec<_>>()).to_string()
+}
+
 pub(crate) struct Store {
     db: Result<Connection, String>,
 }
@@ -272,8 +282,8 @@ impl Store {
             )
         } else {
             db.query_row(
-                "SELECT COUNT(*) FROM visits WHERE instr(search,?1)>0 AND visited_at>=?2",
-                params![filter.to_lowercase(), start],
+                &format!("SELECT COUNT(*) FROM visits WHERE {MATCHES} AND visited_at>=?2"),
+                params![search_words(filter), start],
                 |r| r.get(0),
             )
         }
@@ -289,14 +299,9 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Visit>, String> {
-        let mut stmt=self.connection()?.prepare("SELECT id,url,title,visited_at,container FROM visits WHERE instr(search,?1)>0 AND visited_at>=?2 ORDER BY visited_at DESC,id DESC LIMIT ?3 OFFSET ?4").map_err(|e|e.to_string())?;
+        let mut stmt=self.connection()?.prepare(&format!("SELECT id,url,title,visited_at,container FROM visits WHERE {MATCHES} AND visited_at>=?2 ORDER BY visited_at DESC,id DESC LIMIT ?3 OFFSET ?4")).map_err(|e|e.to_string())?;
         stmt.query_map(
-            params![
-                filter.trim().to_lowercase(),
-                start,
-                limit.min(10000),
-                offset
-            ],
+            params![search_words(filter), start, limit.min(10000), offset],
             |r| {
                 let c: Option<String> = r.get(4)?;
                 Ok(Visit {
@@ -328,8 +333,8 @@ impl Store {
     pub(crate) fn clear(&self, filter: &str, start: i64) -> Result<usize, String> {
         self.connection()?
             .execute(
-                "DELETE FROM visits WHERE instr(search,?1)>0 AND visited_at>=?2",
-                params![filter.trim().to_lowercase(), start],
+                &format!("DELETE FROM visits WHERE {MATCHES} AND visited_at>=?2"),
+                params![search_words(filter), start],
             )
             .map_err(|e| e.to_string())
     }
@@ -463,6 +468,20 @@ mod tests {
         assert_eq!(remaining.len(), 2);
         assert!(remaining.iter().any(|v| v.title == "Rust old"));
         assert!(remaining.iter().any(|v| v.title == "Other today"));
+    }
+    #[test]
+    fn history_search_finds_every_word_in_any_order_and_clears_only_those() {
+        let store = Store::open(None);
+        for (title, url) in [
+            ("Garden shop", "https://example.com/permissions"),
+            ("Garden shop", "https://example.com/opening-hours"),
+        ] {
+            store.record(&visit(title, url, 100, None)).expect("record");
+        }
+        assert_eq!(store.count("perm  SHOP", 0), Ok(1));
+        assert_eq!(store.query("perm  SHOP", 0).expect("query").len(), 1);
+        assert_eq!(store.clear("perm  SHOP", 0), Ok(1));
+        assert_eq!(store.count("", 0), Ok(1));
     }
     #[test]
     fn history_literal_unicode_search_and_row_deletion_preserve_other_visits() {

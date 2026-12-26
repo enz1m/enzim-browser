@@ -15,20 +15,46 @@
   <url type="bugtracker">https://github.com/enz1m/enzim-browser/issues</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/sidebar.webp</image>
-      <caption>Vertical tabs and favicon groups</caption>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/window-light.png</image>
+      <caption>Vertical tabs beside a web page</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/top-tabs.webp</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/window-dark.png</image>
+      <caption>Browser in dark mode</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/top-tabs.png</image>
       <caption>Horizontal tabs</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/v0.1.1/docs/screenshots/privacy.webp</image>
+      <image>https://raw.githubusercontent.com/enz1m/enzim-browser/5cce66eb1b36a432b6dd149437d1558fd1fac580/docs/screenshots/privacy.png</image>
       <caption>Per-site privacy controls</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.59" date="2026-12-25">
+      <description><p>Web pages run on an updated engine with newer media and network libraries. A password shown while you edit a login can't be copied or dragged out of its field. Every text field opens the same menu on a right click.</p></description>
+    </release>
+    <release version="0.1.58" date="2026-12-23">
+      <description><p>The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on. The New tab dialog, address suggestions and saved login list are as tall as their contents.</p></description>
+    </release>
+    <release version="0.1.57" date="2026-12-23">
+      <description><p>Pages on your own network that keep a live connection, such as T3 Code, work again. Dialogs, such as the one for deleting a container, are as tall as their contents. Pages start faster with ad blocking on, and long YouTube sessions no longer make videos wait before they start. Newer ad and tracker filter lists. Other programs on the computer can open a small temporary window for a sign-in. It keeps nothing after it closes.</p></description>
+    </release>
+    <release version="0.1.56" date="2026-12-23">
+      <description><p>Import bookmarks from a file. A website's request for a permission appears under the address, also for sites shown inside a page. Browser asks before closing a page with unsaved work, and before closing the window while a file is still downloading. Search your history with words in any order. Drop a file on the window to open it. Finished downloads that could not be saved are kept so you can try again. Clear message when a website address was not found. Everything in the app grows with the text size you choose in Settings. Menus are calmer and wide enough for their text, and tooltips appear only where an icon needs explaining. The new texts are available in all supported languages.</p></description>
+    </release>
+    <release version="0.1.55" date="2026-12-22">
+      <description><p>Find in page shows which match you are on and highlights it. The Downloads button and the appearance menu open and close reliably. The menu is wider, and selected settings are easier to see.</p></description>
+    </release>
+    <release version="0.1.54" date="2026-12-20"><description><p>Open About in Settings to see the app version, licence, website and source code.</p></description></release>
+    <release version="0.1.53" date="2026-12-20"><description><p>Clear page searches and filters with the new clear button or Escape.</p></description></release>
+    <release version="0.1.52" date="2026-12-20"><description><p>Follow desktop appearance on web pages, improve web font matching and use ChatGPT or enzimOS models in Assistant.</p></description></release>
+    <release version="0.1.51" date="2026-12-20"><description><p>Use Grain at 3% intensity by default when no frame style is saved.</p></description></release>
+    <release version="0.1.50" date="2026-12-18"><description><p>Use the UI font for Settings buttons, extension actions and spelling languages when the desktop font is unavailable.</p></description></release>
+    <release version="0.1.49" date="2026-12-18"><description><p>Launch at a Settings section, see the selected search result highlighted and find extension actions above a separate footer.</p></description></release>
+    <release version="0.1.47" date="2026-12-18"><description><p>Search in Settings, a clearer extensions button, and extensions that are on once added.</p></description></release>
     <release version="0.1.46" date="2026-12-16"><description><p>Pages receive the physical key code (KeyboardEvent.code) for keyboard input.</p></description></release>
     <release version="0.1.45" date="2026-12-16"><description><p>Screen readers can now see and read the app.</p></description></release>
     <release version="0.1.44" date="2026-12-16"><description><p>Integration with the desktop uses the dev.enzim service names.</p></description></release>

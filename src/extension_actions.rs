@@ -907,7 +907,7 @@ fn controls(
                             let text = if auto.is_some() {
                                 "Auto-skip on"
                             } else {
-                                "Ask first"
+                                "Showing segments"
                             };
                             if state.segments.is_empty() {
                                 rows.push(spotlight(

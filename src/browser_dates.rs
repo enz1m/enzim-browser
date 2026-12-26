@@ -5,6 +5,7 @@
 use super::*;
 use enzui_core::calendar_nav::MonthController;
 use enzui_core::civil_date::{Date, DateBounds, Weekday};
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::calendar::CalendarEvent;
 use iced::widget::{column, container, text};
 
@@ -299,7 +300,7 @@ impl App {
                 let (hover, ink) = (p.surface_hover, p.text);
                 let chosen = now.is_some_and(|now| now / 30 * 30 == minutes);
                 times = times.push(
-                    iced::widget::button(text(time_value(minutes)).size(13))
+                    iced::widget::button(text(time_value(minutes)).size(ui_px(13.0)))
                         .on_press(c(Command::Date(DateCommand::Time(minutes))))
                         .width(Length::Fill)
                         .padding([5, 10])

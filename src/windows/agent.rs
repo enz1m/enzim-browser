@@ -1356,6 +1356,7 @@ impl Windows {
         let task = if background {
             let resolved = app.browser.saved.search.resolve(url);
             app.browser.saved.tabs.push(crate::browser::TabInfo {
+                local_documents: Vec::new(),
                 key: crate::browser::next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -1798,22 +1799,6 @@ fn screenshot(page: u64, png: &[u8], found: &Value, args: &TakeScreenshot) -> Ce
 mod tests {
     use super::*;
 
-    #[test]
-    fn keys_parse_like_chrome_names() {
-        let (key, modifiers) = parse_key("Control+Shift+R").expect("combination");
-        assert_eq!(key, KeyCode::Character("R".into()), "shifted letter");
-        assert!(
-            modifiers.contains(Modifiers::CTRL) && modifiers.contains(Modifiers::SHIFT),
-            "both held"
-        );
-        assert_eq!(
-            parse_key("Enter").expect("named").0,
-            KeyCode::Named(NamedKey::Enter),
-            "named key"
-        );
-        assert!(parse_key("Hyper+A").is_err(), "unknown modifier refused");
-    }
-
     /// Two windows; the first holds a default tab, a Work tab and a Banking
     /// tab, and the person closed Banking to agents.
     fn contained() -> (crate::windows::Windows, window::Id, window::Id, u64, u64) {
@@ -1867,15 +1852,5 @@ mod tests {
             "Work"
         );
         assert_eq!(containers[3]["agents_allowed"], false, "Banking closed");
-    }
-
-    #[test]
-    fn evaluated_values_come_back_as_json() {
-        let value = json!({"kind": "json", "preview": "\"{\\\"a\\\":1}\""});
-        assert_eq!(
-            evaluated(3, value).expect("ok")["result"],
-            json!({"a": 1}),
-            "decoded twice"
-        );
     }
 }

@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 impl App {
@@ -21,17 +22,23 @@ impl App {
         )
         .selected_index(Some(mode))
         .on_select_index(|index| c(Command::Startup(index)))
-        .aria_label("On startup")
+        .aria_label(crate::i18n::tr("browser-on-startup"))
         .id_prefix("settings-startup")
-        .width(260)
+        .width(ui_px(260.0))
         .into_element();
         let mut body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("On startup")
-                .icon("power")
-                .subtitle("Choose what opens when the browser restarts.")
-                .control(select)
-                .accessory_width(280.)
-                .into_element()
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "On startup",
+                enzui_widgets::preferences_row::enz_preferences_row("On startup")
+                    .icon("power")
+                    .subtitle(crate::i18n::tr(
+                        "browser-choose-what-opens-when-the-browser-restarts"
+                    ))
+                    .control(select)
+                    .accessory_width(ui_px(280.0))
+                    .into_element()
+            )
         ]
         .spacing(8);
         if mode == 2 {
@@ -42,14 +49,16 @@ impl App {
                     &self.browser.saved.startup_page,
                     |value| c(Command::StartupPage(value)),
                 )
-                .aria_label("Startup page address")
+                .aria_label(crate::i18n::tr("browser-startup-page-address"))
                 .into_element(),
             );
             if crate::startup::page_url(&self.browser.saved.startup_page).is_none() {
                 body = body.push(
-                    text("Enter a valid website address. An empty new tab opens until one is set.")
-                        .size(12)
-                        .color(palette(&self.theme()).text_muted),
+                    text(crate::i18n::tr(
+                        "browser-enter-a-valid-website-address-an-empty-new-tab-o",
+                    ))
+                    .size(ui_px(12.0))
+                    .color(palette(&self.theme()).text_muted),
                 );
             }
         }
@@ -69,33 +78,56 @@ impl App {
             |_| c(Command::SelectEngine(0)),
         )
         .id_prefix("settings-search-engine")
-        .aria_label("Default search engine")
+        .aria_label(crate::i18n::tr("browser-default-search-engine"))
         .selected_index(index)
         .on_select_index(|i| c(Command::SelectEngine(i)))
-        .width(190)
+        .width(ui_px(190.0))
         .into_element();
         let mut body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("Search engine")
-                .icon("search")
-                .control(selector)
-                .accessory_width(190.0)
-                .into_element(),
-            enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
-                .icon("message-circle")
-                .subtitle("Send search text to your search provider for suggestions, where supported. Off in private windows.")
-                .switch(self.browser.saved.search.suggestions, |value| c(Command::SearchSuggestionsEnabled(value)))
-                .into_element(),
-            container(row![Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button("Add custom engine", c(Command::ToggleEngineEditor))
-                    .icon("plus").kind(enzui_widgets::button::ButtonKind::Quiet)
-                    .width(Length::Shrink).into_element()
-            ]).padding([0, 12])
-        ].spacing(8).width(Length::Fill);
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "Search engine",
+                enzui_widgets::preferences_row::enz_preferences_row("Search engine")
+                    .icon("search")
+                    .control(selector)
+                    .accessory_width(ui_px(190.0))
+                    .into_element()
+            ),
+            self.settings_row(
+                crate::browser::settings_search::Section::Browsing,
+                "Search suggestions",
+                enzui_widgets::preferences_row::enz_preferences_row("Search suggestions")
+                    .icon("message-circle")
+                    .subtitle(crate::i18n::tr(
+                        "browser-send-search-text-to-your-search-provider-for-sug"
+                    ))
+                    .switch(self.browser.saved.search.suggestions, |value| c(
+                        Command::SearchSuggestionsEnabled(value)
+                    ))
+                    .into_element()
+            ),
+            container(row![
+                Space::new().width(Length::Fill),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-add-custom-engine"),
+                    c(Command::ToggleEngineEditor)
+                )
+                .icon("plus")
+                .kind(enzui_widgets::button::ButtonKind::Quiet)
+                .width(Length::Shrink)
+                .into_element()
+            ])
+            .padding([0, 12])
+        ]
+        .spacing(8)
+        .width(Length::Fill);
         for engine in &self.browser.saved.search.custom {
             body = body.push(
                 container(
                     row![
-                        text(engine.name.clone()).size(13).width(Length::Fill),
+                        text(engine.name.clone())
+                            .size(ui_px(13.0))
+                            .width(Length::Fill),
                         ink_icon(
                             "trash-2",
                             "Remove search engine",
@@ -128,12 +160,12 @@ impl App {
                 "engine-template"
             ),
             text("Example: https://example.com/search?q={query}")
-                .size(12)
+                .size(ui_px(12.0))
                 .color(palette(&self.theme()).text_muted),
         ]
         .spacing(12);
         if !self.browser.engine_error.is_empty() {
-            form = form.push(text(&self.browser.engine_error).size(13));
+            form = form.push(text(&self.browser.engine_error).size(ui_px(13.0)));
         }
         form = form.push(
             row![
@@ -143,8 +175,7 @@ impl App {
             ]
             .spacing(8),
         );
-        container(form)
-            .padding(20)
+        container(dialog_body(form, 20.0))
             .width((self.browser.viewport.width - 32.).min(480.))
             .style(|theme| {
                 let p = palette(theme);

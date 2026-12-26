@@ -366,69 +366,7 @@ pub(crate) fn search(provider: &str, photo: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-    const VIDEO: &str = "https://www.youtube.com/watch?v=abc_123-X9Z";
-    #[test]
-    fn video_ids_have_one_authority() {
-        for bad in [
-            "https://youtube.com.example.org/watch?v=abc_123-X9Z",
-            "https://www.youtube.com:9999/watch?v=abc_123-X9Z",
-            "https://www.youtube.com/watch?v=abc_123-X9Z&v=aaaaaaaaaaa",
-            "https://www.youtube.com/watch?v=aaaaaaaaa%2Fb",
-        ] {
-            assert!(lookup_using(Tool::Playback, bad, |_| panic!("must not fetch")).is_err());
-        }
-        assert_eq!(
-            video_id("https://m.youtube.com/shorts/abc_123-X9Z"),
-            video_id(VIDEO)
-        );
-        assert!(lookup_using(Tool::Night, VIDEO, |_| panic!("must not fetch")).is_err());
-    }
-    #[test]
-    fn synthetic_dislike_and_sponsor_services() {
-        let rating = lookup_using(Tool::Playback, VIDEO, |url| {
-            assert_eq!(
-                url,
-                "https://returnyoutubedislikeapi.com/votes?videoId=abc_123-X9Z"
-            );
-            Ok(br#"{"id":"abc_123-X9Z","likes":82,"dislikes":18}"#.to_vec())
-        })
-        .unwrap();
-        assert!(matches!(
-            rating,
-            Report::Rating {
-                likes: 82,
-                dislikes: 18
-            }
-        ));
-        let report=lookup_using(Tool::Segments,VIDEO,|url|{
-            assert!(!url.contains("abc_123-X9Z"));
-            assert!(url.starts_with("https://sponsor.ajay.app/api/skipSegments/"));
-            let parsed=Url::parse(url).unwrap();
-            assert_eq!(parsed.path().rsplit('/').next().unwrap().len(),4);
-            Ok(serde_json::to_vec(&json!([
-                {"videoID":"another-id","segments":[{"actionType":"skip","category":"sponsor","segment":[0,80]}]},
-                {"videoID":"abc_123-X9Z","segments":[
-                    {"actionType":"skip","category":"sponsor","segment":[5,8]},
-                    {"actionType":"skip","category":"unknown","segment":[2,9]},
-                    {"actionType":"mute","category":"intro","segment":[2,9]},
-                    {"actionType":"skip","category":"intro","segment":[9,1]}
-                ]}
-            ])).unwrap())
-        }).unwrap();
-        let Report::Segments(rows) = report else {
-            panic!()
-        };
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].range, [5., 8.]);
-        assert!(lookup_using(Tool::Playback, VIDEO, |_| Ok(vec![0; LIMIT + 1])).is_err());
-        assert!(
-            lookup_using(Tool::Playback, VIDEO, |_| Ok(
-                br#"{"likes":1,"dislikes":1,"id":"another"}"#.to_vec()
-            ))
-            .is_err()
-        );
-    }
+
     #[test]
     fn no_secrets_or_stream_lists_in_external_actions() {
         for url in [

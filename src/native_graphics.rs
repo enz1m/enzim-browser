@@ -42,6 +42,11 @@ pub(crate) fn configure(display: &HeadlessDisplay) -> bool {
     })
 }
 
+/// Whether pages opened from now on are drawn without the GPU.
+pub(crate) fn software() -> bool {
+    MODE.with(|slot| slot.borrow().as_ref().is_some_and(|mode| mode.software))
+}
+
 pub(crate) fn fallback(display: &HeadlessDisplay, reason: &str) {
     display.use_software_compositing();
     MODE.with(|slot| {

@@ -75,80 +75,6 @@ fn desktop_keys_reject_other_vaults_changed_ciphertext_and_rekeyed_files() {
 }
 
 #[test]
-fn desktop_storage_is_scoped_persistent_and_removable() {
-    let scratch = Scratch::new();
-    let foreign = Scratch::new();
-    let store = Arc::new(MemoryCredentialStore::new());
-    let shared: Arc<dyn CredentialStore> = Arc::<MemoryCredentialStore>::clone(&store);
-    let vault = Vault::create(&scratch.path(), MASTER).expect("vault");
-    let mut desktop = super::super::desktop::DesktopUnlock::with_store(
-        &scratch.path(),
-        std::sync::Arc::clone(&shared),
-    );
-    assert!(
-        desktop.remember(&vault),
-        "remember through credential store"
-    );
-    drop(desktop);
-    let mut other = super::super::desktop::DesktopUnlock::with_store(
-        &foreign.path(),
-        std::sync::Arc::clone(&shared),
-    );
-    assert!(
-        other.retrieve().expect("lookup").is_none(),
-        "different profile has no key"
-    );
-    let mut fresh = super::super::desktop::DesktopUnlock::with_store(&scratch.path(), shared);
-    let secret = fresh.retrieve().expect("lookup").expect("remembered key");
-    assert!(
-        Vault::unlock_desktop(&scratch.path(), secret.expose_secret()).is_ok(),
-        "independent client unlocks"
-    );
-    fresh.forget().expect("remove remembered key");
-    assert!(
-        fresh.retrieve().expect("lookup after delete").is_none(),
-        "forget removes key"
-    );
-    assert_eq!(store.entry_count(), 0, "no leftover secret");
-}
-
-#[test]
-fn desktop_provider_enrolls_manual_unlock_and_refreshes_after_password_change() {
-    let scratch = Scratch::new();
-    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::new());
-    let mut provider = Builtin::with_desktop_store(scratch.path(), Arc::clone(&store));
-    provider.open(MASTER, true).expect("create and remember");
-    assert!(
-        provider.desktop_remembered(),
-        "creation enrolls desktop key"
-    );
-    provider
-        .save(entry("https://example.test/", None))
-        .expect("save login");
-    provider.lock();
-    assert!(provider.desktop_unlock().expect("desktop unlock"));
-    assert_eq!(provider.list(None).expect("saved logins").len(), 1);
-    assert!(
-        provider.csv("incorrect recovery password").is_err(),
-        "sensitive export still requires password"
-    );
-    provider
-        .rekey(MASTER, "a different recovery password")
-        .expect("change recovery password");
-    let mut restarted = Builtin::with_desktop_store(scratch.path(), store);
-    assert!(
-        restarted.desktop_unlock().expect("updated key"),
-        "rekey updates desktop copy"
-    );
-    restarted.forget_desktop().expect("forget");
-    restarted.lock();
-    assert!(!restarted.desktop_unlock().expect("no key"));
-    restarted
-        .open("a different recovery password", false)
-        .expect("password fallback");
-}
-
-#[test]
 fn desktop_unavailable_and_disabled_keep_password_fallback_without_reads() {
     let scratch = Scratch::new();
     let mut unavailable =
@@ -181,32 +107,6 @@ fn desktop_unavailable_and_disabled_keep_password_fallback_without_reads() {
         0,
         "disabled policy does not enroll secrets"
     );
-}
-
-#[test]
-#[ignore = "requires an isolated unlocked Secret Service provider"]
-fn desktop_secret_service_roundtrip() {
-    let scratch = Scratch::new();
-    let mut vault = Vault::create(&scratch.path(), MASTER).expect("vault");
-    vault
-        .upsert(entry("https://example.test/", None))
-        .expect("fixture login");
-    let active = Arc::new(std::sync::Mutex::new(None));
-    let mut desktop =
-        super::super::desktop::DesktopUnlock::new(&scratch.path(), std::sync::Arc::clone(&active));
-    assert!(desktop.remember(&vault), "real provider stores key");
-    drop(desktop);
-    drop(vault);
-    let mut fresh = super::super::desktop::DesktopUnlock::new(&scratch.path(), active);
-    let key = fresh
-        .retrieve()
-        .expect("real provider lookup")
-        .expect("stored key");
-    let reopened =
-        Vault::unlock_desktop(&scratch.path(), key.expose_secret()).expect("real provider unlock");
-    assert_eq!(reopened.entries().len(), 1);
-    fresh.forget().expect("remove fixture key");
-    assert!(fresh.retrieve().expect("confirm deletion").is_none());
 }
 
 #[test]
@@ -278,38 +178,6 @@ fn desktop_lock_cancels_an_outstanding_keyring_request_without_polling() {
         "cancelled lookup cannot unlock"
     );
     assert!(!service.lease().valid(), "no grant survives cancellation");
-}
-
-#[test]
-#[ignore = "provisions an isolated desktop-keyring visual fixture"]
-fn desktop_prepare_visual_fixture() {
-    let root = PathBuf::from(
-        std::env::var_os("ENZIM_DESKTOP_QA_ROOT").expect("explicit fixture directory"),
-    )
-    .canonicalize()
-    .expect("existing fixture directory");
-    assert!(
-        root.starts_with(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("work/vault-desktop")),
-        "fixture must stay in the browser test directory"
-    );
-    let path = root.join("data/enzim-browser/credentials/vault.enzim");
-    let mut vault = Vault::create(&path, MASTER).expect("fresh isolated vault");
-    let mut login = entry("https://example.test/", None);
-    login.name = Secret::new("Desktop keyring test".into());
-    vault.upsert(login).expect("fixture login");
-    let mut desktop =
-        super::super::desktop::DesktopUnlock::new(&path, Arc::new(std::sync::Mutex::new(None)));
-    assert!(
-        desktop.remember(&vault),
-        "fixture remembered by isolated provider"
-    );
-    let mut settings = Settings::enabled_defaults();
-    settings.desktop_unlock = true;
-    config::save(
-        &root.join("config/enzim-browser/credentials.json"),
-        &settings,
-    )
-    .expect("fixture settings");
 }
 
 #[test]

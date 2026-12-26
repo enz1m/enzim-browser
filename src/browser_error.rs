@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 
 impl App {
@@ -7,16 +8,18 @@ impl App {
             let palette = &self.look().palette;
             let body = column![
                 glyph("shield-alert", 38.),
-                text("WebKit could not start")
-                    .size(28)
+                text(crate::i18n::tr("browser-webkit-could-not-start"))
+                    .size(ui_px(28.0))
                     .font(enzui_theme::text_defaults::font(
                         enzui_theme::FontRole::Ui,
                         enzui_theme::WeightRung::Semibold,
                     )),
-                text(reason).size(14).color(palette.text_muted),
-                text("Restart Browser to run the renderer check again.")
-                    .size(14)
-                    .color(palette.text_muted),
+                text(reason).size(ui_px(14.0)).color(palette.text_muted),
+                text(crate::i18n::tr(
+                    "browser-restart-browser-to-run-the-renderer-check-again"
+                ))
+                .size(ui_px(14.0))
+                .color(palette.text_muted),
             ]
             .spacing(16)
             .width(Length::Fill);
@@ -91,6 +94,10 @@ impl App {
                     "This page could not be opened",
                     "Browser no longer opens the page you went to in this tab's history.",
                 ),
+                None if error.starts_with(crate::desktop_files::OPEN_FAILED) => (
+                    crate::i18n::tr("browser-file-could-not-be-opened"),
+                    crate::i18n::tr("browser-file-could-not-be-opened-detail"),
+                ),
                 None => (
                     "This page could not be opened",
                     "Check the address and your connection, then try again.",
@@ -98,7 +105,8 @@ impl App {
             },
         };
         let p = &self.look().palette;
-        let mut body = column![
+        let mut body =
+            column![
             glyph(
                 if status.is_some() {
                     "circle-alert"
@@ -107,7 +115,7 @@ impl App {
                 },
                 38.
             ),
-            text(title).size(28).font(enzui_theme::text_defaults::font(
+            text(title).size(ui_px(28.0)).font(enzui_theme::text_defaults::font(
                 enzui_theme::FontRole::Ui,
                 enzui_theme::WeightRung::Semibold
             )),
@@ -120,31 +128,42 @@ impl App {
             } else {
                 detail.to_owned()
             })
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
         ]
-        .spacing(16)
-        .width(Length::Fill);
+            .spacing(16)
+            .width(Length::Fill);
         if let Some((address, command)) = self.extension_recovery() {
             body = body
                 .push(
                     text(format!(
                         "Look for a copy on the Internet Archive? This sends only {address}"
                     ))
-                    .size(13),
+                    .size(ui_px(13.0)),
                 )
                 .push(action("Find archived copy", "history", command));
         }
         if let Some(status) = status {
-            body = body.push(text(format!("HTTP {status}")).size(12).color(p.text_muted));
+            body = body.push(
+                text(format!("HTTP {status}"))
+                    .size(ui_px(12.0))
+                    .color(p.text_muted),
+            );
         }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
         let retry = if history.is_some() {
-            enzui_widgets::button::enz_button("Return to page", Message::BrowserReload)
-                .icon("arrow-right")
+            enzui_widgets::button::enz_button(
+                crate::i18n::tr("browser-return-to-page"),
+                Message::BrowserReload,
+            )
+            .icon("arrow-right")
         } else {
-            enzui_widgets::button::enz_button("Try again", Message::BrowserGo).icon("rotate-cw")
+            enzui_widgets::button::enz_button(
+                crate::i18n::tr("browser-try-again"),
+                Message::BrowserGo,
+            )
+            .icon("rotate-cw")
         };
         body = body.push(
             row![
@@ -158,9 +177,11 @@ impl App {
         if let Some((target, _)) = local_target {
             let mut open = column![
                 action("Open address", "arrow-right", Command::OpenLocal),
-                text("Allows this destination in this container while a tab shows it.")
-                    .size(12)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-allows-this-destination-in-this-container-while"
+                ))
+                .size(ui_px(12.0))
+                .color(p.text_muted),
             ]
             .spacing(8);
             // Only an address that names a local device by itself; a public
@@ -182,9 +203,11 @@ impl App {
             && (error.contains("Cleartext") || error.contains("cleartext"))
         {
             body = body.push(
-                text("This address uses HTTP. Try its HTTPS address if one is available.")
-                    .size(13)
-                    .color(p.text_muted),
+                text(crate::i18n::tr(
+                    "browser-this-address-uses-http-try-its-https-address-if",
+                ))
+                .size(ui_px(13.0))
+                .color(p.text_muted),
             );
         }
         self.error_page(body.into())
@@ -196,7 +219,7 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("shield-alert", 38.),
-            text("This connection is not private").size(28).font(
+            text(crate::i18n::tr("browser-this-connection-is-not-private")).size(ui_px(28.0)).font(
                 enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -205,30 +228,39 @@ impl App {
             text(format!(
                 "The certificate of {host} could not be verified, so nothing proves this is really that site. Someone on the network could be reading or changing what you see."
             ))
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
             row![
-                enzui_widgets::button::enz_button("Try again", Message::BrowserGo)
+                enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo)
                     .icon("rotate-cw")
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
                 action("Details", "info", Command::Panel(Panel::Security)),
             ]
             .spacing(10),
-            column![
-                action(
-                    format!("Continue to {host} (unsafe)"),
-                    "arrow-right",
-                    Command::TrustCertificate
-                ),
-                text("Only for a site or device you know, such as one on your own network. Applies to every tab that shares this site data until Browser quits.")
-                    .size(12)
-                    .color(p.text_muted),
-            ]
-            .spacing(8),
         ]
         .spacing(16)
         .width(Length::Fill);
+        // No password belongs on a site that cannot prove who it is.
+        let body = if self.browser.temporary_sign_in {
+            body
+        } else {
+            body.push(
+                column![
+                    action(
+                        format!("Continue to {host} (unsafe)"),
+                        "arrow-right",
+                        Command::TrustCertificate
+                    ),
+                    text(crate::i18n::tr(
+                        "browser-only-for-a-site-or-device-you-know-such-as-one-o"
+                    ))
+                    .size(ui_px(12.0))
+                    .color(p.text_muted),
+                ]
+                .spacing(8),
+            )
+        };
         self.error_page(body.into())
     }
     /// The page's own process ended. Nothing of the page is left to show;
@@ -237,8 +269,8 @@ impl App {
         let p = &self.look().palette;
         let body = column![
             glyph("circle-alert", 38.),
-            text("This page stopped working")
-                .size(28)
+            text(crate::i18n::tr("browser-this-page-stopped-working"))
+                .size(ui_px(28.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold
@@ -248,13 +280,16 @@ impl App {
             } else {
                 "Something went wrong while showing it. Reload to open it again."
             })
-            .size(14)
+            .size(ui_px(14.0))
             .color(p.text_muted),
             row![
-                enzui_widgets::button::enz_button("Reload", Message::BrowserReload)
-                    .icon("rotate-cw")
-                    .kind(enzui_widgets::button::ButtonKind::Accent)
-                    .into_element()
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-reload"),
+                    Message::BrowserReload
+                )
+                .icon("rotate-cw")
+                .kind(enzui_widgets::button::ButtonKind::Accent)
+                .into_element()
             ],
         ]
         .spacing(16)
@@ -292,7 +327,9 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
             "Browser does not open {host}: websites may not send you to this address, because it can lead to this computer or your local network."
         ),
         Refusal::NotFound => {
-            format!("Browser could not find {host}. Check the address for a typing mistake.")
+            format!(
+                "Browser could not find {host}. Check the address and your internet connection."
+            )
         }
         Refusal::Cleartext => {
             format!(

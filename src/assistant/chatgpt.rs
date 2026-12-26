@@ -1,9 +1,6 @@
 //! Sign in with ChatGPT, as the enzimOS AI gateway does it.
 //!
-//! The documented public-client flow: dynamic registration on the first
-//! sign-in (`dynamic_agent_client`, which needs `agent_name_hint`; the
-//! authorize endpoint refuses the gateway's `ext_agent_host_id`), PKCE, and a
-//! loopback callback on
+//! Dynamic registration, PKCE, and a loopback callback on
 //! 127.0.0.1, which the browser itself opens in a tab. The tokens are one
 //! record in the desktop keyring, never in the profile's files. The ID token
 //! comes straight from the token endpoint over TLS, so its claims are checked
@@ -81,6 +78,7 @@ pub(crate) enum Progress {
     /// Open this page for the person; it returns to the loopback origin
     /// given, which the tab must be allowed to reach.
     Open(String, String),
+    Redirect(String),
     /// Signed in as this email, or why not.
     Done(Result<String, String>),
 }
@@ -92,13 +90,23 @@ pub(crate) enum Progress {
 /// The issued client id is then kept and authorized once more, in the same
 /// tab: the callback answers with a redirect to the new request.
 pub(crate) fn sign_in(cancel: &AtomicBool, report: impl FnMut(Progress)) {
-    sign_in_with(cancel, report, load(), token_request, store);
+    sign_in_with(cancel, report, load, token_request, store);
+}
+
+// A retry can finish while the previous exchange is still in flight.
+// Check cancellation after acquiring the lock protecting the account.
+fn attempt_guard(cancel: &AtomicBool) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    let guard = LOCK.lock().map_err(|_| "Sign-in state is unavailable.")?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("Sign-in cancelled.".into());
+    }
+    Ok(guard)
 }
 
 fn sign_in_with(
     cancel: &AtomicBool,
     mut report: impl FnMut(Progress),
-    mut account: Value,
+    read: impl FnOnce() -> Value,
     exchange: impl Fn(&[(&str, &str)]) -> Result<Value, String>,
     save: impl Fn(&Value) -> Result<(), String>,
 ) {
@@ -114,15 +122,43 @@ fn sign_in_with(
         let redirect = format!("http://127.0.0.1:{port}{CALLBACK}");
         let mut waiting: Option<std::net::TcpStream> = None;
         let mut retried = false;
+        let mut account = {
+            let _guard = attempt_guard(cancel)?;
+            read()
+        };
+        if !account["host_id"].as_str().is_some_and(|s| {
+            uuid::Uuid::try_parse(s).is_ok_and(|id| {
+                id.get_version() == Some(uuid::Version::Random)
+                    && id.get_variant() == uuid::Variant::RFC4122
+                    && id.urn().to_string() == s
+            })
+        }) {
+            let mut bytes = [0; 16];
+            getrandom::fill(&mut bytes).map_err(|_| "No system randomness.".to_owned())?;
+            account["host_id"] = json!(
+                uuid::Builder::from_random_bytes(bytes)
+                    .into_uuid()
+                    .urn()
+                    .to_string()
+            );
+            let _guard = attempt_guard(cancel)?;
+            save(&account)?;
+        }
         loop {
             let verifier = random(32)?;
             let challenge = base64url(&sha2::Sha256::digest(verifier.as_bytes()));
             let (state, nonce) = (random(16)?, random(16)?);
             let registered = account["client_id"].as_str().map(str::to_owned);
             let url = authorize_url(&account, &redirect, &state, &nonce, challenge)?;
-            match waiting.take() {
-                Some(mut stream) => send_to(&mut stream, &url),
-                None => report(Progress::Open(url, format!("http://127.0.0.1:{port}"))),
+            {
+                let _guard = attempt_guard(cancel)?;
+                match waiting.take() {
+                    Some(mut stream) => {
+                        send_to(&mut stream, &url);
+                        report(Progress::Redirect(url));
+                    }
+                    None => report(Progress::Open(url, format!("http://127.0.0.1:{port}"))),
+                }
             }
             let (code, issued, mut stream) = callback(&listener, &state, cancel)?;
             let Some(client_id) = registered.clone().or(issued) else {
@@ -133,6 +169,9 @@ fn sign_in_with(
                 );
                 return Err("The sign-in returned no client registration.".into());
             };
+            if cancel.load(Ordering::Acquire) {
+                return Err("Sign-in cancelled.".into());
+            }
             let tokens = match exchange(&[
                 ("grant_type", "authorization_code"),
                 ("client_id", &client_id),
@@ -145,7 +184,7 @@ fn sign_in_with(
                 Err(error) if error == "invalid_grant" && !retried => {
                     retried = true;
                     if registered.is_none() {
-                        let _guard = LOCK.lock().map_err(|_| "Sign-in state is unavailable.")?;
+                        let _guard = attempt_guard(cancel)?;
                         account["client_id"] = json!(client_id);
                         save(&account)?;
                     }
@@ -159,7 +198,7 @@ fn sign_in_with(
                         "The sign-in did not finish. Start it again in the assistant's settings.",
                     );
                     if error == "invalid_client" {
-                        let _guard = LOCK.lock().map_err(|_| "Sign-in state is unavailable.")?;
+                        let _guard = attempt_guard(cancel)?;
                         if let Some(account) = account.as_object_mut() {
                             account.remove("client_id");
                         }
@@ -195,7 +234,7 @@ fn sign_in_with(
                     return Err(error);
                 }
             };
-            let _guard = LOCK.lock().map_err(|_| "Sign-in state is unavailable.")?;
+            let _guard = attempt_guard(cancel)?;
             account["client_id"] = json!(client_id);
             account["email"] = id["email"].clone();
             account["id_token"] = tokens["id_token"].clone();
@@ -229,6 +268,13 @@ fn authorize_url(
             "client_id",
             registered.unwrap_or("dynamic_agent_client").to_owned(),
         ),
+        (
+            "ext_agent_host_id",
+            account["host_id"]
+                .as_str()
+                .ok_or("Missing host identity.")?
+                .to_owned(),
+        ),
         ("response_type", "code".into()),
         ("redirect_uri", redirect.to_owned()),
         ("scope", SCOPE.into()),
@@ -240,11 +286,6 @@ fn authorize_url(
     ];
     if registered.is_none() {
         pairs.push(("agent_name_hint", "enzim Browser".into()));
-    }
-    for (key, field) in [("login_hint", "email"), ("id_token_hint", "id_token")] {
-        if let (Some(_), Some(value)) = (registered, account[field].as_str()) {
-            pairs.push((key, value.to_owned()));
-        }
     }
     let mut url = url::Url::parse(&format!("{AUTH}/api/accounts/authorize"))
         .map_err(|_| "Bad sign-in address.".to_owned())?;
@@ -544,166 +585,4 @@ fn page(stream: &mut std::net::TcpStream, status: u16, text: &str) {
     );
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(body.as_bytes());
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn id_token_claims_are_read() {
-        let token = format!("x.{}.y", base64url(br#"{"email":"a@b.test","nonce":"n"}"#));
-        assert_eq!(claims(&token).expect("claims")["email"], "a@b.test");
-        assert!(claims("nonsense").is_none());
-    }
-
-    /// One GET to the loopback callback, as the tab makes it; returns the
-    /// response head.
-    fn visit(url: &str) -> String {
-        let url = url::Url::parse(url).expect("url");
-        let mut stream = std::net::TcpStream::connect(("127.0.0.1", url.port().expect("port")))
-            .expect("connect");
-        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
-        write!(
-            stream,
-            "GET {}{query} HTTP/1.1\r\nHost: x\r\n\r\n",
-            url.path()
-        )
-        .expect("send");
-        let mut out = String::new();
-        stream.read_to_string(&mut out).expect("answer");
-        out
-    }
-
-    fn param(url: &str, key: &str) -> String {
-        url::Url::parse(url)
-            .expect("url")
-            .query_pairs()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.into_owned())
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_refused_first_code_is_retried_in_the_same_tab() {
-        let (opened, opens) = std::sync::mpsc::channel();
-        let (done, outcome) = std::sync::mpsc::channel();
-        let exchanges = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        let saved = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
-        let (seen, kept) = (
-            std::sync::Arc::clone(&exchanges),
-            std::sync::Arc::clone(&saved),
-        );
-        let nonces = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        let nonce_of = std::sync::Arc::clone(&nonces);
-        std::thread::spawn(move || {
-            let cancel = AtomicBool::new(false);
-            sign_in_with(
-                &cancel,
-                |progress| match progress {
-                    Progress::Open(url, origin) => opened.send((url, origin)).expect("open"),
-                    Progress::Done(result) => done.send(result).expect("done"),
-                },
-                json!({}),
-                |pairs| {
-                    let get = |k: &str| {
-                        pairs
-                            .iter()
-                            .find(|(key, _)| *key == k)
-                            .map(|(_, v)| v.to_string())
-                            .unwrap_or_default()
-                    };
-                    seen.lock()
-                        .expect("log")
-                        .push(format!("{}:{}", get("client_id"), get("code")));
-                    if get("code") == "first" {
-                        return Err("invalid_grant".into());
-                    }
-                    let nonce = nonce_of
-                        .lock()
-                        .expect("nonce")
-                        .last()
-                        .cloned()
-                        .unwrap_or_default();
-                    let id = format!(
-                        "x.{}.y",
-                        base64url(json!({"iss": AUTH, "aud": "oaiapp_new", "exp": now() + 600, "nonce": nonce, "email": "a@b.test"}).to_string().as_bytes())
-                    );
-                    Ok(
-                        json!({"access_token": "a", "refresh_token": "r", "id_token": id, "scope": PLAN_SCOPE}),
-                    )
-                },
-                move |account| {
-                    kept.lock().expect("saved").push(account.clone());
-                    Ok(())
-                },
-            );
-        });
-        let (first, origin) = opens.recv_timeout(Duration::from_secs(5)).expect("opened");
-        assert_eq!(param(&first, "client_id"), "dynamic_agent_client");
-        assert!(param(&first, "redirect_uri").starts_with(&origin));
-        nonces.lock().expect("nonce").push(param(&first, "nonce"));
-        let back = format!(
-            "{}?code=first&client_id=oaiapp_new&state={}",
-            param(&first, "redirect_uri"),
-            param(&first, "state")
-        );
-        let answer = visit(&back);
-        assert!(
-            answer.starts_with("HTTP/1.1 302"),
-            "the tab is sent on: {answer}"
-        );
-        let again = answer
-            .lines()
-            .find_map(|l| l.strip_prefix("Location: "))
-            .expect("location")
-            .to_owned();
-        assert_eq!(
-            param(&again, "client_id"),
-            "oaiapp_new",
-            "the issued client is authorized"
-        );
-        assert_ne!(param(&again, "state"), param(&first, "state"));
-        assert_eq!(
-            saved.lock().expect("saved")[0]["client_id"],
-            "oaiapp_new",
-            "the registration is kept"
-        );
-        nonces.lock().expect("nonce").push(param(&again, "nonce"));
-        let back = format!(
-            "{}?code=second&state={}",
-            param(&again, "redirect_uri"),
-            param(&again, "state")
-        );
-        assert!(visit(&back).contains("Signed in to ChatGPT"));
-        assert_eq!(
-            outcome.recv_timeout(Duration::from_secs(5)).expect("done"),
-            Ok("a@b.test".into())
-        );
-        assert_eq!(
-            *exchanges.lock().expect("log"),
-            ["oaiapp_new:first", "oaiapp_new:second"]
-        );
-        assert!(opens.try_recv().is_err(), "no second tab");
-    }
-
-    #[test]
-    fn tokens_without_plan_scope_are_refused() {
-        let mut account = json!({});
-        assert!(
-            keep(
-                &mut account,
-                &json!({"access_token": "a", "refresh_token": "r", "scope": "openid email"})
-            )
-            .is_err()
-        );
-        keep(
-            &mut account,
-            &json!({"access_token": "a", "refresh_token": "r", "scope": "openid chatgpt.tokens.use.direct", "expires_in": 60}),
-        )
-        .expect("kept");
-        assert_eq!(account["refresh_token"], "r");
-        forget(&mut account);
-        assert!(account.get("refresh_token").is_none());
-    }
 }

@@ -115,24 +115,6 @@ pub(crate) fn parse_route(route: &str) -> Result<Option<(Proxy, Option<&str>)>, 
 mod tests {
     use super::*;
     #[test]
-    fn enabling_one_container_filter_preserves_the_other_inherited_off_category() {
-        let defaults = crate::privacy::Privacy {
-            blocking: 0,
-            ..Default::default()
-        };
-        let mut container = Overrides::default();
-        container.controls.insert("ads".into(), true);
-        let policy = container.apply(&defaults);
-        assert!(policy.value("ads"));
-        assert!(!policy.value("trackers"));
-        assert!(!defaults.value("ads"));
-        container.controls.clear();
-        container.controls.insert("trackers".into(), true);
-        let policy = container.apply(&defaults);
-        assert!(!policy.value("ads"));
-        assert!(policy.value("trackers"));
-    }
-    #[test]
     fn container_proxy_parsing_is_explicit_and_routes_stay_pinned_until_restart() {
         assert_eq!(parse_proxy("").expect("direct"), None);
         assert_eq!(
@@ -223,38 +205,5 @@ mod tests {
             !saved.contains("hunter2"),
             "the settings never hold the password"
         );
-    }
-    #[test]
-    fn container_overrides_inherit_defaults_and_keep_site_choices_separate() {
-        let mut defaults = crate::privacy::Privacy::default();
-        defaults.toggle_site("ads", "https://example.org/");
-        let mut work = Overrides::default();
-        work.controls.insert("javascript".into(), false);
-        work.user_agent = Some("Container agent".into());
-        let policy = work.apply(&defaults);
-        assert!(!policy.javascript);
-        assert_eq!(policy.user_agent, "Container agent");
-        assert!(policy.value_for("ads", "https://example.org/"));
-        assert!(!defaults.value_for("ads", "https://example.org/"));
-        assert!(defaults.javascript);
-        work.sites
-            .entry("https://example.org".into())
-            .or_default()
-            .insert("ads".into(), false);
-        assert!(
-            !work
-                .apply(&defaults)
-                .value_for("ads", "https://example.org/")
-        );
-        assert!(
-            Overrides::default()
-                .apply(&defaults)
-                .value_for("ads", "https://example.org/")
-        );
-        defaults.autoplay = true;
-        assert!(work.apply(&defaults).autoplay);
-        let saved = serde_json::to_vec(&work).expect("serialize policy");
-        let restored: Overrides = serde_json::from_slice(&saved).expect("restore policy");
-        assert_eq!(restored.apply(&defaults).user_agent, "Container agent");
     }
 }

@@ -129,6 +129,25 @@ pub(crate) fn page_menu(target: &ContextTarget, private: bool) -> Vec<I<Command>
     items
 }
 
+/// Leaves the entries a temporary sign-in window answers.
+pub(crate) fn keep_sign_in_entries(items: &mut Vec<I<Command>>) {
+    items.retain(|item| match item {
+        I::Command { command, .. } => crate::sign_in_window::allows(command),
+        _ => true,
+    });
+    // Dividers of groups that lost their entries.
+    let mut divided = true;
+    items.retain(|item| {
+        let divider = matches!(item, I::Separator);
+        let doubled = divider && divided;
+        divided = divider;
+        !doubled
+    });
+    if divided {
+        items.pop();
+    }
+}
+
 impl App {
     /// Whether `point` (in the window) is on a website on show: not on the
     /// bars, and not on a page of the browser's own, a PDF or an error. A

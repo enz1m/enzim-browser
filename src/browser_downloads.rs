@@ -1,5 +1,6 @@
 use super::*;
 use enzui_core::download::Phase;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 #[derive(Debug, Clone)]
 pub(crate) enum DownloadCommand {
@@ -68,6 +69,8 @@ impl App {
         let mut opened = false;
         let mut changed = false;
         let mut completed = false;
+        // A temporary sign-in leaves no files.
+        let refused = self.browser.temporary_sign_in;
         let downloads = &mut self.browser.downloads;
         for cell in std::iter::once(&self.webview)
             .chain(
@@ -90,7 +93,13 @@ impl App {
                         event,
                         enzui_webkit::page::PageEvent::DownloadFinished { .. }
                     );
-                    opened |= downloads.accept(owner, event);
+                    match event {
+                        enzui_webkit::page::PageEvent::DownloadRequested { id, .. } if refused => {
+                            downloads.cancel_native.push((owner, *id));
+                        }
+                        _ if refused => {}
+                        _ => opened |= downloads.accept(owner, event),
+                    }
                     false
                 } else {
                     true
@@ -458,6 +467,12 @@ impl App {
                 );
             }
             DownloadCommand::Cancel(id) | DownloadCommand::Retry(id) => {
+                let open_page = std::iter::once(&self.webview)
+                    .chain(self.browser.sleeping.iter().flatten().map(|tab| &tab.host))
+                    .find_map(|host| {
+                        let host = host.borrow();
+                        host.live_view.filter(|_| host.native.is_some())
+                    });
                 let Some(entry) = self.browser.downloads.entries.iter_mut().find(|e| {
                     e.model.id.0 == id
                         && (!e.pending
@@ -468,6 +483,19 @@ impl App {
                     return Task::none();
                 };
                 let retry = matches!(command, DownloadCommand::Retry(_));
+                // An earlier run's page is gone; any open page can fetch the address.
+                if retry && entry.owner.is_none() {
+                    entry.owner = open_page;
+                }
+                if retry && entry.owner.is_none() && entry.network_source() {
+                    let url = entry.url.clone();
+                    entry.error.clear();
+                    entry.model.retry();
+                    entry.pending = true;
+                    entry.retrying = true;
+                    self.new_tab(url);
+                    return Task::none();
+                }
                 if !retry {
                     entry.open_when_finished = false;
                 }
@@ -570,11 +598,11 @@ impl App {
             (active, 0) => format!("{active} downloading"),
             (active, paused) => format!("{active} downloading · {paused} paused"),
         };
-        let mut title = column![text("Downloads").size(16)]
+        let mut title = column![text(crate::i18n::tr("browser-downloads")).size(ui_px(16.0))]
             .spacing(3)
             .width(Length::Fill);
         if !summary.is_empty() {
-            title = title.push(text(summary).size(11).color(p.text_muted));
+            title = title.push(text(summary).size(ui_px(11.0)).color(p.text_muted));
         }
         let header = row![
             glyph("download", 17.),
@@ -605,13 +633,7 @@ impl App {
             } else {
                 format!("{} · {transferred}", phase.word())
             };
-            let date = chrono::DateTime::from_timestamp(entry.date, 0)
-                .filter(|_| entry.date > 0)
-                .map(|date| {
-                    date.with_timezone(&chrono::Local)
-                        .format("%e %b · %H:%M")
-                        .to_string()
-                });
+            let date = format_download_time(entry.date, system_clock_24h());
             let status = if !entry.error.is_empty() {
                 format!("{detail} · {}", entry.error)
             } else if entry.open_when_finished {
@@ -632,7 +654,7 @@ impl App {
                     16.
                 ),
                 text(entry.name.clone())
-                    .size(13)
+                    .size(ui_px(13.0))
                     .font(iced::Font {
                         weight: iced::font::Weight::Semibold,
                         ..Default::default()
@@ -646,7 +668,7 @@ impl App {
             let mut info = column![
                 name,
                 text(status)
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(if phase == Phase::Failed {
                         p.danger
                     } else {
@@ -662,15 +684,17 @@ impl App {
                     row![
                         iced::widget::container(
                             enzui_widgets::icon::enz_icon("triangle-alert")
-                                .size(12.)
+                                .size(icon_px(12.0))
                                 .tint_theme_tone(enzui_widgets::icon::IconTone::Warning)
                                 .into_element()
                         )
                         .padding([1, 0]),
-                        text("Can run programs. Open only if you trust its source.")
-                            .size(11)
-                            .color(p.text_muted)
-                            .width(Length::Fill),
+                        text(crate::i18n::tr(
+                            "browser-can-run-programs-open-only-if-you-trust-its-sour"
+                        ))
+                        .size(ui_px(11.0))
+                        .color(p.text_muted)
+                        .width(Length::Fill),
                     ]
                     .spacing(6)
                     .align_y(iced::Alignment::Start),
@@ -768,9 +792,9 @@ impl App {
             body = body.push(
                 container(
                     column![
-                        text("No downloads yet").size(14),
-                        text("Downloaded files will appear here.")
-                            .size(12)
+                        text(crate::i18n::tr("browser-no-downloads-yet")).size(ui_px(14.0)),
+                        text(crate::i18n::tr("browser-downloaded-files-will-appear-here"))
+                            .size(ui_px(12.0))
                             .color(p.text_muted)
                     ]
                     .spacing(6),
@@ -939,16 +963,35 @@ pub(crate) fn open_failure(
     })
 }
 
-#[cfg(test)]
-mod pdf_open_tests {
-    use super::*;
+fn system_clock_24h() -> bool {
+    enzui_core::desktop_settings::clock_24h().unwrap_or_else(|| {
+        matches!(
+            enzui_core::localization::Locale::default().hour_cycle(),
+            Ok(enzui_core::time_of_day::HourCycle::H23 | enzui_core::time_of_day::HourCycle::H24)
+        )
+    })
+}
 
-    #[test]
-    fn choosing_an_app_can_take_longer_than_opening_a_folder() {
-        use std::time::Duration;
-        let reading = Duration::from_secs(30);
-        assert!(open_request_pending(false, reading));
-        assert!(!open_request_pending(true, reading));
-        assert!(!open_request_pending(false, Duration::from_secs(600)));
+fn format_download_time_in<Tz: chrono::TimeZone>(
+    timestamp: i64,
+    tz: &Tz,
+    use_24h: bool,
+) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if timestamp <= 0 {
+        return None;
     }
+    let dt = chrono::DateTime::from_timestamp(timestamp, 0)?.with_timezone(tz);
+    let fmt = if use_24h {
+        "%-d %b · %H:%M"
+    } else {
+        "%-d %b · %-I:%M %p"
+    };
+    Some(dt.format(fmt).to_string())
+}
+
+fn format_download_time(timestamp: i64, use_24h: bool) -> Option<String> {
+    format_download_time_in(timestamp, &chrono::Local, use_24h)
 }

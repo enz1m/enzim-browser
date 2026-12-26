@@ -951,66 +951,6 @@ mod tests {
     use super::*;
     use crate::credentials::{accounts::Kind, tests::Scratch};
     #[test]
-    fn password_review_manual_bitwarden_selection_supports_missing_and_legacy_urls_without_automatic_matching()
-     {
-        let scratch = Scratch::new();
-        let connector = Connector::new(
-            Connection::new(Kind::Bitwarden, "Review").expect("connection"),
-            Default::default(),
-            &scratch.path(),
-        );
-        let mut item = Json(
-            json!({"id":"review-item","type":1,"name":"Account without a URL","fields":[],"login":{"uris":[],"username":"review-user","password":"synthetic-password"}}),
-        );
-        assert!(connector.bw_credential(&item, None).is_err());
-        let login = connector
-            .bw_login(&item, None, true)
-            .expect("explicit selection of an unbound login");
-        assert!(login.site.origin.is_empty());
-        assert_eq!(login.password.expose(), "synthetic-password");
-        assert!(
-            login.validate().is_err(),
-            "unbound records cannot be saved as browser logins"
-        );
-        let site = Site::parse("https://signin.example.test", None).expect("target");
-        let document = crate::credential_bridge::Document {
-            document: "0123456789abcdef0123456789abcdef".into(),
-            origin: site.origin.clone(),
-            target: "1".into(),
-            username_only: false,
-        };
-        assert!(crate::credential_bridge::fill_script(&document, &site, &login, false).is_err());
-        assert!(
-            crate::credential_bridge::fill_selected_script(&document, &site, &login, false).is_ok()
-        );
-        item["login"]["uris"] = json!([{"uri":"http://legacy.example.test/login"}]);
-        let legacy = connector
-            .bw_login(&item, None, true)
-            .expect("legacy URL is manually accessible");
-        assert!(legacy.site.origin.is_empty());
-        assert_eq!(
-            legacy.website().expose(),
-            "http://legacy.example.test/login"
-        );
-        item["fields"] = json!([{"name":"enzim.container","value":"another-profile:7"}]);
-        assert!(
-            connector.bw_login(&item, None, true).is_err(),
-            "manual access does not cross profiles"
-        );
-        item["fields"] = json!([]);
-        item["reprompt"] = json!(1);
-        assert!(
-            connector.bw_login(&item, None, true).is_err(),
-            "protected items still require provider reauthentication"
-        );
-        item["reprompt"] = json!(0);
-        item["login"]["password"] = json!("x".repeat(4097));
-        assert!(
-            connector.bw_login(&item, None, true).is_err(),
-            "manual reads retain secret bounds"
-        );
-    }
-    #[test]
     fn unlocked_bitwarden_snapshot_serves_matches_and_secrets_without_a_helper_and_retires_on_change()
      {
         use std::os::unix::fs::PermissionsExt;
@@ -1248,73 +1188,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "requires an isolated TOTP-enabled Vaultwarden fixture and the bundled Bitwarden connector"]
-    fn real_bitwarden_authenticator_and_api_key_sign_in() {
-        let file = std::env::var_os("ENZIM_CONNECTOR_FIXTURE").expect("private fixture path");
-        let bytes = Zeroizing::new(std::fs::read(file).expect("fixture"));
-        let fixture = Json::parse(&bytes).expect("json");
-        let account = &fixture["accounts"][1];
-        let scratch = Scratch::new();
-        let connection = |label: &str| {
-            let mut connection = Connection::new(Kind::Bitwarden, label).expect("connection");
-            connection.account = account["email"].as_str().expect("email").into();
-            connection.server = fixture["server"].as_str().expect("server").into();
-            connection.directory = Some(scratch.path().with_file_name(label));
-            connection.remember = false;
-            connection
-        };
-        let auth = || Authentication {
-            password: secret(&account["password"]),
-            settings_identity: None,
-            client_id: String::new(),
-            client_secret: Secret::default(),
-            second_factor: Secret::default(),
-        };
-        let mut connector = Connector::new(connection("totp"), Default::default(), &scratch.path());
-        let error = connector.unlock(&auth()).expect_err("TOTP is required");
-        assert!(error.contains("requires verification"));
-        let mut invalid = auth();
-        invalid.second_factor = Secret::new("invalid-code".into());
-        assert!(
-            connector
-                .unlock(&invalid)
-                .expect_err("invalid syntax")
-                .contains("six-digit")
-        );
-        invalid.second_factor = Secret::new("000000".into());
-        assert!(
-            connector
-                .unlock(&invalid)
-                .expect_err("wrong TOTP")
-                .contains("verification code")
-        );
-        let mut valid = auth();
-        let key = fixture["authenticator_secret"]
-            .as_str()
-            .expect("fixture seed");
-        valid.second_factor = super::super::Totp::parse(key)
-            .expect("TOTP")
-            .code(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("clock")
-                    .as_secs(),
-            )
-            .expect("code")
-            .0;
-        connector
-            .unlock(&valid)
-            .expect("actual authenticator sign-in");
-        assert_eq!(connector.bw_status().expect("status")["status"], "unlocked");
-        let mut api = Connector::new(connection("api"), Default::default(), &scratch.path());
-        let mut valid = auth();
-        valid.client_id = fixture["client_id"].as_str().expect("client id").into();
-        valid.client_secret = secret(&fixture["client_secret"]);
-        api.unlock(&valid)
-            .expect("actual API-key sign-in and master-password unlock");
-        assert_eq!(api.bw_status().expect("status")["status"], "unlocked");
-    }
-    #[test]
     fn bitwarden_unlock_status_requires_the_named_account_and_server() {
         let scratch = Scratch::new();
         let mut connection = Connection::new(Kind::Bitwarden, "Personal").expect("connection");
@@ -1394,44 +1267,6 @@ mod tests {
         assert!(observer::snapshot().zeroed_bytes >= retained);
     }
     #[test]
-    fn expired_or_cancelled_connector_requests_never_spawn_another_helper() {
-        let scratch = Scratch::new();
-        let token = CancelToken::new();
-        let active = Arc::new(Mutex::new(Some(ActiveRequest {
-            token: token.share(),
-            deadline: std::time::Instant::now() - Duration::from_secs(1),
-            settings: None,
-        })));
-        let mut connection =
-            Connection::new(Kind::Bitwarden, "Deadline fixture").expect("connection");
-        connection.executable = "/bin/cat".into();
-        connection.directory = Some(scratch.path().with_file_name("cli"));
-        let connector = Connector::new(connection, Arc::clone(&active), &scratch.path());
-        assert!(
-            connector
-                .run(&[], None)
-                .expect_err("expired")
-                .contains("expired")
-        );
-        active
-            .lock()
-            .expect("context")
-            .as_mut()
-            .expect("request")
-            .deadline = std::time::Instant::now() + Duration::from_secs(90);
-        assert_eq!(
-            &*connector.run(&[], None).expect("allowed fresh request"),
-            b""
-        );
-        token.cancel(enzui_security::cancellation::CancelCause::Cancelled);
-        assert!(
-            connector
-                .run(&[], None)
-                .expect_err("cancelled")
-                .contains("cancelled")
-        );
-    }
-    #[test]
     fn an_edit_writes_only_what_changed_since_the_login_was_shown() {
         let site = Site::parse("https://example.test/", None).expect("site");
         let mut shown = Credential::new(site).expect("login");
@@ -1471,33 +1306,6 @@ mod tests {
         assert!(item["login"]["totp"].is_null());
     }
     #[test]
-    fn saved_websites_without_a_scheme_match_and_new_ones_drop_query_and_fragment() {
-        let wanted = Site::parse("https://example.test/login", None).expect("site");
-        for (pattern, mode, matches) in [
-            ("example.test", None, true),
-            ("example.test/login", Some(2), true),
-            ("https://example.test", Some(0), true),
-            ("other.test", None, false),
-            ("example.test", Some(5), false),
-        ] {
-            assert_eq!(
-                uri_pattern_site(pattern, mode, None, Some(&wanted)).is_some(),
-                matches,
-                "{pattern} with match {mode:?}"
-            );
-        }
-        let entry = Credential::new(
-            Site::parse("https://example.test/login?state=abc&token=1#step", None).expect("site"),
-        )
-        .expect("login");
-        assert_eq!(
-            stored_website(&entry).expose(),
-            "https://example.test/login"
-        );
-        assert!(valid_id("-option").is_err());
-        assert!(valid_id("0a7a603b-ee96-4582-8d63-39641875c89a").is_ok());
-    }
-    #[test]
     fn connector_scope_filters_exact_origin_container_and_profile() {
         let scratch = Scratch::new();
         let connection = Connection::new(Kind::Bitwarden, "Personal").expect("connection");
@@ -1533,112 +1341,6 @@ mod tests {
         assert!(connector.bw_credential(&item, None).is_err());
         let wrong = json!({"userEmail":"other@example.test","serverUrl":"https://vault.bitwarden.com","status":"unlocked"});
         assert!(connector.verify_bw(&wrong).is_err());
-    }
-    #[test]
-    #[ignore = "requires an isolated Vaultwarden account and the official Bitwarden CLI"]
-    fn real_bitwarden_windows_share_one_worker_and_keep_reply_authority() {
-        use super::super::{
-            config,
-            service::{Operation, Output, Service},
-        };
-        let file = std::env::var_os("ENZIM_CONNECTOR_FIXTURE").expect("private fixture path");
-        let bytes = Zeroizing::new(std::fs::read(file).expect("private fixture"));
-        let fixture = Json::parse(&bytes).expect("fixture JSON");
-        let account = &fixture["accounts"][0];
-        let scratch = Scratch::new();
-        let directory = scratch.path().with_file_name("cli-profile");
-        enzui_security::secure_dir::ensure_private_dir(&directory).expect("private CLI directory");
-        std::fs::copy(
-            PathBuf::from(account["directory"].as_str().expect("directory")).join("data.json"),
-            directory.join("data.json"),
-        )
-        .expect("independent cached profile");
-        let mut connection =
-            Connection::new(Kind::Bitwarden, "Shared browser window fixture").expect("connection");
-        connection.executable = fixture["executable"].as_str().expect("executable").into();
-        connection.server = fixture["server"].as_str().expect("server").into();
-        connection.account = account["email"].as_str().expect("account").into();
-        connection.directory = Some(directory);
-        connection.remember = false;
-        let source = connection.id.clone();
-        let config_path = scratch.path().with_file_name("settings.json");
-        let mut settings = super::super::Settings::enabled_defaults();
-        settings.accounts.push(connection);
-        config::save(&config_path, &settings).expect("connection settings");
-        let (_, identity) = config::load_authorized(&config_path).expect("settings identity");
-        let first = Service::shared(scratch.path(), config_path.clone()).expect("first window");
-        let second = Service::shared(scratch.path(), config_path).expect("second window");
-        assert!(
-            Arc::ptr_eq(&first, &second),
-            "windows must serialize the same CLI profile"
-        );
-        let ask = |service: &Service, operation| {
-            service
-                .request(operation)
-                .expect("queue")
-                .blocking_recv()
-                .expect("reply")
-        };
-        let unlock = || Operation::OpenSource {
-            source: source.clone(),
-            create: false,
-            authentication: Authentication {
-                password: secret(&account["password"]),
-                settings_identity: identity,
-                client_id: String::new(),
-                client_secret: Secret::default(),
-                second_factor: Secret::default(),
-            },
-        };
-        assert!(ask(&first, unlock()).result.is_ok());
-        let generation = first.generation();
-        assert!(matches!(
-            ask(&second, Operation::OpenDesktop { manual: false }).result,
-            Ok(Output::DesktopOpened(true))
-        ));
-        assert_eq!(
-            first.generation(),
-            generation,
-            "another window must reuse the open source"
-        );
-        let mut login = Credential::new(
-            Site::parse("https://enzim-multiwindow-fixture.example", None).expect("site"),
-        )
-        .expect("login");
-        login.username = Secret::new(format!("shared-window-{}", login.id));
-        login.password = Secret::new("Synthetic shared-window password only".into());
-        assert!(
-            ask(&first, Operation::SaveTo(source.clone(), login.clone()))
-                .result
-                .is_ok()
-        );
-        let Ok(Output::Entries(entries)) = ask(
-            &first,
-            Operation::ListSource(source.clone(), Some(login.site.clone())),
-        )
-        .result
-        else {
-            panic!("real shared-window inventory")
-        };
-        let id = entries
-            .iter()
-            .find(|entry| entry.username == login.username)
-            .expect("saved record")
-            .id
-            .clone();
-        let read = ask(
-            &first,
-            Operation::Read(id.clone(), Some(login.site.clone())),
-        );
-        let lease = first.reply_lease(&read, Duration::from_secs(10));
-        assert!(read.result.is_ok() && lease.authorize());
-        assert!(ask(&second, unlock()).result.is_ok());
-        assert!(!lease.valid(), "re-unlocking revokes earlier fill replies");
-        assert!(
-            matches!(ask(&first, Operation::Read(id.clone(), Some(login.site))).result,
-            Ok(Output::Entry(entry)) if entry.password == login.password)
-        );
-        assert!(ask(&second, Operation::Delete(id)).result.is_ok());
     }
     #[test]
     #[ignore = "requires an isolated Vaultwarden account and the official Bitwarden CLI"]

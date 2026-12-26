@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 impl App {
     /// Below this content width the find field sits above its controls.
@@ -11,19 +12,16 @@ impl App {
         10. + if self.find_bar_stacked() { 94. } else { 52. }
     }
     pub(super) fn find_bar(&self) -> Element<'_, Message> {
-        let input = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Find in page",
-            &self.browser.find,
-            |q| c(Command::Find(q)),
-        )
+        let input = enzui_widgets::search_field::enz_search_field(&self.browser.find, |q| {
+            c(Command::Find(q))
+        })
         .id(iced::advanced::widget::Id::new("page-find"))
-        .aria_label("Find in page")
-        .leading(glyph("search", 15.))
         .on_submit(c(Command::FindNext(false)))
+        .placeholder(crate::i18n::tr("browser-find-in-page"))
+        .responsive(false)
         .into_element();
         let controls = row![
-            text(self.browser.find_status.clone()).size(12),
+            text(self.browser.find_status.clone()).size(ui_px(12.0)),
             Space::new().width(Length::Fill),
             enzui_widgets::button::enz_button("Aa", c(Command::FindCase))
                 .aria_label(if self.browser.find_case {
@@ -51,8 +49,8 @@ impl App {
                 28.,
                 14.
             ),
-            enzui_widgets::button::enz_button("Done", c(Command::Dismiss))
-                .aria_label("Close find")
+            enzui_widgets::button::enz_button(crate::i18n::tr("browser-done"), c(Command::Dismiss))
+                .aria_label(crate::i18n::tr("browser-close-find"))
                 .kind(enzui_widgets::button::ButtonKind::Quiet)
                 .size(enzui_widgets::button::ButtonSize::Sm)
                 .into_element()

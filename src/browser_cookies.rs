@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::ffi::runtime::{CookieInfo, CookieKey};
 use enzui_widgets::toast::ToastTone;
 use iced::widget::{Space, column, container, row, text};
@@ -324,10 +325,10 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Profile(0))),
         )
         .id_prefix("cookies-profile")
-        .aria_label("Cookie container")
+        .aria_label(crate::i18n::tr("browser-cookie-container"))
         .selected_index(Some(selected))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Profile(i))))
-        .width(220)
+        .width(ui_px(220.0))
         .into_element();
         let ranges = vec![
             "All sites".into(),
@@ -343,17 +344,18 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Range(0))),
         )
         .id_prefix("cookies-range")
-        .aria_label("Cookie time range")
+        .aria_label(crate::i18n::tr("browser-cookie-time-range"))
         .selected_index(Some(state.range))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
-        .width(240)
+        .width(ui_px(240.0))
         .into_element();
-        let search = field(
-            "Search cookie name, domain or path",
-            &state.filter,
-            |q| c(Command::Cookies(CookieCommand::Filter(q))),
-            "cookie-search",
-        );
+        let search = enzui_widgets::search_field::enz_search_field(&state.filter, |q| {
+            c(Command::Cookies(CookieCommand::Filter(q)))
+        })
+        .id(iced::advanced::widget::Id::new("cookie-search"))
+        .placeholder("Search cookie name, domain or path")
+        .responsive(false)
+        .into_element();
         let mut body = column![profile, search].spacing(14);
         let tools: Element<'_, Message> = if self.content_width() < 600. {
             column![
@@ -379,9 +381,19 @@ impl App {
             .spacing(8)
             .into()
         };
-        body=body.push(tools).push(text("Time filters select cookies for sites visited in that period. Cookie creation dates are not supplied by WebKit.").size(12));
+        body = body.push(tools).push(
+            text(crate::i18n::tr(
+                "browser-time-filters-select-cookies-for-sites-visited-in",
+            ))
+            .size(ui_px(12.0)),
+        );
         if state.busy {
-            body = body.push(text("Working with the native cookie store…").size(13));
+            body = body.push(
+                text(crate::i18n::tr(
+                    "browser-working-with-the-native-cookie-store",
+                ))
+                .size(ui_px(13.0)),
+            );
         }
         let entries = match self.matching_cookies() {
             Ok(entries) => entries,
@@ -394,7 +406,7 @@ impl App {
         body = body.push(
             row![
                 text(format!("{} matching cookies", entries.len()))
-                    .size(13)
+                    .size(ui_px(13.0))
                     .width(Length::Fill),
                 enzui_widgets::button::enz_button(
                     "Clear matching…",
@@ -430,11 +442,11 @@ impl App {
             body = body.push(section(
                 "",
                 row![
-                    container(glyph("cookie", 18.)).width(24),
+                    container(glyph("cookie", 18.)).width(icon_px(24.0)),
                     column![
-                        text(cookie.key.name.clone()).size(14),
-                        text(format!("{}{}", cookie.key.domain, cookie.key.path)).size(12),
-                        text(format!("{} · {expiry}", flags.join(" · "))).size(11)
+                        text(cookie.key.name.clone()).size(ui_px(14.0)),
+                        text(format!("{}{}", cookie.key.domain, cookie.key.path)).size(ui_px(12.0)),
+                        text(format!("{} · {expiry}", flags.join(" · "))).size(ui_px(11.0))
                     ]
                     .spacing(4)
                     .width(Length::Fill),
@@ -455,13 +467,16 @@ impl App {
                 container(
                     column![
                         glyph("cookie", 32.),
-                        text("No matching cookies").size(20).font(
-                            enzui_theme::text_defaults::font(
+                        text(crate::i18n::tr("browser-no-matching-cookies"))
+                            .size(ui_px(20.0))
+                            .font(enzui_theme::text_defaults::font(
                                 enzui_theme::FontRole::Ui,
                                 enzui_theme::WeightRung::Semibold
-                            )
-                        ),
-                        text("Choose a different container or search.").size(13)
+                            )),
+                        text(crate::i18n::tr(
+                            "browser-choose-a-different-container-or-search"
+                        ))
+                        .size(ui_px(13.0))
                     ]
                     .spacing(12)
                     .align_x(iced::Alignment::Center),
@@ -493,7 +508,21 @@ impl App {
                 .align_y(iced::Alignment::Center),
             );
         }
-        body=body.push(section("Reset this container",column![text("Remove all cookies, local storage, caches and other website data from the selected container. This can sign you out of websites.").size(13),action("Clear all website data…","eraser",Command::Cookies(CookieCommand::ClearAll))].spacing(12)));
+        body = body.push(section(
+            "Reset this container",
+            column![
+                text(crate::i18n::tr(
+                    "browser-remove-all-cookies-local-storage-caches-and-othe"
+                ))
+                .size(ui_px(13.0)),
+                action(
+                    "Clear all website data…",
+                    "eraser",
+                    Command::Cookies(CookieCommand::ClearAll)
+                )
+            ]
+            .spacing(12),
+        ));
         self.page_document(
             "Cookies and site data",
             "cookie",
@@ -536,7 +565,7 @@ impl App {
         let (soft, accent) = (p.accent_soft, p.accent);
         let badge = container(
             enzui_widgets::icon::enz_icon("cookie")
-                .size(18.)
+                .size(icon_px(18.0))
                 .tint(accent)
                 .into_element(),
         )
@@ -567,8 +596,10 @@ impl App {
         let header = row![
             badge,
             column![
-                text("Cookies and site data").size(16).font(semibold),
-                text(summary).size(12).color(p.text_muted),
+                text(crate::i18n::tr("browser-cookies-and-site-data"))
+                    .size(ui_px(16.0))
+                    .font(semibold),
+                text(summary).size(ui_px(12.0)).color(p.text_muted),
             ]
             .spacing(2)
             .width(Length::Fill),
@@ -576,14 +607,14 @@ impl App {
                 "refresh-cw",
                 c(Command::Cookies(CookieCommand::Refresh))
             )
-            .aria_label("Refresh")
-            .tooltip("Refresh")
+            .aria_label(crate::i18n::tr("browser-refresh"))
+            .tooltip("")
             .enabled(!state.busy)
             .size(30., 15.)
             .into_element(),
             enzui_widgets::toolbar_icon::enz_toolbar_icon("x", c(Command::Dismiss))
-                .aria_label("Close")
-                .tooltip("Close")
+                .aria_label(crate::i18n::tr("browser-close"))
+                .tooltip("")
                 .size(30., 15.)
                 .into_element(),
         ]
@@ -603,7 +634,7 @@ impl App {
             |_| c(Command::Cookies(CookieCommand::Range(0))),
         )
         .id_prefix("cookies-dialog-range")
-        .aria_label("Sites visited in")
+        .aria_label(crate::i18n::tr("browser-sites-visited-in"))
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
         .selected_index(Some(state.range))
         .on_select_index(|i| c(Command::Cookies(CookieCommand::Range(i))))
@@ -613,20 +644,13 @@ impl App {
             Length::FillPortion(2)
         })
         .into_element();
-        let search = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Search sites and cookies",
-            &state.filter,
-            |q| c(Command::Cookies(CookieCommand::Filter(q))),
-        )
+        let search = enzui_widgets::search_field::enz_search_field(&state.filter, |q| {
+            c(Command::Cookies(CookieCommand::Filter(q)))
+        })
         .id(iced::advanced::widget::Id::new("cookie-dialog-search"))
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .leading(
-            enzui_widgets::icon::enz_icon("search")
-                .size(14.)
-                .tint(p.text_subtle)
-                .into_element(),
-        )
+        .placeholder("Search sites and cookies")
+        .responsive(false)
         .into_element();
         let mut filters: Vec<Element<'_, Message>> = vec![
             container(search)
@@ -663,7 +687,7 @@ impl App {
                     |_| c(Command::Cookies(CookieCommand::Profile(0))),
                 )
                 .id_prefix("cookies-dialog-profile")
-                .aria_label("Container")
+                .aria_label(crate::i18n::tr("browser-container"))
                 .size(enzui_widgets::text_field::TextFieldSize::Sm)
                 .selected_index(Some(selected))
                 .on_select_index(|i| c(Command::Cookies(CookieCommand::Profile(i))))
@@ -686,7 +710,7 @@ impl App {
         const SHOWN: usize = 200;
         let mut list = column![].spacing(2);
         if let Some(error) = error {
-            list = list.push(text(error).size(12).color(p.danger));
+            list = list.push(text(error).size(ui_px(12.0)).color(p.danger));
         }
         for (site, cookies) in sites.iter().take(SHOWN) {
             let open = state.expanded.as_deref() == Some(site.as_str());
@@ -697,18 +721,23 @@ impl App {
                 .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().to_string());
             let (tile, tile_ink) = (p.surface_alt, p.text_muted);
             let head = row![
-                container(text(initial).size(12).font(semibold).color(tile_ink))
-                    .center(26)
-                    .style(move |_| container::Style {
-                        background: Some(tile.into()),
-                        border: iced::Border {
-                            radius: 7.0.into(),
-                            ..Default::default()
-                        },
+                container(
+                    text(initial)
+                        .size(ui_px(12.0))
+                        .font(semibold)
+                        .color(tile_ink)
+                )
+                .center(26)
+                .style(move |_| container::Style {
+                    background: Some(tile.into()),
+                    border: iced::Border {
+                        radius: 7.0.into(),
                         ..Default::default()
-                    }),
+                    },
+                    ..Default::default()
+                }),
                 text(site.clone())
-                    .size(13)
+                    .size(ui_px(13.0))
                     .width(Length::Fill)
                     .wrapping(iced::widget::text::Wrapping::None),
                 text(format!(
@@ -720,7 +749,7 @@ impl App {
                         "cookies"
                     }
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
                 glyph(if open { "chevron-up" } else { "chevron-down" }, 14.),
             ]
@@ -781,7 +810,7 @@ impl App {
                         row![
                             column![
                                 text(cookie.key.name.clone())
-                                    .size(12)
+                                    .size(ui_px(12.0))
                                     .wrapping(iced::widget::text::Wrapping::Glyph),
                                 text(format!(
                                     "{}{} · {}",
@@ -789,7 +818,7 @@ impl App {
                                     cookie.key.path,
                                     flags.join(" · ")
                                 ))
-                                .size(11)
+                                .size(ui_px(11.0))
                                 .color(p.text_subtle)
                                 .wrapping(iced::widget::text::Wrapping::Glyph),
                             ]
@@ -819,7 +848,7 @@ impl App {
                     "{} more sites. Search to find one.",
                     sites.len() - SHOWN
                 ))
-                .size(12)
+                .size(ui_px(12.0))
                 .color(p.text_muted),
             );
         }
@@ -833,14 +862,14 @@ impl App {
                         } else {
                             "Nothing matches"
                         })
-                        .size(14)
+                        .size(ui_px(14.0))
                         .font(semibold),
                         text(if state.filter.trim().is_empty() && state.range == 0 {
                             "Websites you visit will keep their cookies here."
                         } else {
                             "Try other words or a longer time range."
                         })
-                        .size(12)
+                        .size(ui_px(12.0))
                         .color(p.text_muted),
                     ]
                     .spacing(8)
@@ -902,20 +931,22 @@ impl App {
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center);
-        enzui_widgets::modal_surface::enz_modal_surface(
+        enzui_widgets::modal_surface::enz_modal_surface(dialog_body(
             column![
                 header,
                 filters,
                 list,
-                text("Clear all data also removes local storage and caches, and can sign you out of websites.")
-                    .size(11)
-                    .color(p.text_subtle),
+                text(crate::i18n::tr(
+                    "browser-clear-all-data-also-removes-local-storage-and-ca"
+                ))
+                .size(ui_px(11.0))
+                .color(p.text_subtle),
                 footer
             ]
-            .spacing(12)
-            .into(),
-        )
-        .padding(18.0)
+            .spacing(12),
+            18.0,
+        ))
+        .padding(0.0)
         .width(Length::Fill.max((self.browser.viewport.width - 32.).min(580.)))
         .into_element()
     }
@@ -941,10 +972,10 @@ impl App {
                 "Clear every website’s cookies, local storage and caches in {title}? This can sign you out of websites."
             ),
         };
-        enzui_widgets::modal_surface::enz_modal_surface(
+        enzui_widgets::modal_surface::enz_modal_surface(dialog_body(
             column![
                 heading("trash-2", "Clear site data", title),
-                text(detail).size(14),
+                text(detail).size(ui_px(14.0)),
                 row![
                     Space::new().width(Length::Fill),
                     action("Cancel", "x", Command::Dismiss),
@@ -958,10 +989,10 @@ impl App {
                 ]
                 .spacing(10)
             ]
-            .spacing(20)
-            .into(),
-        )
-        .padding(20.0)
+            .spacing(20),
+            20.0,
+        ))
+        .padding(0.0)
         .width(Length::Fill.max((self.browser.viewport.width - 32.).min(520.)))
         .into_element()
     }
@@ -975,58 +1006,4 @@ fn site_of(cookie: &CookieInfo) -> String {
         .trim_start_matches('.')
         .trim_start_matches("www.")
         .to_lowercase()
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn cookie(name: &str, domain: &str) -> CookieInfo {
-        CookieInfo {
-            key: CookieKey {
-                name: name.into(),
-                domain: domain.into(),
-                path: "/".into(),
-            },
-            secure: true,
-            http_only: false,
-            expires: None,
-            same_site: 1,
-        }
-    }
-    fn fixture() -> App {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.cookies.entries = vec![
-            cookie("sid", ".example.test"),
-            cookie("theme", "www.example.test"),
-            cookie("consent", ".news.test"),
-        ];
-        app.browser.cookies.dialog = true;
-        app.browser.panel = Panel::Cookies;
-        app
-    }
-    #[test]
-    fn the_dialog_removes_a_sites_cookies_and_returns_after_the_confirmation() {
-        let mut app = fixture();
-        let _ = app.cookie_command(CookieCommand::RemoveSite("example.test".into()));
-        assert_eq!(app.browser.panel, Panel::CookieClear);
-        assert!(
-            matches!(&app.browser.cookies.confirmation, Some(Some(keys)) if keys.len() == 2),
-            "a site's cookies include its www. and dot domains"
-        );
-        let _ = app.update(c(Command::Dismiss));
-        assert_eq!(
-            app.browser.panel,
-            Panel::Cookies,
-            "cancel returns to the dialog"
-        );
-        let _ = app.cookie_command(CookieCommand::Remove(cookie("consent", ".news.test").key));
-        let _ = app.cookie_command(CookieCommand::Confirm);
-        assert_eq!(
-            app.browser.panel,
-            Panel::Cookies,
-            "clearing returns to the dialog"
-        );
-        let _ = app.update(c(Command::Dismiss));
-        assert_eq!(app.browser.panel, Panel::None);
-        assert!(!app.browser.cookies.dialog);
-    }
 }

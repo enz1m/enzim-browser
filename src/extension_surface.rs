@@ -1,6 +1,7 @@
 //! Shared visual language for browser-drawn extension surfaces. Uses the active
 //! profile’s contrast-aware palette and native focusable enzUI controls.
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
 
 #[derive(Debug, Clone, Copy)]
@@ -14,7 +15,7 @@ pub(super) enum Tone {
 
 pub(super) fn muted<'a>(s: impl Into<String>) -> Element<'a, Message> {
     text(s.into())
-        .size(12)
+        .size(ui_px(12.0))
         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .style(|theme| iced::widget::text::Style {
             color: Some(palette(theme).text_muted),
@@ -52,7 +53,7 @@ pub(super) fn frame<'a>(
 ) -> Element<'a, Message> {
     use crate::extensions::appearance::Layout;
     let limit = (viewport - 68.).clamp(104., 640.);
-    let body_space = limit - 20. - 28. - 1. - 14. - if tail.is_some() { 37. } else { 0. };
+    let body_space = limit - 20. - 28. - 1. - 14. - if tail.is_some() { 45. } else { 0. };
     let mut stack = column![
         container(head)
             .height(28)
@@ -90,7 +91,7 @@ pub(super) fn frame<'a>(
     ]
     .spacing(7);
     if let Some(tail) = tail {
-        stack = stack.push(
+        stack = stack.push(iced::widget::rule::horizontal(1)).push(
             container(tail)
                 .center_y(30)
                 .width(Length::Fill)
@@ -137,13 +138,71 @@ fn line<'a>(s: String) -> Element<'a, Message> {
 pub(super) fn title<'a>(enabled: usize) -> Element<'a, Message> {
     row![
         glyph("puzzle", 17.),
-        line(format!("Extensions · {enabled}")),
+        line(if enabled == 0 {
+            "Extensions".to_owned()
+        } else {
+            format!("Extensions · {enabled}")
+        }),
         muted("Ctrl + Shift + X")
     ]
     .height(28)
     .align_y(iced::Alignment::Center)
     .spacing(7)
     .into()
+}
+/// The popup body when no tool is on: what extensions are for and one clear
+/// way to get them.
+pub(super) fn empty<'a>(title: String, detail: &'a str, installed: bool) -> Element<'a, Message> {
+    use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+    let badge = container(glyph("puzzle", 22.))
+        .center(icon_px(44.0))
+        .style(|theme| iced::widget::container::Style {
+            background: Some(palette(theme).accent_soft.into()),
+            border: iced::border::rounded(icon_px(22.0)),
+            ..Default::default()
+        });
+    let mut body = column![
+        badge,
+        strong(title, 15.),
+        text(detail)
+            .size(ui_px(13.0))
+            .align_x(iced::alignment::Horizontal::Center)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+            .style(|theme| iced::widget::text::Style {
+                color: Some(palette(theme).text_muted),
+            }),
+        iced::widget::Space::new().height(4),
+        enz_button("Browse extension store", c(super::store_command()))
+            .icon("store")
+            .kind(ButtonKind::Accent)
+            .size(ButtonSize::Lg)
+            .width(Length::Fill)
+            .id(Id::new("extension-store"))
+            .into_element(),
+    ]
+    .spacing(8)
+    .align_x(iced::Alignment::Center)
+    .width(Length::Fill);
+    if installed {
+        body = body.push(
+            enz_button("Manage extensions", c(super::manage_command()))
+                .icon("settings")
+                .kind(ButtonKind::Quiet)
+                .size(ButtonSize::Md)
+                .width(Length::Fill)
+                .id(Id::new("extension-manage"))
+                .into_element(),
+        );
+    }
+    container(body)
+        .padding(iced::Padding {
+            top: 12.,
+            bottom: 8.,
+            left: 8.,
+            right: 8.,
+        })
+        .width(Length::Fill)
+        .into()
 }
 pub(super) fn section<'a>(s: impl Into<String>) -> Element<'a, Message> {
     container(
@@ -169,7 +228,7 @@ pub(super) fn note<'a>(s: impl Into<String>, tone: Tone) -> Element<'a, Message>
         Tone::Neutral => "clock",
     };
     let label = text(s.into())
-        .size(12)
+        .size(ui_px(12.0))
         .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         .width(Length::Fill);
     container(

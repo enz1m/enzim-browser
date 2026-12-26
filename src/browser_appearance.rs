@@ -5,6 +5,7 @@ use super::*;
 use crate::appearance::{self, Appearance, Colours, Frame, Glass, Metrics, SCHEMES};
 use enzui_core::theme_file::ThemeDocument;
 use enzui_theme::EnzThemeMode;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 #[derive(Clone, Debug)]
@@ -84,9 +85,100 @@ fn ac(command: AppearanceCommand) -> Message {
 }
 
 /// The popup's width beside the tab strip.
-const PANEL_WIDTH: f32 = 288.0;
+fn panel_width() -> f32 {
+    ui_px(288.0)
+}
 /// The swatch that gives the colours back to the desktop: no hue of its own.
 const DESKTOP_SWATCH: iced::Color = iced::Color::from_rgb8(0x8e, 0x8e, 0x93);
+
+/// A pill of choices: a rounded track with the chosen cell raised on it.
+pub(crate) const PILLS: enzui_widgets::view_switcher::SwitcherPolicy =
+    enzui_widgets::view_switcher::SwitcherPolicy {
+        label_weight: enzui_widgets::tab_pill::TabLabelWeight::AlwaysRegular,
+        compact_fallback: false,
+        width_floors: false,
+        tokens: enzui_widgets::view_switcher::SwitcherTokens {
+            strip_height: 28.0,
+            tab_height: 24.0,
+            strip_radius: 14.0,
+            tab_radius: 12.0,
+            padding: 2.0,
+            tab_padding_x: 8.0,
+            label_size: 12.0,
+            tab_min_width: 0.0,
+            auto_floor: 0.0,
+            ..enzui_widgets::view_switcher::SwitcherTokens::PILL_STRIP
+        },
+        ..enzui_widgets::view_switcher::SwitcherPolicy::PILL_STRIP
+    };
+
+/// A circle for the desktop's colours and for each scheme, named in that
+/// order by `names`. The chosen one wears a ring, of its own colour unless
+/// `ring` is given.
+pub(crate) fn scheme_swatches<'a>(
+    theme: &enzui_theme::EnzTheme,
+    chosen: Colours,
+    ring: Option<iced::Color>,
+    gap: f32,
+    id: &str,
+    names: [&'static str; SCHEMES.len() + 1],
+    choose: impl Fn(Option<usize>) -> Message,
+) -> Element<'a, Message> {
+    let (ink, focus_ring) = (theme.palette.text, theme.palette.focus_ring);
+    let mut swatches = row![].spacing(gap).align_y(iced::Alignment::Center);
+    for (index, name) in names.into_iter().enumerate() {
+        let scheme = index.checked_sub(1);
+        let colour = scheme.map_or(DESKTOP_SWATCH, |scheme| {
+            SCHEMES[scheme].accent(theme.mode())
+        });
+        let selected = match (scheme, chosen) {
+            (None, Colours::Desktop) => true,
+            (Some(index), Colours::Scheme(chosen)) => index == chosen,
+            _ => false,
+        };
+        let edge = if selected {
+            ring.unwrap_or(colour)
+        } else {
+            iced::Color::TRANSPARENT
+        };
+        swatches = swatches.push(
+            container(
+                enzui_widgets::color_swatch::enz_color_swatch(colour, choose(scheme))
+                    .aria_label(name)
+                    .selected(selected)
+                    // The ring around it says which is chosen; its own edge only
+                    // answers the pointer.
+                    .tokens(enzui_widgets::color_swatch::ColorSwatchTokens {
+                        normal_border: colour,
+                        selected_border: colour,
+                        hover_border: ink,
+                        focus_ring,
+                        swatch_size: 18.0,
+                        swatch_radius: 9.0,
+                        normal_border_width: 1.0,
+                        selected_border_width: 1.0,
+                        disabled_alpha: 0.55,
+                    })
+                    .id(swatch_id(id, index))
+                    .into_element(),
+            )
+            .padding(4)
+            .style(move |_| container::Style {
+                border: iced::Border {
+                    radius: 13.0.into(),
+                    width: 2.0,
+                    color: edge,
+                },
+                ..Default::default()
+            }),
+        );
+    }
+    swatches.into()
+}
+/// The control of one of [`scheme_swatches`], by its place in the row.
+pub(crate) fn swatch_id(id: &str, index: usize) -> iced::advanced::widget::Id {
+    iced::advanced::widget::Id::from(format!("{id}-{index}"))
+}
 
 const NO_PATH: &str = "The browser's theme file location is unavailable.";
 
@@ -333,11 +425,53 @@ impl App {
             None => state.notice = NO_PATH.into(),
         }
     }
+    /// The mode and colours of the file, for Welcome to start from.
+    pub(crate) fn appearance_choices(&mut self) -> (Option<EnzThemeMode>, Colours) {
+        self.appearance_load();
+        let values = &self.browser.appearance.values;
+        (values.mode, values.colours)
+    }
+    /// Shows a mode and colours without saving them. `kept` are the file's:
+    /// choosing those again ends the preview.
+    pub(crate) fn appearance_try(
+        &mut self,
+        (mode, colours): (Option<EnzThemeMode>, Colours),
+        kept: (Option<EnzThemeMode>, Colours),
+    ) {
+        let state = &mut self.browser.appearance;
+        state.values.mode = mode;
+        state.values.colours = colours;
+        state.revision = state.revision.wrapping_add(1);
+        if (mode, colours) == kept {
+            state.saved = state.revision;
+            self.appearance_settle();
+        } else {
+            let _ = self.theme.set_mode_override(mode);
+            self.appearance_preview();
+        }
+    }
+    /// What is tried, and the file to save it to.
+    pub(crate) fn appearance_tried(&self) -> (Result<std::path::PathBuf, String>, Appearance) {
+        (
+            self.appearance_file().ok_or_else(|| NO_PATH.into()),
+            self.browser.appearance.values.clone(),
+        )
+    }
+    /// What was tried has been saved: the preview ends when the framework
+    /// has read it.
+    pub(crate) fn appearance_kept(&mut self) -> Task<Message> {
+        if self.browser.appearance.preview.is_none() {
+            return Task::none();
+        }
+        let revision = self.browser.appearance.revision;
+        self.appearance_command(AppearanceCommand::Saved(revision, Ok(())))
+    }
     /// The popup is about to be shown.
     pub(crate) fn appearance_open(&mut self) {
         let metrics = self.chrome_metrics();
         let strip = match self.effective_tab_layout() {
-            Some(Layout::Icons) if !self.immersive() => metrics.rail,
+            _ if self.immersive() => self.immersive_width(),
+            Some(Layout::Icons) => metrics.rail,
             _ => metrics.sidebar,
         };
         let state = &mut self.browser.appearance;
@@ -528,10 +662,12 @@ impl App {
                 "palette",
                 c(Command::Panel(Panel::Theme)),
             )
+            .id(iced::widget::Id::new("appearance-toolbar"))
             .aria_label("Appearance")
-            .tooltip("Appearance")
+            .tooltip(if open { "" } else { "Appearance" })
             .size(28., 16.)
             .active(open)
+            .expanded(open)
             .into_element(),
             open.then(|| self.appearance_panel()),
             || c(Command::Dismiss),
@@ -548,7 +684,7 @@ impl App {
             enzui_core::placement::Alignment::Start
         })
         .anchor(self.appearance_anchor())
-        .width(PANEL_WIDTH)
+        .width(panel_width())
         .padding(0.0)
         .label("Appearance")
         .scope(iced::advanced::widget::Id::new("browser-popover-Theme"))
@@ -573,7 +709,13 @@ impl App {
                 height: BUTTON,
             };
         }
-        let strip = self.browser.appearance.strip;
+        let strip = if self.browser.appearance.strip > 0.0 {
+            self.browser.appearance.strip
+        } else if self.effective_tab_layout() == Some(Layout::Icons) {
+            self.chrome_metrics().rail
+        } else {
+            self.chrome_metrics().sidebar
+        };
         let x = if self.browser.saved.right {
             viewport.width - MARGIN - strip
         } else {
@@ -604,36 +746,16 @@ impl App {
         use enzui_widgets::inline_view_switcher::{
             InlineSwitcherPage as Page, enz_inline_view_switcher,
         };
-        use enzui_widgets::view_switcher::{SwitcherPolicy, SwitcherTokens};
         let state = &self.browser.appearance;
         let values = &state.values;
         let muted = self.look().palette.text_muted;
-        let caption = move |label: &'static str| text(label).size(11).color(muted);
-        // A pill of choices: a rounded track with the chosen cell raised on it.
-        let pills = SwitcherPolicy {
-            label_weight: enzui_widgets::tab_pill::TabLabelWeight::AlwaysRegular,
-            compact_fallback: false,
-            width_floors: false,
-            tokens: SwitcherTokens {
-                strip_height: 28.0,
-                tab_height: 24.0,
-                strip_radius: 14.0,
-                tab_radius: 12.0,
-                padding: 2.0,
-                tab_padding_x: 8.0,
-                label_size: 12.0,
-                tab_min_width: 0.0,
-                auto_floor: 0.0,
-                ..SwitcherTokens::PILL_STRIP
-            },
-            ..SwitcherPolicy::PILL_STRIP
-        };
+        let caption = move |label: &'static str| text(label).size(ui_px(11.0)).color(muted);
         let pill = move |pages: Vec<Page>,
                          selected: usize,
                          label: &'static str,
                          choose: fn(usize) -> AppearanceCommand| {
             enz_inline_view_switcher(pages, selected, move |index| ac(choose(index)))
-                .policy(pills)
+                .policy(PILLS)
                 .label_size(12.0)
                 .tab_id_prefix(format!("appearance-{label}"))
                 .aria_label(label)
@@ -653,7 +775,7 @@ impl App {
                       shown: String,
                       change: fn(f32) -> AppearanceCommand| {
             row![
-                text(label).size(12).width(62),
+                text(label).size(ui_px(12.0)).width(ui_px(62.0)),
                 enzui_widgets::slider::enz_slider(low..=high, value, move |value| {
                     ac(change(value))
                 })
@@ -666,9 +788,9 @@ impl App {
                 .aria_label(label)
                 .into_element(),
                 text(shown)
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(muted)
-                    .width(38)
+                    .width(ui_px(38.0))
                     .align_x(iced::alignment::Horizontal::Right),
             ]
             .spacing(8)
@@ -690,58 +812,19 @@ impl App {
             "Mode",
             AppearanceCommand::Mode,
         );
-        // A circle for each scheme; the chosen one wears a ring of its colour.
-        let shown_mode = self.look().mode();
-        let (ink, focus_ring) = (self.look().palette.text, self.look().palette.focus_ring);
-        let swatch = |name: &'static str, colour: iced::Color, scheme: Option<usize>| {
-            let selected = match (scheme, values.colours) {
-                (None, Colours::Desktop) => true,
-                (Some(index), Colours::Scheme(chosen)) => index == chosen,
-                _ => false,
-            };
-            container(
-                enzui_widgets::color_swatch::enz_color_swatch(
-                    colour,
-                    ac(AppearanceCommand::Scheme(scheme)),
-                )
-                .aria_label(name)
-                .selected(selected)
-                // The ring around it says which is chosen; its own edge only
-                // answers the pointer.
-                .tokens(enzui_widgets::color_swatch::ColorSwatchTokens {
-                    normal_border: colour,
-                    selected_border: colour,
-                    hover_border: ink,
-                    focus_ring,
-                    swatch_size: 18.0,
-                    swatch_radius: 9.0,
-                    normal_border_width: 1.0,
-                    selected_border_width: 1.0,
-                    disabled_alpha: 0.55,
-                })
-                .id_prefix(format!("appearance-scheme-{name}"))
-                .into_element(),
-            )
-            .padding(4)
-            .style(move |_| container::Style {
-                border: iced::Border {
-                    radius: 13.0.into(),
-                    width: 2.0,
-                    color: if selected {
-                        colour
-                    } else {
-                        iced::Color::TRANSPARENT
-                    },
-                },
-                ..Default::default()
-            })
-        };
-        let mut swatches = row![swatch("The desktop's colours", DESKTOP_SWATCH, None)]
-            .spacing(8)
-            .align_y(iced::Alignment::Center);
-        for (index, scheme) in SCHEMES.iter().enumerate() {
-            swatches = swatches.push(swatch(scheme.name, scheme.accent(shown_mode), Some(index)));
+        let mut names = ["The desktop's colours"; SCHEMES.len() + 1];
+        for (name, scheme) in names[1..].iter_mut().zip(&SCHEMES) {
+            *name = scheme.name;
         }
+        let swatches = scheme_swatches(
+            self.look(),
+            values.colours,
+            None,
+            8.0,
+            "appearance-scheme",
+            names,
+            |scheme| ac(AppearanceCommand::Scheme(scheme)),
+        );
         let colours = column![mode, swatches].spacing(10);
 
         // The window frame.
@@ -832,7 +915,7 @@ impl App {
                     ));
                 }
                 if !desktop.is_empty() {
-                    window = window.push(text(desktop).size(11).color(muted));
+                    window = window.push(text(desktop).size(ui_px(11.0)).color(muted));
                 }
             }
             Frame::Solid => {}
@@ -841,9 +924,9 @@ impl App {
             // The compositor rounds the window: there is nothing here to
             // choose.
             Some(rounding) => row![
-                text("Corners").size(12).width(62),
+                text("Corners").size(ui_px(12.0)).width(ui_px(62.0)),
                 text(format!("Set by the desktop: {:.0} px", rounding.radius))
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(muted),
             ]
             .spacing(8)
@@ -922,7 +1005,7 @@ impl App {
 
         let header = row![
             glyph("palette", 15.),
-            text("Appearance").size(14),
+            text("Appearance").size(ui_px(14.0)),
             Space::new().width(Length::Fill),
             enzui_widgets::toolbar_icon::enz_toolbar_icon(
                 "rotate-ccw",
@@ -961,7 +1044,7 @@ impl App {
         }
         let mut body = body.push(sizes);
         if !state.notice.is_empty() {
-            body = body.push(text(state.notice.clone()).size(11).color(muted));
+            body = body.push(text(state.notice.clone()).size(ui_px(11.0)).color(muted));
         }
         enzui_widgets::scroll_view::enz_scrollable(container(body).padding(12).width(Length::Fill))
             .height(Length::Shrink.max((self.browser.viewport.height - 96.).clamp(160., 780.)))
@@ -972,7 +1055,7 @@ impl App {
     pub(crate) fn appearance_dialog(&self) -> Element<'_, Message> {
         let radius = self.window_radius().min(18.0);
         container(self.appearance_panel())
-            .width((self.browser.viewport.width - 24.).clamp(240., PANEL_WIDTH + 12.))
+            .width((self.browser.viewport.width - 24.).clamp(240., panel_width() + 12.))
             .style(move |theme| {
                 let p = palette(theme);
                 container::Style {

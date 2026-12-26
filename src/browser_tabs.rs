@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use enzui_widgets::{drag_drop_host as drag, reorder_list as reorder};
 use iced::widget::{Space, column, container, row, text};
@@ -200,6 +201,7 @@ impl App {
         use enzui_widgets::drag_item_surface::{DragSurfaceItem, enz_drag_item_surface};
         let top = layout == Layout::Top;
         let icons = layout == Layout::Icons || plan.is_some_and(|p| p.icons);
+        let group_height = (ui_px(11.0) * 1.3 + 6.0).max(26.0);
         let label = group.map_or_else(
             || "Pinned".to_owned(),
             |g| self.browser.saved.groups[g].name.clone(),
@@ -214,7 +216,10 @@ impl App {
             },
         );
         let header: Element<'_, Message> = if top {
-            container(dot(color, 6.)).center_x(20).center_y(26).into()
+            container(dot(color, 6.))
+                .center_x(20)
+                .center_y(group_height)
+                .into()
         } else if icons {
             Space::new().width(Length::Fill).height(4).into()
         } else {
@@ -234,7 +239,7 @@ impl App {
                 row![
                     dot(color, 6.),
                     text(label.clone())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .wrapping(iced::widget::text::Wrapping::None)
                         .ellipsis(iced::widget::text::Ellipsis::End)
                         .width(Length::Fill),
@@ -244,7 +249,7 @@ impl App {
                 .align_y(iced::Alignment::Center),
             )
             .padding([2, 6])
-            .height(26)
+            .height(group_height)
             .width(if top {
                 Length::Fixed(plan.map_or(96., |p| p.header))
             } else {
@@ -252,13 +257,11 @@ impl App {
             })
             .into()
         };
-        let header: Element<'_, Message> = enzui_widgets::tooltip::FadeTooltip::new(
+        let header: Element<'_, Message> = enzui_widgets::tooltip::enz_tooltip(
             header,
             label.clone(),
             iced::widget::tooltip::Position::Bottom,
-        )
-        .delay(std::time::Duration::from_millis(600))
-        .into();
+        );
         let id = group.map_or_else(|| "pinned".into(), |g| format!("group:{g}"));
         let target = format!("target:{id}");
         let header = if group.is_some() {
@@ -577,6 +580,8 @@ impl App {
                 // on a phone the list fills the tabs sheet it is shown in
                 .width(if icons {
                     Length::Fixed(metrics.rail)
+                } else if self.immersive() {
+                    Length::Fixed(self.immersive_width())
                 } else if enzui_widgets::phone::is_phone() && self.effective_tab_layout().is_none() {
                     Length::Fill
                 } else {
@@ -802,16 +807,23 @@ impl App {
                 } else {
                     InternalPage::from_url(&tab.url).map(InternalPage::icon)
                 };
+                let mark = icon_px(16.0);
                 let mut favicon: Element<'_, Message> = if let Some(symbol) = symbol {
-                    container(glyph(symbol, 16.)).width(16).height(16).into()
+                    container(glyph(symbol, 16.0))
+                        .width(mark)
+                        .height(mark)
+                        .into()
                 } else if let Some(handle) = tab
                     .favicon
                     .clone()
                     .or_else(|| self.browser.favicons.get(&tab.url))
                 {
-                    iced::widget::image(handle).width(16).height(16).into()
+                    iced::widget::image(handle).width(mark).height(mark).into()
                 } else {
-                    container(glyph("globe", 16.)).width(16).height(16).into()
+                    container(glyph("globe", 16.0))
+                        .width(mark)
+                        .height(mark)
+                        .into()
                 };
                 let mut label = row![]
                     .spacing(if icons || top { 4 } else { 8 })
@@ -868,7 +880,7 @@ impl App {
                 if !icons {
                     label = label.push(
                         text(tab.title.clone())
-                            .size(13)
+                            .size(ui_px(13.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End)
                             .width(Length::Fill),
@@ -904,7 +916,7 @@ impl App {
                     if icons {
                         enzui_widgets::focus_button::focus_button(
                             container(glyph("x", 8.)).center_x(12).center_y(12),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                         )
                         .width(12)
                         .height(12)
@@ -950,7 +962,7 @@ impl App {
                     } else if top {
                         enzui_widgets::focus_button::focus_button(
                             container(glyph("x", 8.)).center_x(12).center_y(12),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                         )
                         .id(iced::widget::Id::from(format!("tab-close-{}", tab.key)))
                         .semantics(
@@ -991,7 +1003,7 @@ impl App {
                         ink_icon(
                             "x",
                             &format!("Close {}", tab.title),
-                            c(Command::Close(i)),
+                            c(Command::AskClose(i)),
                             if phone { 40.0 } else { 24.0 },
                             if phone { 16.0 } else { 12.0 },
                         )
@@ -1153,7 +1165,7 @@ impl App {
             }
         })
         .into_element();
-        let cell = enzui_widgets::tooltip::FadeTooltip::new(
+        let cell = enzui_widgets::tooltip::enz_tooltip(
             cell,
             self.browser
                 .saved
@@ -1171,8 +1183,7 @@ impl App {
             } else {
                 iced::widget::tooltip::Position::Right
             },
-        )
-        .delay(std::time::Duration::from_millis(600));
+        );
         let cell: Element<'_, Message> =
             enzui_widgets::context_target::enz_context_target(cell, move |point| {
                 c(Command::TabContext(i, point))
@@ -1185,7 +1196,7 @@ impl App {
             .height(row_height)
             .into_element();
         iced::widget::mouse_area(cell)
-            .on_middle_press(c(Command::Close(i)))
+            .on_middle_press(c(Command::AskClose(i)))
             .into()
     }
     pub(super) fn visible_tab_drop(

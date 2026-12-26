@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::widget::{Space, column, container, row, text};
 
@@ -262,8 +263,10 @@ impl App {
                 .push(action);
         }
         let heading = row![
-            container(glyph(symbol, 26.0)).width(28).height(28),
-            column![title_row, text(subtitle.into()).size(13)]
+            container(glyph(symbol, 26.0))
+                .width(icon_px(28.0))
+                .height(icon_px(28.0)),
+            column![title_row, text(subtitle.into()).size(ui_px(13.0))]
                 .spacing(5)
                 .width(Length::Fill)
         ]
@@ -295,15 +298,10 @@ impl App {
     }
     pub(super) fn site_icon(&self, url: &str, size: u16) -> Element<'static, Message> {
         if let Some(handle) = self.browser.favicons.get(url) {
-            iced::widget::image(handle)
-                .width(u32::from(size))
-                .height(u32::from(size))
-                .into()
+            let size = icon_px(f32::from(size));
+            iced::widget::image(handle).width(size).height(size).into()
         } else {
-            container(glyph("globe", f32::from(size)))
-                .width(u32::from(size))
-                .height(u32::from(size))
-                .into()
+            glyph("globe", f32::from(size))
         }
     }
     /// The start page's shortcuts. A private window shows only the sites
@@ -389,11 +387,11 @@ impl App {
                         },
                         column![
                             text(title.clone())
-                                .size(14)
+                                .size(ui_px(14.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End),
                             text(detail)
-                                .size(11)
+                                .size(ui_px(11.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End)
                         ]
@@ -475,9 +473,7 @@ impl App {
             })
     }
     pub(super) fn address_suggestions(&self, sites: &[Suggestion]) -> Element<'_, Message> {
-        let height = ((sites.len() as f32 * 54.) + 8.)
-            .min((self.browser.viewport.height - 155.).max(100.))
-            .min(400.);
+        let height = (self.browser.viewport.height - 155.).clamp(100., 400.);
         let links = enzui_widgets::semantics_container::SemanticsContainer::new(
             self.suggestion_options(
                 sites,
@@ -485,12 +481,12 @@ impl App {
                 SuggestionTarget::Address,
             ),
             enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                .label("Website suggestions"),
+                .label(crate::i18n::tr("browser-website-suggestions")),
         )
         .id(iced::widget::Id::new("address-suggestion-options"));
         scrollable(links)
             .id(iced::widget::Id::new("address-suggestions"))
-            .height(height)
+            .height(Length::Shrink.max(height))
             .width(Length::Fill)
             .into()
     }
@@ -518,7 +514,7 @@ impl App {
             &self.browser.query,
             |q| c(Command::Query(q)),
         )
-        .aria_label("New tab address or search")
+        .aria_label(crate::i18n::tr("browser-new-tab-address-or-search"))
         .id(iced::widget::Id::new("new-address"))
         .size(enzui_widgets::text_field::TextFieldSize::Lg)
         .subtle_focus(true)
@@ -542,43 +538,42 @@ impl App {
             self.browser.suggestion_highlight,
             SuggestionTarget::NewTab,
         );
-        let height = (134. + sites.len() as f32 * 54.).min(510.).min(
-            (self.browser.viewport.height - f32::from(self.new_tab_top_inset()) - 16.).max(0.),
-        );
+        let height =
+            (self.browser.viewport.height - f32::from(self.new_tab_top_inset()) - 16.).min(510.);
         let links = enzui_widgets::semantics_container::SemanticsContainer::new(
             links,
             enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                .label("Website suggestions"),
+                .label(crate::i18n::tr("browser-website-suggestions")),
         )
         .id(iced::widget::Id::new("new-tab-suggestion-options"));
-        let body = column![
-            search,
+        let footer = row![
+            self.container_selector(),
+            Space::new().width(Length::Fill),
+            // keyboard hints: a phone's keyboard has no arrows to choose with
+            text(if enzui_widgets::phone::is_phone() {
+                ""
+            } else if sites.is_empty() {
+                "Enter to open"
+            } else {
+                "↑ ↓ to choose · Enter to open"
+            })
+            .size(ui_px(11.0))
+        ]
+        .align_y(iced::Alignment::Center);
+        let padding = 12.;
+        let body = enzui_widgets::capped_dialog_body::enz_capped_dialog_body(
+            vec![search],
             scrollable(links)
                 .id(iced::widget::Id::new("new-tab-suggestions"))
-                .height(Length::Fill),
-            row![
-                self.container_selector(),
-                Space::new().width(Length::Fill),
-                // keyboard hints: a phone's keyboard has no arrows to choose with
-                text(if enzui_widgets::phone::is_phone() {
-                    ""
-                } else if sites.is_empty() {
-                    "Enter to open"
-                } else {
-                    "↑ ↓ to choose · Enter to open"
-                })
-                .size(11)
-            ]
-            .align_y(iced::Alignment::Center)
-        ]
-        .spacing(10)
-        .width(Length::Fill)
-        .height(Length::Fill);
+                .width(Length::Fill),
+            vec![footer.into()],
+            10.,
+            height - 2. * padding,
+        );
         container(body)
             .id(iced::widget::Id::new("new-tab-dialog"))
-            .padding(12)
+            .padding(padding)
             .width((self.browser.viewport.width - 32.).min(600.))
-            .height(height)
             .style(|theme| {
                 let p = palette(theme);
                 container::Style {
@@ -616,7 +611,7 @@ impl App {
             },
             |q| c(Command::Query(q)),
         )
-        .aria_label("Search the web")
+        .aria_label(crate::i18n::tr("browser-search-the-web"))
         .id(iced::advanced::widget::Id::new("start-search"))
         .size(enzui_widgets::text_field::TextFieldSize::Lg)
         .radius(12.0)
@@ -659,7 +654,7 @@ impl App {
                         row![
                             container(mark).padding(2),
                             text(name.clone())
-                                .size(13)
+                                .size(ui_px(13.0))
                                 .wrapping(iced::widget::text::Wrapping::None)
                                 .ellipsis(iced::widget::text::Ellipsis::End)
                                 .width(Length::Fill)
@@ -715,7 +710,7 @@ impl App {
                     SuggestionTarget::StartPage,
                 ),
                 enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::ListBox)
-                    .label("Website suggestions"),
+                    .label(crate::i18n::tr("browser-website-suggestions")),
             )
             .id(iced::widget::Id::new("start-page-suggestion-options"));
             scrollable(links)
@@ -723,9 +718,12 @@ impl App {
                 .height(Length::Shrink.max((self.browser.viewport.height - 300.).clamp(110., 340.)))
                 .into()
         } else {
-            column![text("Your shortcuts").size(12), tiles]
-                .spacing(10)
-                .into()
+            column![
+                text(crate::i18n::tr("browser-your-shortcuts")).size(ui_px(12.0)),
+                tiles
+            ]
+            .spacing(10)
+            .into()
         };
         let mut content = column![]
             .spacing(if compact { 14 } else { 24 })
@@ -733,7 +731,7 @@ impl App {
         if !compact {
             let mark = if self.browser.private {
                 enzui_widgets::icon::enz_icon("venetian-mask")
-                    .size(32.)
+                    .size(icon_px(32.0))
                     .tint(super::containers::private_ink(
                         self.look().palette.is_dark(),
                     ))
@@ -763,7 +761,7 @@ impl App {
         if !compact {
             intro = intro.push(text(if self.browser.private {
                 "History and site data stay out of your regular profile. Downloaded files remain on this device."
-            } else { "A fresh page for your next idea." }).size(14));
+            } else { "A fresh page for your next idea." }).size(ui_px(14.0)));
         }
         content = content.push(intro).push(search).push(destinations);
         if !compact {
@@ -793,15 +791,13 @@ impl App {
     }
     fn bookmarks_page(&self) -> Element<'_, Message> {
         let query = self.browser.bookmark_query.to_lowercase();
-        let search = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Search bookmarks",
-            &self.browser.bookmark_query,
-            |q| c(Command::BookmarkSearch(q)),
-        )
-        .aria_label("Search bookmarks")
-        .leading(container(glyph("search", 16.0)).width(18).height(18))
-        .into_element();
+        let search =
+            enzui_widgets::search_field::enz_search_field(&self.browser.bookmark_query, |q| {
+                c(Command::BookmarkSearch(q))
+            })
+            .placeholder(crate::i18n::tr("browser-search-bookmarks"))
+            .responsive(false)
+            .into_element();
         let mut body = column![search].spacing(12).width(Length::Fill);
         let entries: Vec<_> = self
             .browser
@@ -834,7 +830,7 @@ impl App {
                         } else {
                             "No matching bookmarks"
                         })
-                        .size(20)
+                        .size(ui_px(20.0))
                         .font(enzui_theme::text_defaults::font(
                             enzui_theme::FontRole::Ui,
                             enzui_theme::WeightRung::Semibold
@@ -844,7 +840,7 @@ impl App {
                         } else {
                             "Try a different title or address."
                         })
-                        .size(13)
+                        .size(ui_px(13.0))
                     ]
                     .spacing(16)
                     .align_x(iced::Alignment::Center),
@@ -876,9 +872,12 @@ impl App {
                 .unwrap_or_default();
             if folder != last_folder && !folder.is_empty() {
                 body = body.push(
-                    row![glyph("folder", 14.), text(folder.join(" / ")).size(12)]
-                        .spacing(8)
-                        .align_y(iced::Alignment::Center),
+                    row![
+                        glyph("folder", 14.),
+                        text(folder.join(" / ")).size(ui_px(12.0))
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
                 );
             }
             last_folder = folder;
@@ -887,11 +886,11 @@ impl App {
                     self.site_icon(&tab.url, 18),
                     column![
                         text(tab.title.clone())
-                            .size(14)
+                            .size(ui_px(14.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End),
                         text(tab.url.clone())
-                            .size(12)
+                            .size(ui_px(12.0))
                             .wrapping(iced::widget::text::Wrapping::None)
                             .ellipsis(iced::widget::text::Ellipsis::End)
                     ]
@@ -1002,7 +1001,7 @@ impl App {
                         text_color: palette(theme).text,
                         ..Default::default()
                     });
-            colors = colors.push(enzui_widgets::tooltip::FadeTooltip::new(
+            colors = colors.push(enzui_widgets::tooltip::enz_tooltip(
                 button.into(),
                 name,
                 iced::widget::tooltip::Position::Bottom,
@@ -1013,7 +1012,7 @@ impl App {
                 .width(20)
                 .height(20)
                 .id(iced::widget::Id::new("group-editor-icon")),
-            text("Tab group").size(16),
+            text(crate::i18n::tr("browser-tab-group")).size(ui_px(16.0)),
             Space::new().width(Length::Fill),
             Space::new().width(28),
         ]
@@ -1022,28 +1021,34 @@ impl App {
         .align_y(iced::Alignment::Center);
         let body = column![
             header,
-            field(
-                "Group name",
-                &group.name,
-                |name| c(Command::GroupName(name)),
-                "group-name"
-            ),
+            enzui_widgets::text_field::enz_text_field("", "Group name", &group.name, |name| {
+                c(Command::GroupName(name))
+            })
+            .id(iced::widget::Id::new("group-name"))
+            .on_submit(c(Command::Dismiss))
+            .into_element(),
             column![
-                text("Color").size(12),
+                text(crate::i18n::tr("browser-color")).size(ui_px(12.0)),
                 container(colors).center_x(Length::Fill)
             ]
             .spacing(8),
             // Ending the group: its tabs stay, or close with it.
             row![
-                enzui_widgets::button::enz_button("Ungroup", c(Command::RemoveGroup(index)))
-                    .icon("ungroup")
-                    .kind(enzui_widgets::button::ButtonKind::Quiet)
-                    .into_element(),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-ungroup"),
+                    c(Command::RemoveGroup(index))
+                )
+                .icon("ungroup")
+                .kind(enzui_widgets::button::ButtonKind::Quiet)
+                .into_element(),
                 Space::new().width(Length::Fill),
-                enzui_widgets::button::enz_button("Close group", c(Command::CloseGroup(index)))
-                    .icon("folder-x")
-                    .kind(enzui_widgets::button::ButtonKind::DestructiveOutlined)
-                    .into_element(),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-close-group"),
+                    c(Command::CloseGroup(index))
+                )
+                .icon("folder-x")
+                .kind(enzui_widgets::button::ButtonKind::DestructiveOutlined)
+                .into_element(),
             ]
             .align_y(iced::Alignment::Center),
         ]
@@ -1257,6 +1262,7 @@ impl Saved {
             .retain(|tab| !InternalPage::from_url(&tab.url).is_some_and(InternalPage::is_library));
         if self.tabs.is_empty() {
             self.tabs.push(TabInfo {
+                local_documents: Vec::new(),
                 key: next_tab_key(),
                 favicon: None,
                 page_copy: None,

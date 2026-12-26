@@ -1,5 +1,87 @@
 # Changelog
 
+## Unreleased
+
+- YouTube and other pages with animated changes no longer stop working on computers without a working graphics driver, such as many virtual machines.
+
+## 0.1.59 — 2026-12-25
+
+- Web pages run on an updated engine with newer media and network libraries.
+- A password shown while you edit a login can't be copied or dragged out of its field.
+- Every text field opens the same menu on a right click.
+
+## 0.1.58 — 2026-12-23
+
+- The welcome screen is one page with a live picture that follows your choices. The Assistant stays off in a new profile until you turn it on.
+- The New tab dialog, address suggestions and saved login list are as tall as their contents.
+
+## 0.1.57 — 2026-12-23
+
+- Pages on your own network that keep a live connection, such as T3 Code, work again.
+- Dialogs, such as the one for deleting a container, are as tall as their contents.
+- Pages start faster with ad blocking on, and long YouTube sessions no longer make videos wait before they start.
+- Newer ad and tracker filter lists.
+- Other programs on the computer can open a small temporary window for a sign-in. It keeps nothing after it closes.
+
+## 0.1.56 — 2026-12-23
+
+- Import bookmarks from a file.
+- A website's request for a permission appears under the address, also for sites shown inside a page.
+- Browser asks before closing a page with unsaved work, and before closing the window while a file is still downloading.
+- Search your history with words in any order.
+- Drop a file on the window to open it.
+- Finished downloads that could not be saved are kept so you can try again.
+- Clear message when a website address was not found.
+- Everything in the app grows with the text size you choose in Settings.
+- Menus are calmer and wide enough for their text, and tooltips appear only where an icon needs explaining.
+- The new texts are available in all supported languages.
+
+## 0.1.55 — 2026-12-22
+
+- Find in page shows which match you are on and highlights it.
+- The Downloads button and the appearance menu open and close reliably.
+- The menu is wider, and selected settings are easier to see.
+
+## 0.1.54
+
+- Open About in Settings to see the app version, licence, website and source code.
+
+## 0.1.53
+
+- Clear page searches and filters with the new clear button or Escape.
+
+## 0.1.52
+
+- Follow desktop light and dark preferences on web pages and improve Arial and Helvetica matching in Flatpak.
+- Sign in with ChatGPT in Assistant or choose models from the enzimOS AI service.
+
+## 0.1.51
+
+- Use Grain at 3% intensity by default when no frame style is saved.
+
+## 0.1.50
+
+- Buttons and spelling languages use the UI font when the desktop font is unavailable.
+
+## 0.1.49
+
+- Settings highlights only the result you choose, with a softer tint and more space around controls.
+- This Flatpak also includes the changes in 0.1.48.
+
+## 0.1.48
+
+- Launching Browser with a Settings link opens the requested section.
+- Settings highlights matching rows as you search and keeps the selected row highlighted briefly after you jump to it.
+- A divider separates extension actions from the popover footer.
+- The developer kit includes the published 1.3 versions of nine tools.
+
+## 0.1.47
+
+- Settings has a search field that filters as you type, understands everyday words and small typos, and jumps to the setting you choose.
+- The extensions button offers the extension store when no tools are on, and Manage extensions opens Settings at the extensions.
+- New extensions are on once added. SkipSponsor asks during install whether to show segment markers on YouTube.
+- Browsing history forgets visits older than 90 days.
+
 ## 0.1.46
 
 - Pages receive the physical key code (KeyboardEvent.code) for keyboard input.

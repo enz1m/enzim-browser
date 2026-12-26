@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::scroll_view::enz_scrollable as scrollable;
 use iced::widget::{Space, column, container, row, text};
 
@@ -274,8 +275,8 @@ impl App {
                         super::inspector::InspectCommand::Pick
                     }))
                 )
-                .aria_label("Pick an element")
-                .tooltip("Pick an element")
+                .aria_label(crate::i18n::tr("browser-pick-an-element"))
+                .tooltip(crate::i18n::tr("browser-pick-an-element"))
                 .size(28., 14.)
                 .active(state.inspector.picking)
                 .into_element(),
@@ -317,16 +318,12 @@ impl App {
     }
     fn console_panel(&self) -> Element<'_, Message> {
         let state = &self.browser.devtools;
-        let filter = enzui_widgets::text_field::enz_text_field(
-            "",
-            "Filter console",
-            &state.filter,
-            |value| c(Command::Dev(DevCommand::Filter(value))),
-        )
-        .leading(glyph("search", 12.))
-        .quiet(true)
+        let filter = enzui_widgets::search_field::enz_search_field(&state.filter, |value| {
+            c(Command::Dev(DevCommand::Filter(value)))
+        })
         .size(enzui_widgets::text_field::TextFieldSize::Sm)
-        .aria_label("Filter console messages")
+        .placeholder(crate::i18n::tr("browser-filter-console-messages"))
+        .responsive(false)
         .into_element();
         let levels = vec![
             "All levels".into(),
@@ -341,15 +338,15 @@ impl App {
             |_| c(Command::Dev(DevCommand::Level(0))),
         )
         .id_prefix("console-level")
-        .aria_label("Console message level")
+        .aria_label(crate::i18n::tr("browser-console-message-level"))
         .selected_index(Some(state.level))
         .on_select_index(|index| c(Command::Dev(DevCommand::Level(index))))
-        .width(104)
+        .width(ui_px(104.0))
         .into_element();
         let keep = iced::widget::checkbox(state.keep_log)
-            .label("Keep log")
-            .size(12)
-            .text_size(11)
+            .label(crate::i18n::tr("browser-keep-log"))
+            .size(ui_px(12.0))
+            .text_size(ui_px(11.0))
             .on_toggle(|value| c(Command::Dev(DevCommand::Keep(value))));
         let toolbar = row![
             filter,
@@ -388,7 +385,7 @@ impl App {
             if entry.command {
                 lines = lines.push(
                     text(entry.input.clone())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .font(iced::Font::MONOSPACE)
                         .wrapping(iced::widget::text::Wrapping::None)
                         .ellipsis(iced::widget::text::Ellipsis::End)
@@ -397,7 +394,7 @@ impl App {
             }
             lines = lines.push(
                 text(entry.output.clone())
-                    .size(12)
+                    .size(ui_px(12.0))
                     .font(iced::Font::MONOSPACE)
                     .color(ink),
             );
@@ -442,13 +439,13 @@ impl App {
                     } else {
                         "No matching messages"
                     })
-                    .size(13),
+                    .size(ui_px(13.0)),
                     text(if state.entries.is_empty() {
                         "Enter an expression, or await a promise."
                     } else {
                         "Change the filter or message level to see more."
                     })
-                    .size(11)
+                    .size(ui_px(11.0))
                 ]
                 .spacing(8)
                 .align_x(iced::Alignment::Center),
@@ -469,7 +466,7 @@ impl App {
             |value| c(Command::Dev(DevCommand::Input(value))),
         )
         .id(iced::advanced::widget::Id::new("dev-console"))
-        .aria_label("Console JavaScript")
+        .aria_label(crate::i18n::tr("browser-console-javascript"))
         .leading(glyph("chevron-right", 13.))
         .quiet(true)
         .subtle_focus(true)
@@ -505,7 +502,7 @@ impl App {
                 } else {
                     "Run JavaScript"
                 })
-                .tooltip("Run JavaScript")
+                .tooltip("")
                 .enabled(state.evaluation.is_none())
                 .size(28., 14.)
                 .into_element()

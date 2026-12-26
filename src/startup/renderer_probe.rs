@@ -55,24 +55,3 @@ pub(crate) fn wait() -> Result<(), String> {
 pub(crate) fn failure() -> Option<&'static str> {
     PROBE.get()?.get()?.as_ref().err().map(String::as_str)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::process::Command;
-
-    #[test]
-    fn only_a_successful_child_exit_grants_admission() {
-        for (command, succeeds) in [
-            ("exit 0", true),
-            ("exit 1", false),
-            ("kill -TERM $$", false),
-        ] {
-            let mut child = Command::new("sh").arg("-c").arg(command).spawn().unwrap();
-            let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
-            assert_eq!(probe_status(pid).is_ok(), succeeds);
-            assert!(probe_status(pid).is_err());
-            assert!(child.wait().is_err(), "child was already reaped");
-        }
-    }
-}

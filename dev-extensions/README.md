@@ -1,7 +1,7 @@
 # Optional toolbar tools
 
 Choose a single file from [packages](packages) under **Settings → Extensions → Open package…**.
-Check the listed permissions before installing. Every new tool starts disabled.
+Check the listed permissions before adding it. A tool is on once added.
 The browser never scans this directory. These files are excluded from Cargo packaging.
 
 ## Build and verify

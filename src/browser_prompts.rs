@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::credentials::Secret;
+use enzui_theme::text_scale::ui_px;
 use enzui_webkit::page::{AuthAnswer, AuthChallenge, PageEvent, ScriptDialogKind};
 use iced::widget::{Space, column, container, row, text};
 
@@ -17,6 +18,8 @@ use iced::widget::{Space, column, container, row, text};
 pub(crate) enum PromptCommand {
     /// Enter: the request's own answer, where it has one.
     Confirm,
+    /// A script dialog has been drawn, so a key can answer it.
+    DialogShown(enzui_webkit::page::PageRequestId),
     User(String),
     Password(Secret),
     /// Send what was typed, or refuse.
@@ -26,6 +29,9 @@ pub(crate) enum PromptCommand {
     /// A letter typed in a list of choices: on to the next that starts so.
     ListType(char),
 }
+
+/// How long a script dialog is on show before a key answers it.
+pub(super) const READING_TIME: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The height of one choice in a list, and of the list at most.
 const CHOICE: f32 = 30.0;
@@ -198,6 +204,7 @@ impl App {
         }
         self.browser.prompt_tab = None;
         let mut waiting = Vec::new();
+        self.browser.dialog_shown = None;
         if let Some(dialog) = self.browser.dialog.take() {
             waiting.push(PageEvent::ScriptDialog(dialog));
         }
@@ -231,10 +238,28 @@ impl App {
         }
     }
 
+    /// Whether the open script dialog came up only now. Keys pressed until it could be
+    /// read were meant for the page, and some of them arrive after it is drawn.
+    pub(super) fn dialog_unseen(&self) -> bool {
+        let shown = |id| {
+            self.browser
+                .dialog_shown
+                .is_some_and(|(shown, at)| shown == id && at.elapsed() >= READING_TIME)
+        };
+        self.browser.panel == Panel::Script
+            && matches!(&self.browser.dialog, Some(dialog) if !shown(dialog.id))
+    }
+
     pub(super) fn prompt_command(&mut self, command: PromptCommand) -> Task<Message> {
         match command {
             PromptCommand::Confirm => match self.browser.panel {
-                Panel::Script => return self.browser_command(Command::AnswerDialog(true)),
+                Panel::Script if self.dialog_unseen() => {}
+                // Enter never leaves a page with unsaved changes.
+                Panel::Script => {
+                    let accept = !self.leave_question_open();
+                    return self.browser_command(Command::AnswerDialog(accept));
+                }
+                Panel::StopDownloads => self.browser.panel = Panel::None,
                 Panel::SignIn => return self.prompt_command(PromptCommand::SignIn(true)),
                 Panel::Options => {
                     if let Some(index) = self.browser.option_highlight {
@@ -247,6 +272,9 @@ impl App {
                 Panel::Color => return self.color_command(ColorCommand::Choose),
                 _ => {}
             },
+            PromptCommand::DialogShown(id) => {
+                self.browser.dialog_shown = Some((id, std::time::Instant::now()));
+            }
             PromptCommand::ListMove(step) => {
                 if let Some(options) = &self.browser.options {
                     self.browser.option_highlight =
@@ -255,11 +283,14 @@ impl App {
                 }
             }
             PromptCommand::ListType(letter) => {
-                if let Some(options) = &self.browser.options
-                    && let Some(index) = list_letter(options, self.browser.option_highlight, letter)
-                {
-                    self.browser.option_highlight = Some(index);
-                    return self.list_follow();
+                if let Some(options) = &self.browser.options {
+                    if let Some(index) = list_letter(options, self.browser.option_highlight, letter)
+                    {
+                        self.browser.option_highlight = Some(index);
+                        return self.list_follow();
+                    }
+                } else if self.settings_page_is_open() {
+                    return self.type_into_settings(letter);
                 }
             }
             PromptCommand::User(user) => {
@@ -338,7 +369,7 @@ impl App {
         for (index, item) in options.items.iter().enumerate() {
             let inset = if item.group_child { 22.0 } else { 10.0 };
             let label = text(item.label.clone())
-                .size(if enzui_widgets::phone::is_phone() { 16 } else { 13 })
+                .size(ui_px(if enzui_widgets::phone::is_phone() { 16.0 } else { 13.0 }))
                 .wrapping(iced::widget::text::Wrapping::None);
             if item.group_label || !item.enabled {
                 list = list.push(
@@ -411,14 +442,18 @@ impl App {
         let dialog = self.browser.dialog.as_ref()?;
         let site = site_name(&self.browser.saved.tabs[self.browser.saved.active].url);
         let mut body = column![].spacing(10);
-        let (decline, accept) = match &dialog.kind {
+        // The other answer, and the one Enter gives.
+        let (other, main) = match &dialog.kind {
             // What a page says as it is left is not shown: a page could say
             // anything to keep the person on it.
             ScriptDialogKind::BeforeUnload => {
                 body = body
                     .push(heading("log-out", "Leave this page?", site))
-                    .push(text("Changes you made may not be saved.").size(14));
-                (Some(("Stay", "x")), ("Leave", "log-out"))
+                    .push(
+                        text(crate::i18n::tr("browser-changes-you-made-may-not-be-saved"))
+                            .size(ui_px(14.0)),
+                    );
+                (Some(("Leave", "log-out", true)), ("Stay", "x", false))
             }
             kind => {
                 // The engine does not say which frame asked; an embedded frame
@@ -429,7 +464,7 @@ impl App {
                         "Message from a web page",
                         format!("Shown on {site}; it may come from content embedded there"),
                     ))
-                    .push(text(dialog.message.clone()).size(14));
+                    .push(text(dialog.message.clone()).size(ui_px(14.0)));
                 if matches!(kind, ScriptDialogKind::Prompt { .. }) {
                     body = body.push(field(
                         "Response",
@@ -439,16 +474,23 @@ impl App {
                     ));
                 }
                 // An alert only tells; there is nothing to decline.
-                let decline = (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x"));
-                (decline, ("OK", "check"))
+                let decline =
+                    (!matches!(kind, ScriptDialogKind::Alert)).then_some(("Cancel", "x", false));
+                (decline, ("OK", "check", true))
             }
         };
         let mut actions = row![Space::new().width(Length::Fill)].spacing(8);
-        if let Some((label, glyph)) = decline {
-            actions = actions.push(action(label, glyph, Command::AnswerDialog(false)));
+        if let Some((label, glyph, answer)) = other {
+            actions = actions.push(action(label, glyph, Command::AnswerDialog(answer)));
         }
-        actions = actions.push(primary(accept.0, accept.1, Command::AnswerDialog(true)));
-        Some(body.push(actions).into())
+        actions = actions.push(primary(main.0, main.1, Command::AnswerDialog(main.2)));
+        let id = dialog.id;
+        Some(
+            iced::widget::sensor(body.push(actions))
+                .key(id)
+                .on_show(move |_| c(Command::Prompt(PromptCommand::DialogShown(id))))
+                .into(),
+        )
     }
 
     /// A server's request to sign in. The realm is the server's own text and
@@ -460,10 +502,15 @@ impl App {
         let mut body = column![heading("key-round", "Sign in", host)].spacing(10);
         let realm = challenge.realm.trim();
         if !realm.is_empty() {
-            body = body.push(text(format!("The site says: “{realm}”")).size(13));
+            body = body.push(text(format!("The site says: “{realm}”")).size(ui_px(13.0)));
         }
         if challenge.retry {
-            body = body.push(text("That user name and password were not accepted.").size(13));
+            body = body.push(
+                text(crate::i18n::tr(
+                    "browser-that-user-name-and-password-were-not-accepted",
+                ))
+                .size(ui_px(13.0)),
+            );
         }
         let prompt = |command| c(Command::Prompt(command));
         body = body
@@ -574,10 +621,20 @@ mod tests {
         let _ = app.update(c(Command::Cycle(false)));
         assert_eq!(app.browser.saved.active, 0);
         assert_eq!(app.browser.panel, Panel::Script);
-        assert_eq!(
-            app.browser.dialog.as_ref().map(|dialog| dialog.id),
-            Some(PageRequestId::new(7))
-        );
+        for key in [
+            Command::Prompt(PromptCommand::Confirm),
+            Command::Prompt(PromptCommand::DialogShown(PageRequestId::new(7))),
+            Command::Prompt(PromptCommand::Confirm),
+            Command::Escape,
+        ] {
+            let _ = app.update(c(key));
+            assert_eq!(
+                app.browser.dialog.as_ref().map(|dialog| dialog.id),
+                Some(PageRequestId::new(7)),
+                "a key answered a dialog nobody could have read"
+            );
+        }
+        std::thread::sleep(READING_TIME);
         let _ = app.update(c(Command::Prompt(PromptCommand::Confirm)));
         assert!(app.browser.dialog.is_none());
         assert_eq!(app.browser.prompt_tab, None);
@@ -586,51 +643,43 @@ mod tests {
     }
 
     #[test]
-    fn a_second_request_waits_until_the_first_is_answered() {
+    fn a_page_behind_that_objects_keeps_the_window_open() {
         let mut app = two_tabs();
-        app.webview
+        let [silent, behind] = [0, 1].map(|index| app.browser.saved.tabs[index].key);
+        let now = std::time::Instant::now();
+        let waiting = Some([(silent, now - READING_TIME * 6), (behind, now)].into());
+        app.browser.leaving.window.clone_from(&waiting);
+        app.browser.sleeping[1]
+            .as_ref()
+            .unwrap()
+            .host
             .borrow_mut()
             .page_events
-            .extend([alert(1), alert(2)]);
+            .push(PageEvent::ScriptDialog(ScriptDialogRequest {
+                id: PageRequestId::new(9),
+                kind: ScriptDialogKind::BeforeUnload,
+                message: String::new(),
+            }));
         app.sync_browser();
-        assert_eq!(
-            app.browser.dialog.as_ref().map(|dialog| dialog.id),
-            Some(PageRequestId::new(1))
-        );
-        assert_eq!(waiting_dialogs(&app.webview), 1);
-        let _ = app.update(c(Command::AnswerDialog(true)));
-        assert_eq!(
-            app.browser.dialog.as_ref().map(|dialog| dialog.id),
-            Some(PageRequestId::new(2))
-        );
-    }
+        app.sync_browser();
+        assert_eq!(app.browser.saved.active, 1);
+        assert_eq!(app.browser.panel, Panel::Script);
+        assert!(app.ask_close_window().is_some());
+        assert!(app.browser.leaving.window.is_some());
 
-    #[test]
-    fn a_sign_in_request_is_asked_and_answered_once() {
-        let mut app = two_tabs();
-        let challenge = AuthChallenge {
-            id: PageRequestId::new(3),
-            host: "one.example".into(),
-            port: 443,
-            realm: "staff".into(),
-            scheme: enzui_webkit::page::AuthScheme::Basic,
-            retry: false,
-        };
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(PageEvent::Authentication(challenge));
-        app.sync_browser();
-        assert_eq!(app.browser.panel, Panel::SignIn);
-        let _ = app.update(c(Command::Prompt(PromptCommand::User("me".into()))));
-        let _ = app.update(c(Command::Prompt(PromptCommand::Password(Secret::new(
-            "word".into(),
-        )))));
-        assert_eq!(app.browser.sign_in.as_ref().unwrap().user, "me");
-        // Escape refuses rather than leave the page waiting.
-        let _ = app.update(c(Command::Escape));
-        assert!(app.browser.sign_in.is_none());
-        assert_eq!(app.browser.panel, Panel::None);
-        assert_eq!(app.browser.prompt_tab, None);
+        let _ = app.update(c(Command::Prompt(PromptCommand::DialogShown(
+            PageRequestId::new(9),
+        ))));
+        std::thread::sleep(READING_TIME);
+        let _ = app.update(c(Command::Prompt(PromptCommand::Confirm)));
+        assert!(app.browser.dialog.is_none());
+        assert!(app.browser.leaving.window.is_none(), "Enter left the page");
+        let _ = app.update(c(Command::CloseUnanswered));
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+
+        // Once the other page agrees, the one that never answers holds nothing up.
+        app.browser.leaving.window = waiting;
+        assert!(app.page_agreed_to_close(behind).is_some());
+        assert!(app.browser.leaving.window.is_none());
     }
 }

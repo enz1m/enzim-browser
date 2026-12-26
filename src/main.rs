@@ -1,4 +1,5 @@
 //! enzim Browser: native enzUI chrome around independently retained WPE pages.
+mod about;
 mod browser_clipboard;
 mod browser_input;
 mod browser_pdf;
@@ -9,6 +10,8 @@ mod credential_bridge;
 mod credentials;
 mod desktop;
 mod desktop_files;
+mod i18n;
+mod local_copies;
 mod startup;
 mod surface_input;
 mod user_agent;
@@ -46,6 +49,7 @@ mod routes;
 mod search;
 mod search_suggestions;
 mod session_save;
+mod sign_in_window;
 mod site_permissions;
 mod update;
 mod web_fonts;
@@ -518,7 +522,7 @@ pub(crate) fn main() -> iced::Result {
 
     if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
         eprintln!(
-            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
+            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
         );
         return Ok(());
     }
@@ -536,16 +540,17 @@ pub(crate) fn main() -> iced::Result {
         enzui_widgets::anchored_overlay::PopupOverflow::Never,
     );
 
-    let _ = enzui_clipboard_runtime::adopt_process_clipboard();
     web_fonts::start_early();
     #[cfg(all(target_os = "linux", feature = "wpe"))]
     if refresh_registry {
         startup::refresh_media_cache();
     }
 
-    // The accessibility bridge is seated before the first window and owned for
-    // the whole loop.
-    let result = enzui_core::app_runtime::run(|| {
+    // Before the first window: Welcome reads the saved look from the theme file
+    // of this id as it opens.
+    enzui_core::app_identity::declare("dev.enzim.Browser");
+    // The Browser moves keyboard focus and answers assistive technology itself.
+    let result = enzui_widgets::app_setup::run_with_services(
         iced::daemon(
             windows::Windows::boot,
             windows::Windows::update,
@@ -561,10 +566,16 @@ pub(crate) fn main() -> iced::Result {
             text_color: theme.palette().background.base.text,
         })
         .theme(windows::Windows::theme)
-        .subscription(windows::Windows::subscription)
-        .run()
-    });
+        .subscription(windows::Windows::subscription),
+        enzui_widgets::app_setup::AppServices::default()
+            .traversal(enzui_widgets::app_setup::TraversalBinding::Disabled)
+            .accessibility_actions(false),
+    );
     browser_profile::finish_session_saves();
-    let _ = enzui_clipboard_runtime::keep_clipboard_after_exit();
+    if let Some(status) = sign_in_window::finish()
+        && result.is_ok()
+    {
+        std::process::exit(status);
+    }
     result
 }

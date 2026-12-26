@@ -1,5 +1,16 @@
 //! Native page workers and browser actions.
 
+// Google Search advertises Accept-CH and renders the initial document on the server.
+fn navigation_color_scheme(uri: &str, dark: Option<bool>) -> Option<bool> {
+    let url = url::Url::parse(uri).ok()?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && matches!(url.host_str(), Some("www.google.com" | "google.com"))
+        && matches!(url.path(), "/" | "/search"))
+    .then_some(dark)
+    .flatten()
+}
+
 #[cfg(feature = "benchmark")]
 pub(crate) fn trace_navigation(stage: &str) {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -106,6 +117,8 @@ pub(crate) enum BrowserAction {
     Back,
     Forward,
     Reload,
+    /// Asks the page whether it may be closed; `CloseRequested` says yes.
+    TryClose,
     Zoom(f64),
     /// A small picture of the page's top, for the phone's tab switcher card
     Thumbnail(crate::native_jobs::Job),
@@ -333,6 +346,45 @@ impl Refusal {
             DenyReason::SchemeRefused(UrlVerdict::TooManyRedirects { .. }) => Self::Redirects,
             _ => Self::Other,
         }
+    }
+}
+
+/// The failure behind a 403 for `url` when the network guard's last word on
+/// its host was a refusal. A site that answers 403 itself was let through.
+#[cfg_attr(not(feature = "wpe"), allow(dead_code))]
+fn guard_failure(
+    events: &[enzui_webkit::destination_guard::GuardEvent],
+    url: &str,
+) -> Option<NativeWorkerError> {
+    use enzui_webkit::{destination_guard::GuardEvent, web::policy::DenyReason};
+    let host = |url: &str| {
+        url::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+    };
+    let wanted = host(url)?;
+    let last = events.iter().rev().find(|event| {
+        let (GuardEvent::Allowed { target, .. }
+        | GuardEvent::Denied { target, .. }
+        | GuardEvent::SeamPanicked { target }
+        | GuardEvent::SeamUnavailable { target }) = event
+        else {
+            return false;
+        };
+        host(target.as_str()).as_deref() == Some(wanted.as_str())
+    })?;
+    match last {
+        GuardEvent::Denied { cause, .. } => Some(NativeWorkerError::DestinationRefused {
+            url: url.to_owned(),
+            why: Refusal::of(DenyReason::DestinationRefused(*cause), url),
+        }),
+        GuardEvent::SeamPanicked { .. } | GuardEvent::SeamUnavailable { .. } => {
+            Some(NativeWorkerError::Command {
+                operation: "load page",
+                detail: "The address could not be looked up.".into(),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -2040,6 +2092,8 @@ mod real {
         gpu_retry_url: Option<String>,
         gpu_enabled: bool,
         snapshot_ack: Option<u64>,
+        // A script dialog stops the page until it is answered, and the page paints nothing.
+        open_dialog: bool,
         gpu_last: Option<enzui_webview::gpu::GpuFrame>,
         gpu_formats_set: bool,
         gpu_negotiating_until: Option<std::time::Instant>,
@@ -2154,12 +2208,12 @@ mod real {
     fn shared_display() -> Result<std::rc::Rc<HeadlessDisplay>, String> {
         crate::startup::renderer_probe::wait()?;
         std::thread_local! {
-            static DISPLAY: std::cell::RefCell<std::rc::Weak<HeadlessDisplay>> = const { std::cell::RefCell::new(std::rc::Weak::new()) };
+            // WebKit observes the first display's settings for the lifetime of the process.
+            static DISPLAY: std::cell::OnceCell<std::rc::Rc<HeadlessDisplay>> = const { std::cell::OnceCell::new() };
         }
         DISPLAY.with(|slot| {
-            let current = slot.borrow().upgrade();
-            if let Some(display) = current {
-                return Ok(display);
+            if let Some(display) = slot.get() {
+                return Ok(std::rc::Rc::clone(display));
             }
             // a phone's pages are told its pointer is a finger: `(hover: none)` and
             // `(pointer: coarse)`, as phone browsers say, so sites leave out hover-only UI (link
@@ -2173,8 +2227,7 @@ mod real {
                 HeadlessDisplay::new_with_input_devices(devices)
                     .map_err(|error| format!("headless display: {error}"))?,
             );
-            *slot.borrow_mut() = std::rc::Rc::downgrade(&display);
-            Ok(display)
+            Ok(std::rc::Rc::clone(slot.get_or_init(|| display)))
         })
     }
 
@@ -2313,6 +2366,14 @@ mod real {
                 // YouTube in the codecs this phone decodes in hardware; H.264 at 30 fps otherwise
                 let _ = session.add_user_script(&enzui_webkit::page::UserScript {
                     source: include_str!("youtube_codecs.js").into(),
+                    world: enzui_webkit::page::ScriptWorld::Page,
+                    timing: enzui_webkit::page::ScriptTiming::DocumentStart,
+                    frames: enzui_webkit::page::ScriptFrames::AllFrames,
+                });
+            }
+            if crate::native_graphics::software() {
+                let _ = session.add_user_script(&enzui_webkit::page::UserScript {
+                    source: include_str!("software_transitions.js").into(),
                     world: enzui_webkit::page::ScriptWorld::Page,
                     timing: enzui_webkit::page::ScriptTiming::DocumentStart,
                     frames: enzui_webkit::page::ScriptFrames::AllFrames,
@@ -2758,7 +2819,7 @@ mod real {
                     .is_some_and(enzui_webkit::ffi::runtime::resource_log::ResourceLog::has_events)
                 || self.gpu_pending()
                 || crate::native_interest::snapshot_pending(
-                    self.visible,
+                    self.visible && !self.open_dialog,
                     self.gpu_enabled,
                     self.snapshot_ack,
                     self.session.acknowledged_frames(),
@@ -3161,6 +3222,13 @@ mod real {
                 .last()
         }
 
+        /// Why `url` did not load when the answer came from this view's own
+        /// network guard instead of the site, which the engine reports as an
+        /// HTTP error like any other.
+        fn guard_failure(&self, url: &str) -> Option<NativeWorkerError> {
+            super::guard_failure(&self.session.destination_guard_events(), url)
+        }
+
         /// Whether a grant on this view's network session lets `url` reach
         /// the local network.
         fn local_destination_allowed(&self, url: &str) -> bool {
@@ -3490,6 +3558,7 @@ mod real {
                 policy_seen: 0,
                 policy_watch: None,
                 snapshot_ack: None,
+                open_dialog: false,
                 gpu_last: None,
                 gpu_formats_set,
                 gpu_negotiating_until: gpu_formats_set
@@ -3556,25 +3625,35 @@ mod real {
             Ok(())
         }
 
-        fn snapshot(&mut self) -> Result<super::NativeSnapshot, String> {
+        fn snapshot(&mut self) -> Option<Result<super::NativeSnapshot, String>> {
+            if self.open_dialog {
+                return None;
+            }
             self.seq += 1;
             let pixel_scale = self.session.view_scale() as f32;
             let frame = self
                 .session
-                .snapshot(
+                .snapshot_with_drain_cap(
                     enzui_webview::convert::engine_generation(self.generation),
                     FrameSeq(self.seq),
                     1_200,
+                    0,
                 )
                 .map(|frame| super::NativeSnapshot {
                     frame: enzui_webview::convert::media_frame(frame),
                     pixel_scale,
                 })
                 .map_err(|e| format!("snapshot: {e}"));
+            // The page may have opened a dialog meanwhile, which holds back its pixels.
+            // Its events are read before another attempt.
+            if frame.is_err() && self.session.has_page_events() {
+                self.snapshot_ack = None;
+                return None;
+            }
             // Readback can complete its own compositor work. Consume it even on
             // failure rather than scheduling repeated captures of an unchanged page.
             self.snapshot_ack = Some(self.session.acknowledged_frames());
-            frame
+            Some(frame)
         }
 
         fn resize(&mut self, view: ViewId, size: enzui_webkit::ViewportSize) -> NativeUpdate {
@@ -3752,6 +3831,9 @@ mod real {
             for event in &page_events {
                 use enzui_webkit::page::PageEvent;
                 match event {
+                    PageEvent::ScriptDialog(_) => self.open_dialog = true,
+                    PageEvent::Load(enzui_webkit::page::LoadStage::Started)
+                    | PageEvent::WebProcessTerminated(_) => self.open_dialog = false,
                     PageEvent::DownloadStarted { id, .. } => {
                         self.active_downloads.insert(*id);
                     }
@@ -3950,9 +4032,13 @@ mod real {
                             if matches!(failure, NativeWorkerError::Http { status: 403 } | NativeWorkerError::Command { .. })
                                 && super::unresolved_origin(url.as_str(), &self.session.destination_guard_events())
                             {
-                                NativeWorkerError::Unresolved { offline: super::no_network_route() }
-                            } else {
-                                failure
+                                return NativeWorkerError::Unresolved { offline: super::no_network_route() };
+                            }
+                            match failure {
+                                NativeWorkerError::Http { status: 403 } => self
+                                    .guard_failure(url.as_str())
+                                    .unwrap_or(NativeWorkerError::Http { status: 403 }),
+                                failure => failure,
                             }
                         });
                     }
@@ -3971,12 +4057,17 @@ mod real {
                 }
             }
             let gpu_frame = self.compositor_frame();
+            let frame = if with_frame && !self.gpu_enabled && self.visible {
+                self.snapshot()
+            } else {
+                None
+            };
             NativeUpdate {
                 page_events,
                 view: self.view,
                 report: self.session.native_ime_report(),
                 metadata: Some(metadata),
-                frame: (with_frame && !self.gpu_enabled && self.visible).then(|| self.snapshot()),
+                frame,
                 gpu_frame,
                 tab_reply,
                 view_focused: Some(self.session.view_has_focus()),
@@ -4903,6 +4994,31 @@ mod real {
                                 .memory_protected = pinned;
                             return true;
                         }
+                        // A discarded page has nothing left to ask.
+                        Command::Browse {
+                            view,
+                            action: super::BrowserAction::TryClose,
+                        } => {
+                            push_update(
+                                &self.updates,
+                                NativeUpdate {
+                                    page_events: vec![
+                                        enzui_webkit::page::PageEvent::CloseRequested,
+                                    ],
+                                    view,
+                                    report: None,
+                                    metadata: None,
+                                    frame: None,
+                                    gpu_frame: None,
+                                    tab_reply: None,
+                                    view_focused: None,
+                                    error: None,
+                                    clipboard: None,
+                                    selection: None,
+                                },
+                            );
+                            return true;
+                        }
                         cmd => {
                             resuming = Some(SeqCmd {
                                 seq: command.seq,
@@ -5073,7 +5189,10 @@ mod real {
                                 #[cfg(feature = "benchmark")]
                                 super::trace_navigation("load-uri");
                                 let frames = worker.session.acknowledged_frames();
-                                let result = worker.session.begin_load_uri(&url);
+                                let result = worker.session.begin_load_uri_with_color_scheme(
+                                    &url,
+                                    super::navigation_color_scheme(&url, worker.preferred_dark),
+                                );
                                 if result.is_ok() && worker.gpu_process {
                                     worker.first_frame.start(frames);
                                     worker.gpu_retry_url = Some(url);
@@ -5127,6 +5246,10 @@ mod real {
                             super::BrowserAction::Back => worker.session.go_back(),
                             super::BrowserAction::Forward => worker.session.go_forward(),
                             super::BrowserAction::Reload => worker.session.reload(false),
+                            super::BrowserAction::TryClose => {
+                                worker.session.try_close();
+                                Ok(())
+                            }
                             super::BrowserAction::ReloadFresh => worker.session.reload(true),
                             super::BrowserAction::Mute(muted) => {
                                 worker.session.set_muted(muted);
@@ -5145,6 +5268,8 @@ mod real {
                             }
                             super::BrowserAction::Dialog(id, answer) => {
                                 let _ = worker.session.answer_script_dialog(id, &answer);
+                                worker.open_dialog = false;
+                                worker.snapshot_ack = None;
                                 Ok(())
                             }
                             super::BrowserAction::TrustCertificate(host) => {
@@ -5356,7 +5481,11 @@ mod real {
                                 Ok(())
                             }
                             super::BrowserAction::Thumbnail(job) => {
-                                let reply = worker.snapshot().map(|frame| {
+                                // (none while the page shows a dialog)
+                                let shot = worker
+                                    .snapshot()
+                                    .unwrap_or_else(|| Err("the page shows a dialog".into()));
+                                let reply = shot.map(|frame| {
                                     crate::native_jobs::Payload::Bytes(std::sync::Arc::new(
                                         crate::browser::tab_grid::thumbnail_bytes(
                                             frame.frame.width(),
@@ -5376,6 +5505,14 @@ mod real {
                                 if text.is_empty() {
                                     worker.session.find_finish();
                                 } else {
+                                    // WebKit starts at the selection and does not say
+                                    // which match it chose, so start at the first one.
+                                    let _ = worker.session.evaluate_script(
+                                        "getSelection()?.removeAllRanges()",
+                                        &enzui_webkit::page::ScriptWorld::Isolated(
+                                            "enzim-find".into(),
+                                        ),
+                                    );
                                     worker.session.find(&text, case, 10000);
                                 }
                                 Ok(())
@@ -6133,55 +6270,15 @@ fn apply_permission_update<S: PermissionSink>(
 }
 
 #[cfg(test)]
-mod permission_update_tests {
+mod guard_failure_tests {
     use super::*;
-
-    #[derive(Default)]
-    struct RecordingSink {
-        origin_resets: usize,
-        notification_resets: usize,
-        applied: Vec<(String, enzui_webkit::web::policy::PermissionKind, bool)>,
-    }
-
-    impl PermissionSink for RecordingSink {
-        type Error = &'static str;
-        fn reset_origin_permissions(&mut self) -> Result<(), Self::Error> {
-            self.origin_resets += 1;
-            Ok(())
-        }
-        fn reset_notification_permissions(&mut self) {
-            self.notification_resets += 1;
-        }
-        fn set_site_permission(
-            &mut self,
-            permission: enzui_webkit::site_permissions::SitePermission,
-            allowed: bool,
-        ) -> Result<bool, Self::Error> {
-            self.applied.push((
-                permission.requesting_origin.as_str().to_owned(),
-                permission.kind,
-                allowed,
-            ));
-            Ok(true)
-        }
-        fn unsupported() -> Self::Error {
-            "unsupported"
-        }
-    }
-
-    fn choice(origin: &str, kind: &str, allowed: bool) -> crate::site_permissions::Choice {
-        crate::site_permissions::Choice {
-            container: None,
-            requesting: origin.to_owned(),
-            top: origin.to_owned(),
-            kind: kind.to_owned(),
-            allowed,
-        }
-    }
+    use enzui_webkit::{
+        destination_guard::{GuardEvent, SetupTiming},
+        web::{DestinationDenial, PolicyUrl},
+    };
 
     #[test]
     fn dns_failure_requires_the_latest_decision_for_this_origin() {
-        use enzui_webkit::{GuardEvent, web::{DestinationDenial, policy::PolicyUrl}};
         let mut events = vec![GuardEvent::Denied {
             target: PolicyUrl::new("https://example.org:443/"),
             cause: DestinationDenial::Unresolvable,
@@ -6210,68 +6307,37 @@ mod permission_update_tests {
     }
 
     #[test]
-    fn granting_or_blocking_notifications_updates_in_place_without_closing_live_notifications() {
-        let mut sink = RecordingSink::default();
-        let mut stored = Vec::new();
-
-        // First prompt granted: remembered choice arrives right after PermissionAnswer.
-        // Must not call reset_notification_permissions(), which would close the
-        // notification the page just constructed.
-        let alpha_allow = choice("http://127.0.0.1:18251", "notifications", true);
-        apply_permission_update(&mut sink, &mut stored, vec![alpha_allow.clone()]).expect("allow");
-        assert_eq!(sink.origin_resets, 0);
-        assert_eq!(sink.notification_resets, 0);
+    fn a_refusal_of_the_network_guard_is_not_blamed_on_the_site() {
+        let unresolved = |host: &str| GuardEvent::Denied {
+            target: PolicyUrl::new(format!("https://{host}:443/")),
+            cause: DestinationDenial::Unresolvable,
+        };
+        let allowed = |host: &str| GuardEvent::Allowed {
+            target: PolicyUrl::new(format!("https://{host}:443/")),
+            addr: ([203, 0, 113, 1], 443).into(),
+            setup: SetupTiming {
+                queue: Default::default(),
+                header: Default::default(),
+                dns: Default::default(),
+                connect: Default::default(),
+                total: Default::default(),
+            },
+        };
+        let page = "https://typo.example/page";
         assert_eq!(
-            sink.applied,
-            vec![(
-                "http://127.0.0.1:18251".to_owned(),
-                enzui_webkit::web::policy::PermissionKind::Notifications,
-                true,
-            )]
+            guard_failure(
+                &[unresolved("typo.example"), allowed("other.example")],
+                page
+            ),
+            Some(NativeWorkerError::DestinationRefused {
+                url: page.into(),
+                why: Refusal::NotFound,
+            })
         );
-
-        // Granting a second origin also updates in place without resetting existing notifications.
-        sink.applied.clear();
-        let beta_allow = choice("http://localhost:18251", "notifications", true);
-        apply_permission_update(
-            &mut sink,
-            &mut stored,
-            vec![alpha_allow, beta_allow.clone()],
-        )
-        .expect("allow second");
-        assert_eq!(sink.notification_resets, 0);
-        assert_eq!(sink.applied.len(), 2);
-
-        // Flipping alpha from Allow to Block updates in place (WebKit closes only alpha).
-        sink.applied.clear();
-        let alpha_block = choice("http://127.0.0.1:18251", "notifications", false);
-        let beta_applied = beta_allow.clone();
-        apply_permission_update(&mut sink, &mut stored, vec![alpha_block, beta_applied])
-            .expect("block alpha");
-        assert_eq!(sink.notification_resets, 0);
-        assert!(!sink.applied[0].2);
-
-        // Removing a remembered notification choice back to Ask resets notification grants
-        // and re-applies remaining notification choices.
-        sink.applied.clear();
-        apply_permission_update(&mut sink, &mut stored, vec![beta_allow.clone()])
-            .expect("reset alpha");
-        assert_eq!(sink.notification_resets, 1);
+        // The site was reached since, so its own 403 stands.
         assert_eq!(
-            sink.applied,
-            vec![(
-                "http://localhost:18251".to_owned(),
-                enzui_webkit::web::policy::PermissionKind::Notifications,
-                true,
-            )]
+            guard_failure(&[unresolved("typo.example"), allowed("typo.example")], page),
+            None
         );
-
-        // Device permission changes still reset all origin permissions and re-apply everything.
-        sink.applied.clear();
-        let cam = choice("https://example.test", "camera", true);
-        apply_permission_update(&mut sink, &mut stored, vec![beta_allow, cam]).expect("camera");
-        assert_eq!(sink.origin_resets, 1);
-        assert_eq!(sink.notification_resets, 1);
-        assert_eq!(sink.applied.len(), 2);
     }
 }

@@ -10,15 +10,15 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-const MAX_ROWS: usize = 100_000;
-const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const MAX_ROWS: usize = 100_000;
+pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 fn json(bytes: &[u8]) -> Result<Value, String> {
     serde_json::from_slice(bytes).map_err(|e| e.to_string())
 }
-fn title(value: &str) -> String {
+pub(super) fn title(value: &str) -> String {
     value.chars().take(512).collect()
 }
-fn add_bookmark(
+pub(super) fn add_bookmark(
     out: &mut Vec<Bookmark>,
     url: String,
     name: String,
@@ -377,16 +377,31 @@ fn firefox_engines(profile: &Profile) -> Result<Vec<Engine>, String> {
     Ok(out)
 }
 pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
+    let Some(family) = source.family else {
+        let bookmarks = super::file::read(&source.path)?;
+        let notes = if bookmarks.is_empty() {
+            vec!["No bookmarks were found in this file.".into()]
+        } else {
+            Vec::new()
+        };
+        return Ok(Preview {
+            source,
+            bookmarks,
+            history: Vec::new(),
+            engines: Vec::new(),
+            notes,
+        });
+    };
     let profile = Profile::open(&source.path, cache)?;
     let mut preview = Preview {
-        source: source.clone(),
+        source,
         bookmarks: Vec::new(),
         history: Vec::new(),
         engines: Vec::new(),
         notes: Vec::new(),
     };
     let mut record = |label: &str, error: String| preview.notes.push(format!("{label}: {error}"));
-    match source.family {
+    match family {
         Family::Firefox => {
             match profile.database("places.sqlite") {
                 Ok(db) => {
@@ -394,7 +409,7 @@ pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
                         Ok(items) => preview.bookmarks = items,
                         Err(error) => record("Bookmarks", error),
                     }
-                    match history(&db.connection, source.family) {
+                    match history(&db.connection, family) {
                         Ok((items, truncated)) => {
                             preview.history = items;
                             if truncated {
@@ -423,7 +438,7 @@ pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
             if profile.has("History") {
                 match profile
                     .database("History")
-                    .and_then(|db| history(&db.connection, source.family))
+                    .and_then(|db| history(&db.connection, family))
                 {
                     Ok((items, truncated)) => {
                         preview.history = items;

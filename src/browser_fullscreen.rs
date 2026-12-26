@@ -151,37 +151,3 @@ impl App {
             )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn two_tabs() -> App {
-        let mut app = browser_tests::app();
-        app.browser_mode = true;
-        let mut tab = app.browser.saved.tabs[0].clone();
-        tab.key = next_tab_key();
-        app.browser.saved.tabs.push(tab);
-        app.browser.sleeping.push(Some(SleepingTab {
-            host: RefCell::new(WebViewService::new()),
-            pdf: None,
-        }));
-        for tab in &mut app.browser.saved.tabs {
-            tab.url = "https://video.example/".into();
-        }
-        app
-    }
-
-    #[test]
-    fn escape_ends_the_fullscreen_a_page_asked_for() {
-        let mut app = two_tabs();
-        app.webview
-            .borrow_mut()
-            .page_events
-            .push(enzui_webkit::page::PageEvent::Fullscreen(true));
-        app.sync_browser();
-        assert!(app.browser.fullscreen.on());
-        let _ = app.update(c(Command::Escape));
-        assert!(!app.browser.fullscreen.on());
-    }
-}

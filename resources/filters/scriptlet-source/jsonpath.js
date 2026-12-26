@@ -101,6 +101,7 @@ export class JSONPath {
     }
     compile(query) {
         this.#compiled = undefined;
+        this.#requiredKeys = undefined;
         this.v2 = query.startsWith('v2:');
         if ( this.v2 ) { query = query.slice(3); }
         const r = this.#compile(query, 0);
@@ -154,6 +155,13 @@ export class JSONPath {
         this.#root = null;
         return result;
     }
+    // Whether a structured clone of root could match. Reads no property values,
+    // and errs on the side of true.
+    mayMatch(root) {
+        if ( Array.isArray(root) ) { return true; }
+        this.#requiredKeys ??= this.#findRequiredKeys();
+        return this.#requiredKeys.every(k => k in root || k in Object.prototype);
+    }
     dump() {
         return JSON.stringify(this.#compiled);
     }
@@ -176,6 +184,25 @@ export class JSONPath {
     #reQuantifier = /^\{(\d+|\d+,\d+|\d+,|,\d+)\};\$/;
     #root;
     #compiled;
+    #requiredKeys;
+    // Keys which a root object other than an array must have to match.
+    #findRequiredKeys() {
+        const keys = [];
+        const { steps, v2 } = this.#compiled ?? {};
+        if ( steps === undefined || v2 ) { return keys; }
+        if ( steps.some(a => a.mv === this.#QUANTIFIER) ) { return keys; }
+        for ( const step of steps.slice(1) ) {
+            if ( step.mv !== this.#CHILDREN ) { break; }
+            const inner = step.steps;
+            if ( inner?.some(a => a.mv === this.#QUANTIFIER) ) { break; }
+            const { mv, k, not } = inner ? inner[1] ?? {} : step;
+            if ( mv === this.#CHILDREN && not !== true && typeof k === 'string' && k !== '*' ) {
+                keys.push(k);
+            }
+            if ( inner === undefined ) { break; }
+        }
+        return keys;
+    }
     #compile(query, i) {
         if ( query.length === 0 ) { return; }
         const steps = [];
@@ -413,12 +440,13 @@ export class JSONPath {
                     path: this.path.slice(),
                 };
                 const v = this.value.obj[this.value.key];
-                if ( recursive ) {
+                if ( recursive && typeof v === 'object' && v !== null && this.seen.has(v) === false ) {
                     if ( Array.isArray(v) ) {
                         this.stack.push({ obj: v, keys: v.keys() });
-                    } else if ( typeof v === 'object' && v !== null ) {
+                    } else {
                         this.stack.push({ obj: v, keys: JSONPath.keys(v).values() });
                     }
+                    this.seen.add(v);
                 }
                 return this;
             },
@@ -426,6 +454,7 @@ export class JSONPath {
             value: undefined,
             done: false,
             stack: [],
+            seen: new WeakSet(),
             [Symbol.iterator]() { return this; },
         };
         if ( Array.isArray(v) ) {

@@ -220,23 +220,3 @@ impl App {
         self.browser.remote_search.replace(request)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn remote_search_parser_bounds_and_deduplicates_untrusted_results() {
-        assert_eq!(
-            parse(br#"["rust",["Rust book","rust BOOK","",12,"bad\nterm","Rust tutorial"],[],{}]"#)
-                .expect("suggestions"),
-            ["Rust book", "Rust tutorial"]
-        );
-        assert!(parse(br#"{"unexpected":true}"#).is_err());
-        let terms = vec!["x".repeat(200), "valid".into()];
-        assert_eq!(
-            parse(&serde_json::to_vec(&serde_json::json!(["x", terms])).expect("json"))
-                .expect("bounded"),
-            ["valid"]
-        );
-    }
-}

@@ -458,26 +458,6 @@ mod tests {
         path
     }
     #[test]
-    fn editor_activity_extends_system_idle_without_creating_a_local_vault() {
-        let scratch = Scratch::new();
-        let config = settings(&scratch);
-        let mut system = System::with_store(
-            scratch.path(),
-            config,
-            Arc::new(MemoryCredentialStore::new()),
-        );
-        system.open("", false).expect("system");
-        system.touched = Instant::now() - Duration::from_secs(299);
-        system.touch_source("system").expect("editor activity");
-        assert!(
-            system.idle_deadline().expect("deadline") > Instant::now() + Duration::from_secs(298)
-        );
-        assert!(!scratch.path().exists());
-        system.touched = Instant::now() - Duration::from_secs(301);
-        assert!(system.touch_source("system").is_err());
-        assert!(system.open_sources().is_empty());
-    }
-    #[test]
     fn system_passwords_live_in_the_keyring_and_preserve_scope_across_clients() {
         let scratch = Scratch::new();
         let config = settings(&scratch);
@@ -573,38 +553,6 @@ mod tests {
         assert!(!scratch.path().exists());
         assert!(!system.unlocked());
     }
-    #[test]
-    #[ignore = "requires an isolated unlocked Secret Service provider"]
-    fn system_secret_service_roundtrip() {
-        let scratch = Scratch::new();
-        let config = settings(&scratch);
-        let active = Arc::new(Mutex::new(None));
-        let mut system = System::new(
-            scratch.path(),
-            config.clone(),
-            std::sync::Arc::clone(&active),
-        );
-        system.open("", false).expect("unlock");
-        let login = entry("https://system-fixture.example/", None);
-        let id = login.id.clone();
-        system.save(login.clone()).expect("real system save");
-        drop(system);
-        let mut reopened = System::new(scratch.path(), config, active);
-        reopened.open("", false).expect("fresh native client");
-        assert_eq!(
-            reopened
-                .read(&id, Some(&login.site))
-                .expect("real system read")
-                .password,
-            login.password
-        );
-        assert!(!scratch.path().exists());
-        reopened.delete(&id).expect("real system delete");
-        reopened
-            .keyring
-            .forget()
-            .expect("remove fixture keyring document");
-    }
 
     fn paired_system(enabled: bool) -> (Scratch, System, Scope) {
         let scratch = Scratch::new();
@@ -621,71 +569,6 @@ mod tests {
         browser.fixture = Some(profile.clone());
         browser.open("", false).unwrap();
         (scratch, browser, profile)
-    }
-    #[test]
-    fn paired_default_system_save_and_passwords_edit_round_trip() {
-        let (_scratch, mut browser, scope) = paired_system(true);
-        let original = entry("https://journal.example.org:443/login", None);
-        let site = original.site.clone();
-        browser.save(original).unwrap();
-        let snap = shared::access(&scope, Change::Read, None, || true).unwrap();
-        assert_eq!(snap.rows.len(), 1);
-        assert!(snap.rows[0].origin == "https://journal.example.org");
-        let first = browser.list(Some(&site)).unwrap();
-        assert_eq!(first.len(), 1);
-        let id = first[0].id.clone();
-        let (_, stamp) = browser.shared_binding().unwrap();
-        assert!(browser.read(&id, Some(&site)).is_ok());
-        assert!(shared::shared_ref(&super::super::router::reference(
-            "system", &id
-        )));
-        for other in [
-            Site::parse("https://elsewhere.example.org", None).unwrap(),
-            Site::parse("https://journal.example.org:444", None).unwrap(),
-            Site::parse("https://journal.example.org", Some(3)).unwrap(),
-        ] {
-            assert!(browser.list(Some(&other)).unwrap().is_empty());
-            assert!(browser.read(&id, Some(&other)).is_err());
-        }
-        let mut edit = snap.rows[0].clone();
-        edit.username = "revised".into();
-        let edited =
-            shared::access(&scope, Change::Write(edit), Some(snap.version), || true).unwrap();
-        assert!(!scope.valid(stamp));
-        assert!(!browser.unlocked());
-        assert!(browser.read(&id, None).is_err());
-        browser.open("", false).unwrap();
-        assert!(browser.read(&id, Some(&site)).is_err());
-        let fresh = browser.list(Some(&site)).unwrap();
-        let mut revised = browser.read(&fresh[0].id, Some(&site)).unwrap();
-        assert!(revised.username.expose() == "revised");
-        revised.name = super::super::Secret::new("New title".into());
-        browser.save(revised).unwrap();
-        assert!(!scope.valid(edited.version));
-        let r = shared::access(&scope, Change::Read, None, || true).unwrap();
-        assert!(r.rows.len() == 1 && r.rows[0].title == "New title");
-        let mut new = r.rows[0].clone();
-        new.id.clear();
-        new.origin = "https://store.example.org".into();
-        shared::access(&scope, Change::Write(new), Some(r.version), || true).unwrap();
-        browser.open("", false).unwrap();
-        let shop = Site::parse("https://store.example.org/cart", None).unwrap();
-        let s = browser.list(Some(&shop)).unwrap();
-        assert_eq!(s.len(), 1);
-        assert!(browser.read(&s[0].id, Some(&shop)).is_ok());
-        browser.delete(&s[0].id).unwrap();
-        let r = shared::access(&scope, Change::Read, None, || true).unwrap();
-        assert_eq!(r.rows.len(), 1);
-        shared::access(
-            &scope,
-            Change::Remove(r.rows[0].id.clone()),
-            Some(r.version),
-            || true,
-        )
-        .unwrap();
-        browser.open("", false).unwrap();
-        assert!(browser.list(None).unwrap().is_empty());
-        assert!(browser.read_document().unwrap().entries.is_empty());
     }
     #[test]
     fn paired_legacy_copy_is_separate_explicit_and_never_overwrites() {

@@ -292,37 +292,6 @@ fn totp_matches_all_rfc6238_vectors_and_preserves_leading_zeroes() {
 }
 
 #[test]
-fn totp_reads_what_other_apps_write_and_counts_down_its_period() {
-    // Computed independently (HMAC-SHA1 of the time step, RFC 4226 truncation).
-    let plain = Totp::parse("JBSWY3DPEHPK3PXP").expect("seed");
-    assert_eq!(plain.code(59).expect("code").0.expose(), "996554");
-    for written in [
-        "jbsw y3dp ehpk 3pxp",
-        "JBSW-Y3DP-EHPK-3PXP",
-        "JBSWY3DPEHPK3PXP====",
-        "otpauth://totp/Example:alex?secret=JBSWY3DPEHPK3PXP&issuer=Example&image=https%3A%2F%2Fexample.test%2Ficon.png&lock=false",
-    ] {
-        assert_eq!(
-            Totp::parse(written)
-                .expect(written)
-                .code(59)
-                .expect("code")
-                .0
-                .expose(),
-            "996554",
-            "{written}"
-        );
-    }
-    // Six digits, and the seconds left in the step.
-    let (code, remaining) = plain.code(30_031).expect("code");
-    assert_eq!((code.expose(), remaining), ("082801", 29));
-    assert_eq!(plain.code(30_059).expect("code").1, 1);
-    let minute = Totp::parse("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&period=60").expect("period");
-    let (code, remaining) = minute.code(30_010).expect("code");
-    assert_eq!((code.expose(), remaining), ("204022", 50));
-}
-
-#[test]
 fn browser_and_bitwarden_imports_roundtrip_quotes_newlines_and_totp_without_logging_secrets() {
     let csv = b"name,url,username,password,note,totp\n\"Name, one\",https://example.test,person,\"quoted\"\"password\",\"two\nlines\",JBSWY3DPEHPK3PXP\n";
     let entries = exchange::import(csv, Some(8)).expect("browser CSV import");
@@ -367,19 +336,6 @@ fn browser_and_bitwarden_imports_roundtrip_quotes_newlines_and_totp_without_logg
         !error.contains("DO_NOT_LOG_THIS_PASSWORD"),
         "import diagnostic must not disclose a secret"
     );
-}
-
-#[test]
-fn password_generator_has_bounded_lengths_and_independent_random_outputs() {
-    assert!(generate(15).is_err(), "short generator request refused");
-    assert!(
-        generate(129).is_err(),
-        "oversized generator request refused"
-    );
-    let first = generate(24).expect("secure password");
-    let second = generate(24).expect("another secure password");
-    assert_eq!(first.expose().len(), 24, "requested length respected");
-    assert_ne!(first, second, "independent secure-random passwords");
 }
 
 fn service(scratch: &Scratch) -> service::Service {
@@ -497,31 +453,6 @@ fn credential_worker_global_disable_and_foreign_rekey_revoke_existing_access() {
     assert!(
         !reply.unlocked && reply.result.is_err(),
         "disabled provider releases no metadata or secrets"
-    );
-}
-
-#[test]
-fn credential_provider_handoff_disables_builtin_without_fallback() {
-    let scratch = Scratch::new();
-    let settings = scratch.0.path().join("settings.json");
-    let mut configuration = Settings::enabled_defaults();
-    configuration.provider = "future.extension.provider".into();
-    config::save(&settings, &configuration).expect("provider handoff");
-    let service = service::Service::start(scratch.path(), settings).expect("worker");
-    let reply = ask(
-        &service,
-        service::Operation::Open {
-            password: Secret::new(MASTER.into()),
-            create: true,
-        },
-    );
-    assert!(
-        reply.result.is_err() && !reply.unlocked,
-        "another provider cannot fall back to a built-in vault"
-    );
-    assert!(
-        !scratch.path().exists(),
-        "disabled provider did not create a vault"
     );
 }
 

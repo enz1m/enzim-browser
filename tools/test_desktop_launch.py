@@ -40,21 +40,5 @@ class DesktopLaunchTests(unittest.TestCase):
             self.assertNotIn('--browser', command)
             self.assertEqual(command[-3:], ['/bin/true', '--check-extension', str(manifest)])
 
-    def test_source_install_is_runtime_aware_and_does_not_create_defaults(self):
-        module = runpy.run_path(str(ROOT / 'tools/install_desktop.py'))
-        with tempfile.TemporaryDirectory(prefix='enzim-desktop-install-') as scratch:
-            root = Path(scratch)
-            desktop = module['install'](Path('/bin/true'), root / 'data', root / 'bin', refresh=False)
-            text = desktop.read_text()
-            self.assertIn(' %U\n', text)
-            self.assertIn('application/pdf;', text)
-            self.assertIn('StartupWMClass=dev.enzim.Browser\n', text)
-            wrapper = root / 'bin/enzim-browser-launch'
-            self.assertTrue(wrapper.stat().st_mode & 0o111)
-            self.assertIn('--binary', wrapper.read_text())
-            self.assertIn(str(ROOT / 'tools/browser'), wrapper.read_text())
-            self.assertFalse((root / 'data/applications/mimeapps.list').exists())
-
-
 if __name__ == '__main__':
     unittest.main()

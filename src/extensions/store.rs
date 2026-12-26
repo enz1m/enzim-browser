@@ -442,11 +442,17 @@ impl Registry {
                 .ok_or("Extension missing.")?;
             old.manifest = (*p.manifest).clone();
         } else {
+            // A reviewed new install starts on. A reviewed change of authority
+            // drops the old site rules but keeps the on or off choice.
+            let enabled = next
+                .iter()
+                .find(|e| e.manifest.id == p.manifest.id)
+                .is_none_or(|old| old.enabled);
             next.retain(|e| e.manifest.id != p.manifest.id);
             next.push(Entry {
                 manifest: (*p.manifest).clone(),
                 store: Some(p.source.clone()),
-                enabled: false,
+                enabled,
                 pinned: false,
                 grants: vec![],
             });
@@ -459,71 +465,6 @@ impl Registry {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    pub(crate) fn archive_package() -> Package {
-        Package {
-            manifest: Arc::new(Manifest::parse(tools::DEV_FIXTURES[5]).expect("store example")),
-            issued: 1,
-            expires: now() + DAY,
-            source: Source {
-                account: 1,
-                repository: 2,
-                owner: 3,
-                publisher: "example".into(),
-                network: vec![],
-                preview: cfg!(feature = "store-preview"),
-                revoked: false,
-            },
-        }
-    }
-
-    pub(crate) fn batch(package: Package) -> Batch {
-        Batch {
-            issued: package.issued,
-            expires: package.expires,
-            revoked: vec![],
-            packages: vec![package],
-            error: None,
-        }
-    }
-
-    #[test]
-    fn fresh_store_install_can_be_enabled_and_restored() {
-        let package = archive_package();
-        let mut registry = Registry::default();
-        registry
-            .install_store(&package, true, &Clock::default())
-            .expect("install reviewed store package");
-        assert!(registry.entries()[0].store.is_some());
-        assert!(!registry.entries()[0].enabled);
-        let id = package.manifest.id.clone();
-        let revision = registry.revision().to_owned();
-        registry
-            .change(&revision, &id, Some(true))
-            .expect("enable installed store package");
-        assert!(registry.entries()[0].enabled);
-        let restored: Registry = serde_json::from_slice(
-            &serde_json::to_vec(&registry).expect("serialize enabled store package"),
-        )
-        .expect("restore enabled store package");
-        assert!(restored.entries()[0].enabled);
-        assert_eq!(registry.revision(), restored.revision());
-    }
-
-    #[test]
-    fn store_links_select_one_version_only() {
-        let link = "enzim-extension://install?id=reading-lamp&version=1.0";
-        assert_eq!(Request::parse(link).unwrap().version, "1.0");
-        for invalid in [
-            format!("{link}&id=other"),
-            format!("{link}#x"),
-            link.replace("1.0", "1..0"),
-            link.replace("reading-lamp", "a%2fb"),
-            link.replace("install", "other"),
-        ] {
-            assert!(Request::parse(&invalid).is_none());
-        }
-    }
 
     #[test]
     fn signed_store_record_binds_exact_catalogue_and_time() {

@@ -1,21 +1,21 @@
 {
   "artifacts_directory": "../../browser-deps",
   "framework": {
-    "revision": "a4835f0e422765bce55ee4424ec9bd21d1b07cf1",
+    "revision": "6afcaff31c3aafc0efe3250154e45522c61b38f4",
     "repository": "https://github.com/enz1m/enzui.git",
     "branch": "main"
   },
   "iced": {
-    "revision": "8119fb7c5c5e432bdbd3d1bb475b5ad4471690b1",
+    "revision": "33228146c7c765be4fe168e30e74e7189adb517c",
     "repository": "https://github.com/enz1m/enzim-iced.git",
     "branch": "enzim"
   },
   "winit": {
-    "revision": "405e1caca89357f6da20eafe7ed8abc686567092",
+    "revision": "bebc72558b1dd3318db5d6f8857004ba56a3a1e7",
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "a0849702d5afb7e32c70b0267238135d51fd38a9",
+    "revision": "e5b38e17c728ad1583334a4a8c90d53d418839eb",
     "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
@@ -30,7 +30,7 @@
     "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "dc012019f99718a8e164d3d9f2bcc84904a5b96e"
+    "source_commit": "408fd0bf663d8884588a026c3228947d444b6415"
   },
   "bundled_connectors": {
     "bitwarden": {

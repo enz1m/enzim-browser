@@ -57,7 +57,11 @@ light frost), Blur (flat, no rim) or Solid (opaque, field included). The
 choices are kept with the other settings.
 Bookmarks, downloads and a built-in
 PDF reader are included. Settings, bookmarks, dated history and
-containers open as browser pages. Settings → Website data → Cookies and site
+containers open as browser pages. The search field at the top of Settings
+filters the page as you type and accepts the words people use, such as
+"google" for the search engine or "dark" for the theme, with small typos.
+Choose a result to jump to its section; Ctrl+F or typing on the page focuses
+the field, and Escape clears it. Settings → Website data → Cookies and site
 data opens a dialog: the cookies grouped by site with a count, one site opened
 to its cookies, a search field, the container and a visited-in period, removal
 of one cookie, one site's or all shown, and clearing all of a container's
@@ -234,11 +238,14 @@ privacy settings and containers. A container can inherit the global choice or
 set its own. Custom strings remain available. Changing a user-agent does not
 change the rendering engine.
 
-New profiles start with a native welcome flow for search, privacy and password
-choices. Finishing opens `https://browser.enzim.dev/`; password setup can be
-continued later from Passwords. The compact welcome keeps its actions visible
-while content scrolls. Search-provider choices use text labels without logos or
-letter badges. Existing profiles keep their setup. `-P` opens the profile chooser;
+New profiles start with Welcome, one page for the look, search engine,
+protection, passwords and the Assistant. A small picture of the browser follows
+the choices. Everything has a default: **Use defaults** takes them all, and on a
+profile that is already set up **Keep my settings** changes nothing. Closing the
+window saves nothing, and Welcome is shown again at the next start. Finishing
+opens a new tab, or the links Browser was started with; password setup can be
+continued later from Passwords. The actions stay visible while the page scrolls.
+Existing profiles keep their setup. `-P` opens the profile chooser;
 Startup restores the last selected profile; an explicit profile argument or `-P`
 overrides it. `--create-profile NAME` creates and opens a fresh profile, and `--profile NAME`
 (or `-P NAME`) selects one. Named profiles isolate browser settings, native
@@ -405,6 +412,24 @@ opener back to the front. Either kind shares its opener's storage, a private
 window's included, and starts loading only after it has the content filters,
 page scripts and policy of any other tab. A page cannot close a tab a person
 opened.
+
+### Temporary sign-in windows
+
+Another program on the computer can ask for a window for one sign-in with
+`--sign-in-window URL`. The address must be `https`, or `http` on this computer
+for programs that serve their own sign-in page. The window is a process of its
+own and opens no profile: website storage is ephemeral, and what the browser
+itself needs lies in a private temporary directory that is removed at the end.
+It has no welcome, tabs, history, saved logins, extensions, downloads or file
+choosers, and it does not count as the browser's first start.
+
+Its bar shows the site's identity and its address, origin first, which cannot be
+edited. A connection with a certificate problem cannot be continued. Popups and
+passkeys work and share its storage; a page cannot close the first window.
+
+The window closes when the caller closes the pipe on its standard input, and
+then exits with status 0. Status 10 means the person closed it. The caller gets
+nothing else. Anyone can open an ordinary private window for the same purpose.
 
 Spelling is checked in text fields and editable text with the dictionaries the
 desktop's spelling service (enchant) finds, in the desktop's language unless

@@ -7,7 +7,73 @@ mod filter_rules;
 
 use sha2::Digest;
 
-use std::{env, fmt::Write as FmtWrite, fs, io::Write as IoWrite, path::PathBuf, process::Command};
+use std::{
+    collections::BTreeSet,
+    env,
+    fmt::Write as FmtWrite,
+    fs,
+    io::Write as IoWrite,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn is_valid_bcp47(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let Some(lang) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    for sub in parts {
+        if !(1..=8).contains(&sub.len()) || !sub.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return false;
+        }
+    }
+    true
+}
+
+fn generate_embedded_locales(root: &Path, out: &Path) {
+    let locales_dir = root.join("assets/locales");
+    println!("cargo:rerun-if-changed=assets/locales");
+    let mut seen = BTreeSet::new();
+    let mut entries: Vec<(String, PathBuf)> = fs::read_dir(&locales_dir)
+        .expect("read assets/locales")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("ftl") {
+                return None;
+            }
+            let stem = path.file_stem()?.to_str()?.to_owned();
+            if !is_valid_bcp47(&stem) {
+                println!(
+                    "cargo:warning=ignoring non-BCP-47 locale filename: {}",
+                    path.display()
+                );
+                return None;
+            }
+            if !seen.insert(stem.to_ascii_lowercase()) {
+                println!("cargo:warning=ignoring duplicate locale tag: {stem}");
+                return None;
+            }
+            println!("cargo:rerun-if-changed={}", path.display());
+            Some((stem, path))
+        })
+        .collect();
+    entries.sort_by(|a, b| (a.0 != "en-US", &a.0).cmp(&(b.0 != "en-US", &b.0)));
+
+    let mut generated = format!(
+        "const EMBEDDED_LOCALES: [(&str, &str); {}] = [\n",
+        entries.len()
+    );
+    for (tag, path) in &entries {
+        let path_str = path.to_str().expect("UTF-8 locale path");
+        writeln!(generated, "    ({tag:?}, include_str!({path_str:?})),")
+            .expect("write locale entry");
+    }
+    generated.push_str("];\n");
+    fs::write(out.join("embedded_locales.rs"), generated).expect("write embedded_locales.rs");
+}
 
 fn main() {
     let mut cargo = std::io::stdout().lock();
@@ -34,6 +100,7 @@ fn main() {
     }
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest directory"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"));
+    generate_embedded_locales(&root, &out);
     fs::write(
         out.join("cosmetic-engine.bin"),
         cosmetic_engine::build(false).serialize(),

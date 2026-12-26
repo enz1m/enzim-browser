@@ -157,7 +157,7 @@ impl App {
             enzui_widgets::color_picker::enz_color_picker(choosing.value, move |value| {
                 command(ColorCommand::Pick(value))
             })
-            .label("Colour")
+            .label(crate::i18n::tr("browser-colour"))
             .alpha(choosing.request.alpha)
             .hex_text(choosing.hex.clone())
             .on_hex_input(move |text| command(ColorCommand::Hex(text)))
@@ -175,7 +175,7 @@ impl App {
         // buttons, which stay in reach.
         let picker: Element<'_, Message> = if self.browser.viewport.height < 560.0 {
             enzui_widgets::scroll_view::enz_scrollable(picker.into_element())
-                .height((self.browser.viewport.height - 232.0).max(100.0))
+                .height(Length::Shrink.max((self.browser.viewport.height - 232.0).max(100.0)))
                 .into()
         } else {
             picker.into_element()

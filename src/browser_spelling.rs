@@ -223,13 +223,17 @@ impl App {
                 }
             )
         };
-        let switch = enzui_widgets::preferences_row::enz_preferences_row("Check spelling")
-            .icon("spell-check")
-            .subtitle(subtitle)
-            .switch(self.browser.saved.spell_check, |value| {
-                c(Command::Spelling(SpellingCommand::Enabled(value)))
-            })
-            .into_element();
+        let switch = self.settings_row(
+            crate::browser::settings_search::Section::Browsing,
+            "Check spelling",
+            enzui_widgets::preferences_row::enz_preferences_row("Check spelling")
+                .icon("spell-check")
+                .subtitle(subtitle)
+                .switch(self.browser.saved.spell_check, |value| {
+                    c(Command::Spelling(SpellingCommand::Enabled(value)))
+                })
+                .into_element(),
+        );
         if found.len() < 2 || !self.browser.saved.spell_check {
             return switch;
         }

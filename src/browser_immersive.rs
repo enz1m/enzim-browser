@@ -284,6 +284,13 @@ impl App {
         }
     }
 
+    /// The width of the sidebar's content: the chosen one, and room for the
+    /// eight buttons at its foot.
+    pub(crate) fn immersive_width(&self) -> f32 {
+        let control = enzui_widgets::window_controls::default_control_size();
+        self.chrome_metrics().sidebar.max(8.0 * control + 26.0)
+    }
+
     /// Whether this window is in immersive view.
     pub(crate) fn immersive(&self) -> bool {
         self.browser.saved.immersive && !self.popup_window
@@ -303,7 +310,7 @@ impl App {
         let style = self.browser.saved.immersive_style;
         let shown = self.browser.immersive.shown;
         let right = self.browser.saved.right;
-        let width = self.chrome_metrics().sidebar;
+        let width = self.immersive_width();
 
         // The pointer moving over the page sends the sidebar away. The page
         // is always wrapped, so showing the sidebar does not remount it, and
@@ -341,8 +348,8 @@ impl App {
         // The page's own tools sit under its address; downloads and the
         // menu stay with the library buttons at the foot.
         let new_tab = enzui_widgets::toolbar_icon::enz_toolbar_icon("plus", c(Command::New))
-            .aria_label("New tab")
-            .tooltip("New tab")
+            .aria_label(crate::i18n::tr("browser-new-tab"))
+            .tooltip("")
             .into_element();
         let tools_row = tools
             .into_iter()

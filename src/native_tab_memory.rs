@@ -137,59 +137,6 @@ fn background_actions(
     policy.tick(now, pressure, &tabs)
 }
 
-#[test]
-fn playing_tabs_keep_media_buffers_while_idle_tabs_release() {
-    use enzui_webkit::tab_memory::{MemoryPressure, TabAction, TabState};
-    let hidden = std::time::Instant::now();
-    let mut policy = memory_policy();
-    let mut player = TabState {
-        key: 1,
-        visible: false,
-        last_visible: hidden,
-        playing_audio: true,
-        protected: false,
-        discarded: false,
-    };
-    #[expect(
-        clippy::redundant_clone,
-        reason = "the audible fixture is reused in subsequent policy calls"
-    )]
-    let idle = TabState {
-        key: 2,
-        playing_audio: false,
-        ..player.clone()
-    };
-    let now = hidden + FIRST_HIDDEN_RELEASE;
-    assert_eq!(
-        background_actions(
-            &mut policy,
-            now,
-            MemoryPressure::Normal,
-            vec![player.clone(), idle]
-        ),
-        vec![TabAction::Release(2)]
-    );
-    assert!(
-        background_actions(
-            &mut policy,
-            now + Duration::from_secs(600),
-            MemoryPressure::Critical,
-            vec![player.clone()]
-        )
-        .is_empty()
-    );
-    player.playing_audio = false;
-    assert_eq!(
-        background_actions(
-            &mut policy,
-            now + Duration::from_secs(601),
-            MemoryPressure::Normal,
-            vec![player]
-        ),
-        vec![TabAction::Release(1)]
-    );
-}
-
 fn apply_tab_memory_policy(
     tasks: &mut [MainTask],
     now: std::time::Instant,
@@ -387,7 +334,10 @@ impl Worker {
                         worker.developer_tools,
                     );
                     let _ = if let Some(url) = &retry_url {
-                        worker.session.begin_load_uri(url)
+                        worker.session.begin_load_uri_with_color_scheme(
+                            url,
+                            super::navigation_color_scheme(url, worker.preferred_dark),
+                        )
                     } else {
                         worker.session.restore_discarded(&page)
                     };

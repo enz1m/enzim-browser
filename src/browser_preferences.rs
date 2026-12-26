@@ -101,7 +101,7 @@ impl App {
                     (FOLDER_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenDirectory,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title("Choose where downloads are saved"),
+                        .title(crate::i18n::tr("browser-choose-where-downloads-are-saved")),
                 ) {
                     self.browser
                         .toasts
@@ -162,7 +162,7 @@ impl App {
             .icon("folder-down")
             .subtitle(crate::downloads::folder().display().to_string())
             .control(buttons)
-            .accessory_width(220.)
+            .accessory_width(ui_px(220.0))
             .into_element()
     }
 }

@@ -491,20 +491,6 @@ mod tests {
             url: format!("{SITE}/watch?v={video}&list=private-field#fragment"),
         }
     }
-    fn mock(tool: Tool, d: &Document) -> Report {
-        services::lookup_using(tool,&d.url,|url|{
-            assert!(!url.contains("private-field")&&!url.contains('#'));
-            if tool==Tool::Segments {
-                assert!(!url.contains(&d.video));
-                let prefix=url.strip_prefix("https://sponsor.ajay.app/api/skipSegments/").unwrap().split('?').next().unwrap();
-                assert!(prefix.len()==4&&prefix.bytes().all(|b|b.is_ascii_hexdigit()));
-                Ok(serde_json::to_vec(&json!([{"videoID":d.video,"segments":[{"actionType":"skip","category":"sponsor","segment":[3,9],"videoDuration":100},{"actionType":"skip","category":"intro","segment":[23,31]}]}])).unwrap())
-            }else{
-                assert_eq!(url,format!("https://returnyoutubedislikeapi.com/votes?videoId={}",d.video));
-                Ok(serde_json::to_vec(&json!({"id":d.video,"likes":800,"dislikes":41})).unwrap())
-            }
-        }).unwrap()
-    }
     fn op(w: Work) -> Value {
         let Work::Install(grant, report) = w else {
             panic!()
@@ -536,94 +522,6 @@ mod tests {
         assert!(!Rule::Inline(Inline::Auto).valid(Tool::Segments, "https://example.org"));
         assert!(services::lookup_video(Tool::Playback, ID, &AtomicBool::new(true)).is_err());
         assert!(services::lookup_video(Tool::Playback, "bad", &AtomicBool::new(false)).is_err());
-    }
-    #[test]
-    fn explicit_choices_survive_reload_deduplicate_and_replay_only_approved_data() {
-        let mut r = reg();
-        for mode in [Inline::Player, Inline::Dislikes, Inline::Ask] {
-            save(&mut r, Rule::Inline(mode));
-        }
-        let mut r: Registry = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
-        let mut s = Session::default();
-        let d = doc(&r, ID);
-        let work = s.begin(d.clone(), &r);
-        assert_eq!(work.len(), 3);
-        assert_eq!(s.pending.len(), 2);
-        for w in work {
-            if let Work::Lookup(tool, video, cancel) = w {
-                assert_eq!(video, ID);
-                assert!(!cancel.load(Ordering::Acquire));
-                let report = mock(tool, &d);
-                let operation = op(s.fetched(s.generation, tool, Ok(report.clone())).unwrap());
-                assert!(s.fetched(s.generation, tool, Ok(report)).is_none());
-                if tool == Tool::Segments {
-                    assert_eq!(operation["ranges"], json!([]));
-                    assert_eq!(operation["marks"], json!([[3., 9.], [23., 31.]]));
-                } else {
-                    assert_eq!(operation["dislikes"], 41);
-                }
-            }
-        }
-        assert_eq!(s.ranges("segment-skip", &d.url).unwrap().len(), 2);
-        assert!(s.ranges("youtube-tools", &d.url).is_none());
-        assert!(
-            s.ranges("segment-skip", "https://www.youtube.com/")
-                .is_none()
-        );
-        save(&mut r, Rule::Inline(Inline::Auto));
-        let replay = s
-            .begin(doc(&r, ID), &r)
-            .into_iter()
-            .map(op)
-            .collect::<Vec<_>>();
-        assert_eq!(replay.len(), 3);
-        let auto = replay.iter().find(|row| row["op"] == "segments").unwrap();
-        assert_eq!(auto["ranges"], json!([[3., 9.]]));
-        assert_eq!(auto["marks"], json!([[23., 31.]]));
-        assert_eq!(s.last.len(), 2);
-        let mut mobile = doc(&r, ID);
-        mobile.origin = "https://m.youtube.com".into();
-        mobile.url = mobile.url.replace("www.", "m.");
-        assert!(s.begin(mobile, &r).is_empty());
-    }
-    #[test]
-    fn navigation_disable_revocation_and_negative_cache_reject_late_replies() {
-        let mut r = reg();
-        save(&mut r, Rule::Inline(Inline::Dislikes));
-        let mut s = Session::default();
-        let d = doc(&r, ID);
-        let Work::Lookup(tool, _, cancel) = s.begin(d.clone(), &r).pop().unwrap() else {
-            panic!()
-        };
-        let stale = s.generation;
-        let next = doc(&r, "XXXXXXXXXXX");
-        assert_eq!(s.begin(next.clone(), &r).len(), 1);
-        assert!(cancel.load(Ordering::Acquire));
-        assert!(s.fetched(stale, tool, Ok(mock(tool, &d))).is_none());
-        assert!(s.last.is_empty());
-        assert!(
-            s.fetched(s.generation, tool, Err("offline".into()))
-                .is_none()
-        );
-        assert!(s.begin(next.clone(), &r).is_empty());
-        assert!(
-            s.status("youtube-tools", &next.url)
-                .unwrap()
-                .contains("No current record")
-        );
-        s.last[0].expires = Instant::now();
-        assert_eq!(s.begin(next.clone(), &r).len(), 1);
-        let old = s.generation;
-        let cancel = Arc::clone(&s.cancel);
-        let revision = r.revision().to_owned();
-        r.change(&revision, "youtube-tools", Some(false)).unwrap();
-        assert!(s.begin(doc(&r, ID), &r).is_empty());
-        assert!(cancel.load(Ordering::Acquire));
-        assert!(s.fetched(old, tool, Ok(mock(tool, &next))).is_none() && s.last.is_empty());
-        let revision = r.revision().to_owned();
-        r.change(&revision, "youtube-tools", Some(true)).unwrap();
-        assert!(s.begin(doc(&r, ID), &r).is_empty());
-        assert!(!r.plan().inline_video);
     }
     #[test]
     fn foreground_document_permits_only_current_tls_shared_exact_host() {

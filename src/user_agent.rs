@@ -1,4 +1,5 @@
 use crate::Message;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row, text};
 use iced::{Element, Length};
 
@@ -218,10 +219,10 @@ pub(crate) fn picker<'a>(
         move |_| on_change(Change::Browser(0)),
     )
     .id_prefix(format!("{prefix}-browser"))
-    .aria_label("User-agent browser")
+    .aria_label(crate::i18n::tr("browser-user-agent-browser"))
     .selected_index(Some(selected))
     .on_select_index(move |index| on_change(Change::Browser(index)))
-    .width(170)
+    .width(ui_px(170.0))
     .into_element();
     let mut body = column![
         enzui_widgets::preferences_row::enz_preferences_row("User agent")
@@ -232,7 +233,7 @@ pub(crate) fn picker<'a>(
                 "How the browser identifies itself to websites."
             })
             .control(family)
-            .accessory_width(170.)
+            .accessory_width(ui_px(170.0))
             .into_element()
     ]
     .spacing(8);
@@ -268,7 +269,7 @@ pub(crate) fn picker<'a>(
             move |_| on_change(Change::Platform(platforms[0])),
         )
         .id_prefix(format!("{prefix}-platform"))
-        .aria_label("User-agent operating system")
+        .aria_label(crate::i18n::tr("browser-user-agent-operating-system"))
         .selected_index(Some(index))
         .on_select_index(move |index| {
             on_change(Change::Platform(platforms[index.min(platforms.len() - 1)]))
@@ -287,19 +288,25 @@ pub(crate) fn picker<'a>(
             move |_| on_change(Change::Version(0)),
         )
         .id_prefix(format!("{prefix}-version"))
-        .aria_label("User-agent version")
+        .aria_label(crate::i18n::tr("browser-user-agent-version"))
         .selected_index(Some(identity.version))
         .on_select_index(move |index| on_change(Change::Version(index)))
         .width(Length::Fill)
         .into_element();
         body = body.push(
             row![
-                column![text("Operating system").size(12), platform]
-                    .spacing(4)
-                    .width(Length::Fill),
-                column![text("Version").size(12), version]
-                    .spacing(4)
-                    .width(Length::Fill)
+                column![
+                    text(crate::i18n::tr("browser-operating-system")).size(ui_px(12.0)),
+                    platform
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+                column![
+                    text(crate::i18n::tr("browser-version")).size(ui_px(12.0)),
+                    version
+                ]
+                .spacing(4)
+                .width(Length::Fill)
             ]
             .spacing(12),
         );

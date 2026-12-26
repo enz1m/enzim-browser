@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::credentials::passkey::{Failure, Incoming, Keeper, Operation as Wanted, Request};
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 
 /// A page's request waiting for the user.
@@ -373,20 +374,23 @@ impl App {
         match &pending.stage {
             Stage::Looking if !state.unlocked && !state.busy => {
                 body = body.push(
-                    text("Unlock your passwords to continue.")
-                        .size(14)
+                    text(crate::i18n::tr("browser-unlock-your-passwords-to-continue"))
+                        .size(ui_px(14.0))
                         .color(palette(&self.theme()).text_muted),
                 );
                 body = body.push(self.credential_unlock_view());
                 actions = actions.push(cancel());
             }
             Stage::Looking | Stage::Working(_) => {
-                body = body.push(text("One moment…").size(14));
+                body = body.push(text(crate::i18n::tr("browser-one-moment")).size(ui_px(14.0)));
                 actions = actions.push(cancel());
             }
             Stage::Missing => {
                 body = body.push(
-                    text("No passkey for this website is saved in your password manager.").size(14),
+                    text(crate::i18n::tr(
+                        "browser-no-passkey-for-this-website-is-saved-in-your-pas",
+                    ))
+                    .size(ui_px(14.0)),
                 );
                 actions = actions.push(action(
                     "Close",
@@ -443,10 +447,9 @@ impl App {
             }
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(13));
+            body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
-        container(body.push(actions))
-            .padding(20)
+        container(dialog_body(body.push(actions), 20.0))
             .width((self.browser.viewport.width - 32.0).min(460.0))
             .style(|theme| {
                 let p = palette(theme);

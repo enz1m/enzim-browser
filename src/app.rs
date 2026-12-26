@@ -17,6 +17,9 @@ pub(crate) struct App {
     pub(crate) popup_out: Option<crate::browser::popups::PopupWindow>,
     /// This window is a popup a page opened: no tabs, and the address only shown.
     pub(crate) popup_window: bool,
+    /// The first window of a temporary sign-in: a popup window without an
+    /// opener, which its page cannot close.
+    pub(crate) sign_in_root: bool,
     /// The assistant's panel; its chat exists once the panel first opened.
     pub(crate) assistant: crate::assistant::Panel,
     pub(crate) allow_quiet: bool,
@@ -48,6 +51,26 @@ pub(crate) struct App {
     pub(crate) pending_navigation: Option<crate::webview_native::BrowserAction>,
 }
 
+/// Copies a document the portal lends, so that its tab still opens when the
+/// session is restored after the grant has ended.
+pub(crate) fn keep_lent_document(uri: &str, active_urls: Vec<String>) {
+    let Some(path) = crate::desktop_files::file_path(uri) else {
+        return;
+    };
+    if !crate::local_copies::lent(&path) {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("local-document-copy".into())
+        .spawn(move || {
+            if let Err(error) =
+                crate::local_copies::keep(&crate::local_copies::root(), &path, &active_urls)
+            {
+                eprintln!("Browser could not keep an opened document: {error}");
+            }
+        });
+}
+
 impl App {
     pub(crate) fn set_window_scale(&mut self, scale: f32) {
         if !scale.is_finite() || scale <= 0.0 || self.window_scale == Some(scale) {
@@ -69,6 +92,7 @@ impl App {
             moved_out: None,
             popup_out: None,
             popup_window: false,
+            sign_in_root: false,
             assistant: crate::assistant::Panel::default(),
             allow_quiet: true,
             #[cfg(feature = "benchmark")]
@@ -108,10 +132,25 @@ impl App {
         app.browser_mode = true;
         app.address
             .clone_from(&app.browser.saved.tabs[app.browser.saved.active].url);
+        if let Some(address) = crate::sign_in_window::address() {
+            app.become_sign_in_window(address);
+            app.publish_look();
+            app.appearance_own_read();
+            let corners = app.appearance_corners();
+            return (
+                app,
+                Task::batch([
+                    theme_task.map(Message::Theme),
+                    Task::done(Message::BrowserGo),
+                    corners,
+                ]),
+            );
+        }
         let args: Vec<String> = std::env::args().collect();
         if args.iter().any(|a| a == "--new-window") {
             app.browser.library = None;
             app.browser.saved.tabs = vec![crate::browser::TabInfo {
+                local_documents: Vec::new(),
                 key: crate::browser::next_tab_key(),
                 favicon: None,
                 page_copy: None,
@@ -129,27 +168,15 @@ impl App {
             && !args.iter().any(|arg| arg == "--skip-welcome")
             && app.browser.saved.welcome_version == Some(0)
         {
+            let look = app.appearance_choices();
             app.welcome = Some(crate::welcome::State::new(
                 &app.browser.saved,
                 &app.browser.credentials.settings,
+                look,
             ));
         }
         app.open_launch_urls(crate::browser_profile::launch_urls(&args));
-        if let Some(page) = app.browser.library {
-            app.address = page.url().into();
-            app.webview.borrow_mut().hide_view();
-            app.refresh_library_menu();
-            if !cfg!(test) {
-                app.browser.save();
-            }
-        }
-        let nav = if app.welcome.is_some() || app.browser.library.is_some() {
-            Task::none()
-        } else if app.address.is_empty() {
-            crate::browser::focus("start-search")
-        } else {
-            Task::done(Message::BrowserGo)
-        };
+        let nav = app.launch_navigation();
         let credentials = Task::done(Message::Chrome(crate::browser::Command::Credential(
             crate::browser::credentials_ui::CredentialCommand::Initialize,
         )));
@@ -175,6 +202,50 @@ impl App {
         )
     }
 
+    /// Makes this the window of a temporary sign-in that starts at `address`.
+    pub(crate) fn become_sign_in_window(&mut self, address: &str) {
+        self.popup_window = true;
+        self.sign_in_root = true;
+        self.browser.temporary_sign_in = true;
+        self.browser.library = None;
+        let tab = &mut self.browser.saved.tabs[0];
+        tab.url = address.into();
+        tab.title = crate::browser::site_name(address);
+        self.address = address.into();
+        // A program's own sign-in page on this computer is what was asked for.
+        if let Some(origin) = crate::browser::local::loopback_origin(address) {
+            self.browser.local_grants.push((None, origin));
+        }
+    }
+
+    pub(crate) fn launch_navigation(&mut self) -> Task<Message> {
+        if let Some(page) = self.browser.library {
+            let section = crate::browser::settings_search::Section::from_url(&self.address);
+            if self.welcome.is_none() || section.is_none() {
+                self.address = page.url().into();
+            }
+            self.webview.borrow_mut().hide_view();
+            self.refresh_library_menu();
+            if !cfg!(test) {
+                self.browser.save();
+            }
+            if self.welcome.is_none()
+                && let Some(section) = section
+            {
+                return self.settings_command(
+                    crate::browser::settings_search::SettingsCommand::Reveal(section),
+                );
+            }
+        }
+        if self.welcome.is_some() || self.browser.library.is_some() {
+            Task::none()
+        } else if self.address.is_empty() {
+            crate::browser::focus("start-search")
+        } else {
+            Task::done(Message::BrowserGo)
+        }
+    }
+
     pub(crate) fn open_launch_urls(&mut self, urls: Vec<String>) {
         if let Some(welcome) = self.welcome.as_mut() {
             welcome.has_launch_urls |= !urls.is_empty();
@@ -183,6 +254,9 @@ impl App {
             if let Some(page) = crate::browser::InternalPage::from_url(&url) {
                 self.browser.library = Some(page);
             } else {
+                if !self.browser.private {
+                    keep_lent_document(&url, self.browser.local_copy_urls());
+                }
                 crate::startup::open_launch(&mut self.browser.saved, &url);
                 self.browser
                     .sleeping
@@ -262,9 +336,16 @@ impl App {
             .with((
                 self.window_id,
                 self.browser.chooser.is_fallback_open(),
-                // Extension panels route Escape inside the anchored overlay.
+                // Anchored popovers route Escape inside the overlay.
                 // The global shortcut must not dispatch a second copy.
-                self.browser.panel == crate::browser::Panel::Extensions
+                matches!(
+                    self.browser.panel,
+                    crate::browser::Panel::Extensions | crate::browser::Panel::PermissionQuestion
+                ) || (self.browser.panel == crate::browser::Panel::Theme
+                    && matches!(
+                        self.effective_tab_layout(),
+                        Some(crate::browser::Layout::Sidebar | crate::browser::Layout::Icons)
+                    ))
                     || self.browser.container_menu_state.is_open()
                     || self.browser.menu_state.is_open()
                     || self.browser.zoom_menu_state.is_open()
@@ -273,11 +354,23 @@ impl App {
                 self.browser.address_suggestions_open,
                 self.welcome.is_some(),
                 self.browser.options.is_some(),
+                // Typing on the Settings page starts a settings search.
+                self.browser.panel == crate::browser::Panel::None && self.settings_page_is_open(),
             ))
             .filter_map(
-                |((target, modal, menu, address_suggestions, welcome, list), (window, message))| {
+                |(
+                    (target, modal, menu, address_suggestions, welcome, list, typing),
+                    (window, message),
+                )| {
                     (target == Some(window)
                         && (list
+                            || (typing
+                                && matches!(
+                                    message,
+                                    Message::Chrome(crate::browser::Command::Prompt(
+                                        crate::browser::prompts::PromptCommand::ListType(_)
+                                    ))
+                                ))
                             || !matches!(
                                 message,
                                 Message::Chrome(crate::browser::Command::Prompt(
@@ -394,6 +487,7 @@ impl App {
         };
         Subscription::batch([
             shortcuts,
+            self.welcome_subscription(),
             credentials,
             self.browser.desktop_notifications.subscription(),
             self.browser
@@ -454,7 +548,11 @@ impl App {
             && uri.starts_with("file:")
         {
             self.close_library();
-            match self.local_files.open(uri) {
+            let opened = self.local_files.open(uri);
+            if opened.is_ok() && !self.browser.private {
+                keep_lent_document(uri, self.browser.local_copy_urls());
+            }
+            match opened {
                 Ok(crate::desktop_files::Opened::Pdf(path)) => {
                     let old = std::mem::replace(
                         &mut self.webview,
@@ -479,7 +577,7 @@ impl App {
                 }
                 Err(error) => {
                     self.webview.borrow_mut().native_error =
-                        Some(format!("Could not open the selected file: {error}"));
+                        Some(format!("{}: {error}", crate::desktop_files::OPEN_FAILED));
                     return;
                 }
             }
@@ -546,7 +644,14 @@ impl App {
         if let crate::webview_native::BrowserAction::Navigate(url) = &action
             && let Some(page) = crate::browser::InternalPage::from_url(url)
         {
+            let section = crate::browser::settings_search::Section::from_url(url);
             self.show_internal_page(page);
+            if let Some(section) = section {
+                let task = self.settings_command(
+                    crate::browser::settings_search::SettingsCommand::Reveal(section),
+                );
+                self.pending_tasks.push(task);
+            }
             return;
         }
         if matches!(action, crate::webview_native::BrowserAction::Navigate(_)) {
@@ -663,7 +768,7 @@ impl App {
     }
 
     pub(crate) fn sync_web_theme(&self) {
-        let dark = self.look().palette.is_dark();
+        let dark = self.look().mode() == enzui_theme::EnzThemeMode::Dark;
         for host in std::iter::once(&self.webview)
             .chain(self.browser.sleeping.iter().flatten().map(|tab| &tab.host))
             .chain(self.browser.download_hosts.iter())
@@ -984,6 +1089,15 @@ fn browser_shortcut(event: iced::Event) -> Option<Message> {
             iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
         ) {
             return Some(Message::Chrome(crate::browser::Command::Escape));
+        }
+        if matches!(
+            key.as_ref(),
+            iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab)
+        ) && !modifiers.control()
+        {
+            return Some(Message::Chrome(crate::browser::Command::QuestionFocus(
+                modifiers.shift(),
+            )));
         }
         if matches!(
             key.as_ref(),

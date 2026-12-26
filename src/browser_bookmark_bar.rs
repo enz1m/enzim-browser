@@ -2,6 +2,7 @@
 //! folders, in a row under the toolbar.
 
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, container, row, text};
 use std::collections::BTreeMap;
 
@@ -161,7 +162,7 @@ impl App {
         row![
             icon,
             text(name)
-                .size(12)
+                .size(ui_px(12.0))
                 .wrapping(iced::widget::text::Wrapping::None)
                 .ellipsis(iced::widget::text::Ellipsis::End)
         ]
@@ -172,10 +173,7 @@ impl App {
 
     /// A list hanging from a button of the bar: one row a bookmark.
     fn bar_list(&self, rows: Vec<(String, String)>) -> Element<'_, Message> {
-        // A row is a line of its text and the padding around it, and a
-        // pixel between rows; a long list scrolls in the room the window has.
-        let height = (rows.len() as f32 * 31.0 + 2.0)
-            .min((self.browser.viewport.height - 140.0).clamp(120.0, 420.0));
+        let height = (self.browser.viewport.height - 140.0).clamp(120.0, 420.0);
         let mut list = column![].spacing(1);
         for (url, name) in rows {
             list = list.push(
@@ -189,7 +187,7 @@ impl App {
             );
         }
         container(enzui_widgets::scrollable(list))
-            .height(height)
+            .height(Length::Shrink.max(height))
             .into()
     }
 
@@ -231,11 +229,13 @@ impl App {
         let mut bar = row![].spacing(GAP).align_y(iced::Alignment::Center);
         if items.is_empty() {
             bar = bar.push(
-                text("Bookmarks you keep in no folder stand here.")
-                    .size(12)
-                    .style(|theme| iced::widget::text::Style {
-                        color: Some(palette(theme).text_muted),
-                    }),
+                text(crate::i18n::tr(
+                    "browser-bookmarks-you-keep-in-no-folder-stand-here",
+                ))
+                .size(ui_px(12.0))
+                .style(|theme| iced::widget::text::Style {
+                    color: Some(palette(theme).text_muted),
+                }),
             );
         }
         for (item, width) in items.iter().zip(&widths).take(fit) {

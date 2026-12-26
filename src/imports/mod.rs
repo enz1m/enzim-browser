@@ -1,9 +1,11 @@
 use crate::{history::Visit, search::Engine};
 use std::{path::PathBuf, sync::Arc};
 mod discover;
+mod file;
 mod read;
 mod snapshot;
 pub(crate) use discover::{discover, from_folder};
+pub(crate) use file::from_file;
 pub(crate) use read::prepare;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +18,8 @@ pub(crate) struct Source {
     pub(crate) browser: String,
     pub(crate) name: String,
     pub(crate) path: PathBuf,
-    pub(crate) family: Family,
+    /// None for an exported bookmarks file, which is no browser's profile.
+    pub(crate) family: Option<Family>,
 }
 impl Source {
     pub(crate) fn label(&self) -> String {

@@ -531,7 +531,18 @@ impl Registry {
             return Err("Extensions changed. Review the file again.".into());
         }
         if self.update_candidate(&m)?.is_none() {
-            return self.add(m);
+            // The review the user just accepted is the consent: a new
+            // extension is installed to be used, so it starts on.
+            let mut next = self.entries.as_ref().clone();
+            next.push(Entry {
+                store: None,
+                manifest: m,
+                enabled: true,
+                pinned: false,
+                grants: Vec::new(),
+            });
+            *self = Self::validated(next)?;
+            return Ok(());
         }
         // Same immutable authority. New display commands require their own
         // subsequent clicks; stored user rules are never replaced by a file.
@@ -544,6 +555,7 @@ impl Registry {
         *self = Self::validated(next)?;
         Ok(())
     }
+    #[cfg(test)]
     pub(crate) fn add(&mut self, manifest: Manifest) -> Result<(), String> {
         let mut next = self.entries.as_ref().clone();
         next.push(Entry {

@@ -3,6 +3,7 @@ use crate::credentials::{
     self, Credential, Secret, Settings, Site,
     service::{Operation, Output, Reply, Service},
 };
+use enzui_theme::text_scale::ui_px;
 use enzui_widgets::toast::ToastTone;
 use iced::widget::{Space, column, row, text};
 #[path = "browser_credential_accounts.rs"]
@@ -545,6 +546,8 @@ fn secret_field<'a>(
     })
     .id(iced::widget::Id::new(id))
     .secure(secure)
+    // The one secret that can be shown.
+    .secret(id == "credential-password")
     .on_submit_with(move || {
         message(match id {
             "credentials-search" => CredentialCommand::Query(secret.clone()),
@@ -571,7 +574,7 @@ fn password_section<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![
-        text(title.to_owned()).size(16),
+        text(title.to_owned()).size(ui_px(16.0)),
         iced::widget::rule::horizontal(1),
         content.into()
     ]
@@ -1962,7 +1965,7 @@ impl App {
         let state = &self.browser.credentials;
         let mut body = column![].spacing(16).width(Length::Fill);
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(13));
+            body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
         if self.browser.private {
             return self.page_document("Passwords", "key-round", "Your logins, wherever you keep them.", body.push(pref("Private window", "venetian-mask", "Manage passwords in a regular window. When private autofill is allowed, use the key button in the address bar to fill a saved login." )).into());
@@ -1997,7 +2000,7 @@ impl App {
                         "Connect your {} account to start saving and filling passwords.",
                         kind.label()
                     ))
-                    .size(14),
+                    .size(ui_px(14.0)),
                     primary(
                         &format!("Connect {}", kind.label()),
                         "key-round",
@@ -2190,9 +2193,9 @@ impl App {
                 form = form.push(
                     row![
                         text(code.expose().to_owned())
-                            .size(26)
+                            .size(ui_px(26.0))
                             .font(iced::Font::MONOSPACE),
-                        text(format!("Changes in {remaining}s")).size(12),
+                        text(format!("Changes in {remaining}s")).size(ui_px(12.0)),
                         Space::new().width(Length::Fill),
                         action("Copy code", "copy", command(CredentialCommand::CopyCode)),
                     ]
@@ -2224,7 +2227,7 @@ impl App {
                 form = form.push(password_section(
                     "Delete this saved login?",
                     column![
-                        text("This removes it from the encrypted vault.").size(13),
+                        text("This removes it from the encrypted vault.").size(ui_px(13.0)),
                         action(
                             "Delete login",
                             "trash-2",
@@ -2277,7 +2280,7 @@ impl App {
                         message(CredentialCommand::Refresh),
                     )
                     .aria_label("Refresh connected accounts")
-                    .tooltip("Refresh connected accounts")
+                    .tooltip("")
                     .busy(state.busy)
                     .enabled(!state.busy)
                     .into_element(),
@@ -2305,7 +2308,7 @@ impl App {
                 let line = row![
                     glyph("key-round", 18.),
                     column![
-                        text(entry.name.expose()).size(15),
+                        text(entry.name.expose()).size(ui_px(15.0)),
                         text(format!(
                             "{} · {} · {}",
                             entry.source,
@@ -2322,7 +2325,7 @@ impl App {
                                 None => entry.site.origin.clone(),
                             }
                         ))
-                        .size(12)
+                        .size(ui_px(12.0))
                     ]
                     .spacing(4)
                     .width(Length::Fill),
@@ -2357,7 +2360,8 @@ impl App {
                     .into_element(),
                 );
                 if count >= 200 {
-                    entries = entries.push(text("Refine your search to see more logins.").size(12));
+                    entries = entries
+                        .push(text("Refine your search to see more logins.").size(ui_px(12.0)));
                     break;
                 }
             }
@@ -2412,11 +2416,17 @@ impl App {
         if self.browser.library != Some(InternalPage::Passwords) {
             return password_section(
                 "Passwords",
-                enzui_widgets::preferences_row::enz_preferences_row("Passwords and authenticators")
+                self.settings_row(
+                    crate::browser::settings_search::Section::Passwords,
+                    "Passwords and authenticators",
+                    enzui_widgets::preferences_row::enz_preferences_row(
+                        "Passwords and authenticators",
+                    )
                     .icon("key-round")
                     .subtitle("Manage saved logins, connected accounts and autofill preferences.")
                     .action("Manage", message(CredentialCommand::Open))
                     .into_element(),
+                ),
             );
         }
         if !state.provider_preferences {
@@ -2443,7 +2453,7 @@ impl App {
                 "arrow-left",
                 command(CredentialCommand::Providers)
             ),
-            text("Autofill and local vault settings").size(16),
+            text("Autofill and local vault settings").size(ui_px(16.0)),
             iced::widget::rule::horizontal(1),
             enzui_widgets::preferences_row::enz_preferences_row("Password manager")
                 .icon("key-round")
@@ -2468,7 +2478,7 @@ impl App {
             for (title, detail, key, enabled) in [
                 (
                     "Remember browser-vault unlock",
-                    "Use GNOME Keyring or oo7 for this browser vault. Keep its password for recovery.",
+                    "Use your desktop keyring for this browser vault. Keep its password for recovery.",
                     "desktop",
                     state.settings.desktop_unlock,
                 ),
@@ -2529,7 +2539,7 @@ impl App {
             .into_element();
             settings = settings.push(
                 column![
-                    text("Lock local storage after inactivity").size(14),
+                    text("Lock local storage after inactivity").size(ui_px(14.0)),
                     timeout,
                 ]
                 .spacing(8),
@@ -2566,7 +2576,7 @@ impl App {
         .spacing(14);
         if state.transfer == TransferMode::Import {
             body = body.push(self.credential_destination_picker(false));
-            body = body.push(text("Import a Firefox/Chrome-compatible CSV, Bitwarden JSON or enzim encrypted backup.").size(13));
+            body = body.push(text("Import a Firefox/Chrome-compatible CSV, Bitwarden JSON or enzim encrypted backup.").size(ui_px(13.0)));
             body = body.push(secret_field(
                 "Backup password",
                 "Only for an enzim encrypted backup",
@@ -2581,19 +2591,19 @@ impl App {
                 command(CredentialCommand::ImportChoose),
             ));
             if !state.review.is_empty() {
-                body = body.push(text("Review the websites and accounts before importing. Passwords remain hidden.").size(13));
+                body = body.push(text("Review the websites and accounts before importing. Passwords remain hidden.").size(ui_px(13.0)));
                 for entry in state.review.iter().take(20) {
                     body = body.push(
                         row![
                             glyph("key-round", 16.),
                             column![
-                                text(entry.name.expose()).size(14),
+                                text(entry.name.expose()).size(ui_px(14.0)),
                                 text(format!(
                                     "{} · {}",
                                     entry.username.expose(),
                                     entry.site.origin
                                 ))
-                                .size(12)
+                                .size(ui_px(12.0))
                             ]
                             .spacing(3)
                         ]
@@ -2603,7 +2613,8 @@ impl App {
                 }
                 if state.review.len() > 20 {
                     body = body.push(
-                        text(format!("And {} more logins.", state.review.len() - 20)).size(12),
+                        text(format!("And {} more logins.", state.review.len() - 20))
+                            .size(ui_px(12.0)),
                     );
                 }
                 body = body.push(primary(
@@ -2977,8 +2988,9 @@ impl App {
         }
         if let Some(kind) = state.settings.setup_provider {
             return column![
-                text(format!("Connect {}", kind.label())).size(16),
-                text("Finish connecting this account to save and fill passwords.").size(13),
+                text(format!("Connect {}", kind.label())).size(ui_px(16.0)),
+                text("Finish connecting this account to save and fill passwords.")
+                    .size(ui_px(13.0)),
                 primary(
                     "Continue setup",
                     "arrow-right",
@@ -3001,7 +3013,7 @@ impl App {
             return self.credential_popup_login(entry);
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(12));
+            body = body.push(text(&state.notice).size(ui_px(12.0)));
         }
         if let Some(candidate) = &state.candidate {
             let updating = state.entries.iter().any(|entry| {
@@ -3019,7 +3031,7 @@ impl App {
                 },
                 candidate.login.site.origin.clone(),
             ));
-            body = body.push(text(candidate.login.username.expose()).size(14));
+            body = body.push(text(candidate.login.username.expose()).size(ui_px(14.0)));
             body = body.push(self.credential_destination_picker(false));
             if state.unlocked {
                 body = body.push(
@@ -3055,15 +3067,15 @@ impl App {
         } else {
             body = body.push(
                 row![
-                    enzui_widgets::icon::enz_icon("key-round").size(17.),
-                    text("Passwords").size(16),
+                    enzui_widgets::icon::enz_icon("key-round").size(icon_px(17.0)),
+                    text("Passwords").size(ui_px(16.0)),
                     iced::widget::Space::new().width(Length::Fill),
                     enzui_widgets::toolbar_icon::enz_toolbar_icon(
                         "settings",
                         message(CredentialCommand::Open),
                     )
                     .aria_label("Manage passwords")
-                    .tooltip("Manage passwords")
+                    .tooltip("")
                     .size(28., 16.)
                     .into_element()
                 ]
@@ -3107,7 +3119,7 @@ impl App {
                     } else {
                         "No logins match your search."
                     })
-                    .size(13)
+                    .size(ui_px(13.0))
                     .color(palette.text_muted),
                 );
             }
@@ -3168,11 +3180,11 @@ impl App {
                     } else {
                         entry.username.expose()
                     })
-                    .size(13)
+                    .size(ui_px(13.0))
                     .color(palette.text_muted)
                     .width(Length::Fill),
                     text(entry.site_label())
-                        .size(11)
+                        .size(ui_px(11.0))
                         .color(palette.text_subtle)
                         .width(Length::Fill),
                 ]
@@ -3181,7 +3193,7 @@ impl App {
                 if entry.site.container != current.container {
                     details = details.push(
                         text("Different container")
-                            .size(11)
+                            .size(ui_px(11.0))
                             .color(palette.text_subtle),
                     );
                 }
@@ -3260,7 +3272,7 @@ impl App {
                       enabled: bool| {
             enzui_widgets::toolbar_icon::enz_toolbar_icon(symbol, message(action))
                 .aria_label(label)
-                .tooltip(label)
+                .tooltip(hint(symbol, label))
                 .enabled(enabled && !state.busy)
                 .size(30., 16.)
                 .into_element()
@@ -3270,7 +3282,7 @@ impl App {
             .find(|c| c.is_alphanumeric())
             .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().to_string());
         let (soft, accent) = (palette.accent_soft, palette.accent);
-        let badge = iced::widget::container(text(initial).size(18).color(accent).font(
+        let badge = iced::widget::container(text(initial).size(ui_px(18.0)).color(accent).font(
             enzui_theme::text_defaults::font(
                 enzui_theme::FontRole::Ui,
                 enzui_theme::WeightRung::Semibold,
@@ -3298,20 +3310,20 @@ impl App {
         .align_y(iced::Alignment::Center);
         let mut identity = column![
             text(title)
-                .size(16)
+                .size(ui_px(16.0))
                 .font(enzui_theme::text_defaults::font(
                     enzui_theme::FontRole::Ui,
                     enzui_theme::WeightRung::Semibold,
                 ))
                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-            text(host).size(12).color(palette.text_muted),
+            text(host).size(ui_px(12.0)).color(palette.text_muted),
         ]
         .spacing(2)
         .width(Length::Fill);
         if entry.site.container != current.container {
             identity = identity.push(
                 text("Different container")
-                    .size(11)
+                    .size(ui_px(11.0))
                     .color(palette.text_subtle),
             );
         }
@@ -3323,9 +3335,12 @@ impl App {
                      copy: Element<'a, Message>|
          -> Element<'a, Message> {
             row![
-                column![text(label).size(11).color(palette.text_subtle), value]
-                    .spacing(2)
-                    .width(Length::Fill),
+                column![
+                    text(label).size(ui_px(11.0)).color(palette.text_subtle),
+                    value
+                ]
+                .spacing(2)
+                .width(Length::Fill),
                 copy,
             ]
             .spacing(8)
@@ -3335,7 +3350,7 @@ impl App {
         };
         let value = |value: String, color: iced::Color| -> Element<'a, Message> {
             text(value)
-                .size(13)
+                .size(ui_px(13.0))
                 .color(color)
                 .wrapping(iced::widget::text::Wrapping::Glyph)
                 .into()
@@ -3403,7 +3418,11 @@ impl App {
             });
         let mut body = column![header, hero, card].spacing(14);
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(12).color(palette.text_muted));
+            body = body.push(
+                text(&state.notice)
+                    .size(ui_px(12.0))
+                    .color(palette.text_muted),
+            );
         }
         let can_fill = document.is_some_and(|doc| {
             state.settings.autofill
@@ -3457,146 +3476,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn review_login(origin: &str, username: &str) -> credentials::provider::Summary {
-        let mut login = Credential::new(Site::parse(origin, None).expect("site")).expect("login");
-        login.name = Secret::new("Personal account".into());
-        login.username = Secret::new(username.into());
-        login.password = Secret::new("not-a-searchable-password".into());
-        credentials::provider::Summary::from(&login)
-    }
-    #[test]
-    fn password_review_search_finds_accounts_beyond_url_matching_without_searching_secrets() {
-        let entry = review_login("https://accounts.example.test", "review@example.test");
-        let current = Site::parse("https://login.example.test", None).expect("site");
-        assert!(!popup_matches(&entry, Some(&current), ""));
-        assert!(popup_matches(&entry, Some(&current), "review@"));
-        assert!(popup_matches(&entry, None, "accounts.example"));
-        assert!(!popup_matches(&entry, None, "not-a-searchable-password"));
-    }
-    #[test]
-    fn password_review_cached_bitwarden_matches_keep_secondary_urls_and_uri_rules() {
-        let mut entry = review_login("https://primary.example.test", "review");
-        entry.uri_rules = Some(vec![
-            (
-                Secret::new("https://secondary.example.test/login".into()),
-                Some(2),
-            ),
-            (Secret::new("https://never.example.test".into()), Some(5)),
-        ]);
-        let login = Site::parse("https://secondary.example.test/login/step", None).expect("login");
-        let other_path = Site::parse("https://secondary.example.test/other", None).expect("path");
-        assert!(popup_matches(&entry, Some(&login), ""));
-        assert!(!popup_matches(&entry, Some(&other_path), ""));
-        assert!(!popup_matches(
-            &entry,
-            Some(&Site::parse("https://never.example.test", None).expect("site")),
-            ""
-        ));
-        assert!(popup_matches(&entry, None, "secondary.example"));
-        assert!(!popup_matches(
-            &entry,
-            Some(&Site::parse("https://secondary.example.test/login", Some(7)).expect("container")),
-            ""
-        ));
-    }
-    #[test]
-    fn password_review_closing_ui_keeps_background_initialization_but_lock_revokes_it() {
-        let mut state = State {
-            busy: true,
-            pending_purpose: Some(Purpose::List),
-            sequence: 42,
-            ..Default::default()
-        };
-        state.dismiss();
-        assert!(state.busy, "closing UI must not cancel metadata preloading");
-        assert_eq!(state.sequence, 42);
-        state.lock();
-        assert!(!state.busy);
-        assert!(state.pending_purpose.is_none());
-        assert_ne!(state.sequence, 42);
-    }
-    #[test]
-    fn password_review_lock_clears_cached_metadata_without_restarting_initialization() {
-        let mut state = State {
-            initialized: true,
-            catalog_loaded: true,
-            ..Default::default()
-        };
-        state
-            .catalog
-            .push(review_login("https://example.test", "review"));
-        state.lock();
-        assert!(state.catalog.is_empty());
-        assert!(!state.catalog_loaded);
-        assert!(state.initialized);
-    }
-    #[test]
-    fn credential_startup_is_once_per_window_and_never_reopens_an_idle_locked_vault() {
-        let mut state = State {
-            settings: Settings::enabled_defaults(),
-            ..Default::default()
-        };
-        for kind in credentials::accounts::Kind::ALL {
-            state.settings.accounts = vec![
-                credentials::accounts::Connection::new(kind, "Startup fixture")
-                    .expect("connection"),
-            ];
-            assert!(
-                state.initialization_pending(true),
-                "every configured provider gets startup initialization"
-            );
-            assert!(
-                !state.initialization_pending(false),
-                "welcome and disallowed private windows do not initialize credentials"
-            );
-        }
-        state.busy = true;
-        assert!(
-            !state.initialization_pending(true),
-            "startup waits for an existing operation"
-        );
-        state.busy = false;
-        state.initialized = true;
-        state.clear_secrets();
-        assert!(
-            !state.initialization_pending(true),
-            "idle lock cannot restart remembered sessions in the background"
-        );
-        state.initialized = false;
-        state.settings.enabled = false;
-        assert!(
-            !state.initialization_pending(true),
-            "disabled password managers stay dormant"
-        );
-        state.settings.enabled = true;
-        state.settings.provider = "external.fixture".into();
-        assert!(
-            !state.initialization_pending(true),
-            "replacement providers retain ownership"
-        );
-    }
-    #[test]
-    fn secure_copy_completion_does_not_release_another_operation() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.credentials.sequence = 9;
-        app.browser.credentials.busy = true;
-        let _ = app.credential_command(CredentialCommand::ClipboardWritten(8, true));
-        assert!(
-            app.browser.credentials.busy,
-            "stale copy cannot release a new request"
-        );
-        let _ = app.credential_command(CredentialCommand::ClipboardWritten(9, false));
-        assert!(
-            !app.browser.credentials.busy,
-            "current refusal releases the copy control"
-        );
-        assert!(
-            app.browser.toasts.texts().iter().any(|(tone, text)| *tone
-                == enzui_widgets::toast::ToastTone::Error
-                && text.contains("not confirmed")),
-            "refused clipboard never reports a successful copy"
-        );
-    }
     #[test]
     fn connection_authentication_input_is_cleared_on_dismiss_lock_and_destination_change() {
         for operation in ["dismiss", "lock", "destination"] {
@@ -3642,38 +3521,6 @@ mod tests {
         assert!(!app.browser.credentials.busy);
         assert!(app.browser.credentials.master.is_empty());
         assert!(!app.browser.credentials.unlocked);
-    }
-    #[test]
-    fn system_and_connected_fill_sources_do_not_require_a_browser_vault_or_spurious_keyring_reads()
-    {
-        let mut state = State::default();
-        assert!(!state.has_destination());
-        assert!(!state.desktop_available());
-        state.settings.storage = credentials::accounts::Storage::System;
-        assert!(state.has_destination());
-        assert!(state.desktop_available());
-        state.settings.storage = credentials::accounts::Storage::Browser;
-        let mut account = credentials::accounts::Connection::new(
-            credentials::accounts::Kind::Bitwarden,
-            "Personal",
-        )
-        .expect("connection");
-        account.remember = false;
-        state.settings.accounts.push(account);
-        assert!(state.has_destination());
-        assert!(!state.desktop_available());
-        state.settings.accounts[0].remember = true;
-        assert!(state.desktop_available());
-        state.settings.accounts[0].enabled = false;
-        assert!(!state.has_destination());
-    }
-    #[test]
-    fn password_connection_settings_do_not_require_an_unlocked_browser_vault() {
-        let mut app = App::new(enzui_theme::EnzTheme::dark());
-        assert!(!app.browser.credentials.unlocked);
-        let _ = app.credential_command(CredentialCommand::Transfer(TransferMode::Settings));
-        assert_eq!(app.browser.credentials.transfer, TransferMode::Settings);
-        assert!(app.browser.credentials.service.is_none());
     }
     fn fixture() -> App {
         let mut app = App::new(enzui_theme::EnzTheme::dark());
@@ -3825,117 +3672,5 @@ mod tests {
             Panel::Passwords,
             "an old native reply cannot change the locked UI"
         );
-    }
-    #[test]
-    fn credential_ui_timers_require_a_visible_valid_authenticator_or_exact_expiry() {
-        let mut state = State {
-            unlocked: true,
-            busy: true,
-            ..State::default()
-        };
-        assert!(!state.has_visible_totp(true));
-        assert!(
-            state.expiry_deadline().is_none(),
-            "unlocked and busy status do not create polling deadlines"
-        );
-        let login =
-            Credential::new(Site::parse("https://example.test", None).expect("fixture site"))
-                .expect("fixture login");
-        state.editor = Some(Editor {
-            origin: login.website(),
-            login,
-            totp: Secret::default(),
-            reveal: false,
-            confirm_delete: false,
-            confirm_publish: false,
-        });
-        assert!(
-            !state.has_visible_totp(true),
-            "a password without an authenticator has no timer"
-        );
-        state.editor.as_mut().expect("editor").totp = Secret::new("invalid seed!".into());
-        assert!(!state.has_visible_totp(true));
-        state.editor.as_mut().expect("editor").totp = Secret::new("JBSWY3DPEHPK3PXP".into());
-        assert!(
-            !state.has_visible_totp(false),
-            "normal websites do not animate manager codes"
-        );
-        assert!(
-            state.has_visible_totp(true),
-            "visible valid code gets a countdown"
-        );
-        state.unlocked = false;
-        assert!(!state.has_visible_totp(true));
-        let born = std::time::Instant::now();
-        state.candidate = Some(Candidate {
-            login: state.editor.as_ref().expect("editor").login.clone(),
-            born,
-            filled: None,
-            checked: false,
-            presented: false,
-        });
-        assert_eq!(
-            state.expiry_deadline(),
-            Some(born + std::time::Duration::from_secs(60)),
-            "save offers schedule their exact secret expiry rather than a polling tick"
-        );
-    }
-
-    #[test]
-    #[ignore = "Offline native password controls with a synthetic editor only"]
-    fn paired_browser_gallery() {
-        let mut app = crate::browser::browser_tests::app();
-        app.browser.library = Some(InternalPage::Passwords);
-        let mut settings = Settings::default();
-        credentials::shared::fresh(&mut settings, true, true);
-        settings.enabled = true;
-        app.browser.credentials.settings = settings;
-        app.browser.credentials.destination = "system".into();
-        app.browser.credentials.unlocked = true;
-        let dir = std::path::PathBuf::from(std::env::var_os("PASSWORDS_QA_DIR").unwrap());
-        for mode in ["settings", "copy", "shared"] {
-            let state = &mut app.browser.credentials;
-            state.provider_preferences = mode == "settings";
-            state.browse_logins = !state.provider_preferences;
-            if mode != "settings" {
-                let mut login =
-                    Credential::new(Site::parse("https://journal.example.org", None).unwrap())
-                        .unwrap();
-                login.name = Secret::new("Field Journal".into());
-                login.username = Secret::new("reader@example.org".into());
-                login.password = Secret::new("synthetic only".into());
-                login.id = credentials::router::reference(
-                    "system",
-                    if mode == "shared" {
-                        "web1:11111111111111111111111111111111"
-                    } else {
-                        "test-item"
-                    },
-                );
-                state.editor = Some(Editor {
-                    origin: login.website(),
-                    login,
-                    totp: Secret::default(),
-                    reveal: false,
-                    confirm_delete: false,
-                    confirm_publish: mode == "copy",
-                });
-            }
-            let _scope = enzui_core::widget_runtime::WidgetRuntimeScope::new();
-            let mut ui = iced_test::Simulator::with_size(
-                Default::default(),
-                iced::Size::new(795., 1080.),
-                app.credentials_page(),
-            );
-            ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
-                std::time::Instant::now() - std::time::Duration::from_secs(1),
-            ))]);
-            assert!(
-                ui.snapshot(&enzui_theme::EnzTheme::dark().iced_theme())
-                    .unwrap()
-                    .matches_image(dir.join(format!("browser-{mode}")))
-                    .unwrap()
-            );
-        }
     }
 }

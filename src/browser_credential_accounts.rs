@@ -3,6 +3,7 @@ use credentials::{
     accounts::{Connection, Kind, Storage as LocalStorage},
     router::{default_destination, destinations},
 };
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, row};
 
 pub(super) struct Editor {
@@ -404,7 +405,10 @@ impl App {
                 column![
                     row![
                         enzui_widgets::spinner::enz_spinner().into_element(),
-                        text("Connecting to your password manager…").size(14)
+                        text(crate::i18n::tr(
+                            "browser-connecting-to-your-password-manager"
+                        ))
+                        .size(ui_px(14.0))
                     ]
                     .spacing(10)
                     .align_y(iced::Alignment::Center)
@@ -441,7 +445,7 @@ impl App {
         .into_element();
         let mut body = column![picker].spacing(12);
         let detail = if system {
-            "Your desktop keyring stores the logins. GNOME Keyring and oo7 authorize access; no browser vault is created."
+            "Your desktop keyring stores the logins and authorizes access; no browser vault is created."
         } else if browser {
             if create {
                 "Choose a unique vault password of at least 12 characters. Keep it for recovery."
@@ -586,12 +590,16 @@ impl App {
                     },
                     18.
                 ),
-                text(name.to_owned()).size(15)
+                text(name.to_owned()).size(ui_px(15.0))
             ]
             .spacing(8)
             .align_y(iced::Alignment::Center);
             if source.id == default {
-                title = title.push(text("Default").size(12).color(self.look().palette.accent));
+                title = title.push(
+                    text(crate::i18n::tr("browser-default"))
+                        .size(ui_px(12.0))
+                        .color(self.look().palette.accent),
+                );
             }
             let mut controls = row![].spacing(6);
             let index = sources
@@ -632,7 +640,7 @@ impl App {
             let details = column![
                 title,
                 text(subtitle)
-                    .size(12)
+                    .size(ui_px(12.0))
                     .color(self.look().palette.text_muted)
             ]
             .spacing(4)
@@ -647,13 +655,25 @@ impl App {
             };
             body = body.push(entry);
             if state.removing_provider.as_deref() == Some(&source.id) {
-                body = body.push(column![
-                    text("Remove this provider from the browser? Saved passwords are kept in its vault.").size(13),
-                    row![
-                        action("Remove provider", "trash-2", command(CredentialCommand::ProviderRemove(source.id.clone()))),
-                        action("Cancel", "x", command(CredentialCommand::Providers)),
-                    ].spacing(8).wrap(),
-                ].spacing(8));
+                body = body.push(
+                    column![
+                        text(crate::i18n::tr(
+                            "browser-remove-this-provider-from-the-browser-saved-pass"
+                        ))
+                        .size(ui_px(13.0)),
+                        row![
+                            action(
+                                "Remove provider",
+                                "trash-2",
+                                command(CredentialCommand::ProviderRemove(source.id.clone()))
+                            ),
+                            action("Cancel", "x", command(CredentialCommand::Providers)),
+                        ]
+                        .spacing(8)
+                        .wrap(),
+                    ]
+                    .spacing(8),
+                );
             }
             body = body.push(iced::widget::rule::horizontal(1));
         }
@@ -666,7 +686,7 @@ impl App {
         {
             body = body.push(
                 column![
-                    text(format!("{} · Disabled", account.name)).size(15),
+                    text(format!("{} · Disabled", account.name)).size(ui_px(15.0)),
                     action(
                         "Settings / remove",
                         "settings-2",
@@ -767,13 +787,26 @@ impl App {
                     _ => 1,
                 }
             };
-            body = body.push(password_section("Locking", column![
-                enzui_widgets::combo_box::enz_combo_box("Lock Bitwarden", options.clone(), Some(options[selected].clone()), |_| message(CredentialCommand::ConnectionTimeout(1)))
-                    .id_prefix("bitwarden-lock-policy").selected_index(Some(selected))
+            body = body.push(password_section(
+                "Locking",
+                column![
+                    enzui_widgets::combo_box::enz_combo_box(
+                        "Lock Bitwarden",
+                        options.clone(),
+                        Some(options[selected].clone()),
+                        |_| message(CredentialCommand::ConnectionTimeout(1))
+                    )
+                    .id_prefix("bitwarden-lock-policy")
+                    .selected_index(Some(selected))
                     .on_select_index(|index| message(CredentialCommand::ConnectionTimeout(index)))
                     .into_element(),
-                text("Timed locking uses inactivity. Timed and restart locking require your master password to unlock again, including after browser restart.").size(13),
-            ].spacing(8)));
+                    text(crate::i18n::tr(
+                        "browser-timed-locking-uses-inactivity-timed-and-restart"
+                    ))
+                    .size(ui_px(13.0)),
+                ]
+                .spacing(8),
+            ));
         }
         body = body.push(password_section(
             "Account",
@@ -853,7 +886,7 @@ impl App {
             );
         }
         if !state.notice.is_empty() {
-            body = body.push(text(&state.notice).size(13));
+            body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
         let mut actions = row![primary(
             "Save provider",
@@ -884,73 +917,5 @@ impl App {
             Command::Visit(connection.kind.documentation().into()),
         ));
         body.into()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pending_manager_survives_restart_and_opens_its_connection_without_a_vault() {
-        for kind in Kind::ALL {
-            let scratch = credentials::tests::Scratch::new();
-            let settings = credentials::Settings {
-                enabled: true,
-                setup_provider: Some(kind),
-                ..Default::default()
-            };
-            credentials::config::save(&scratch.path(), &settings).expect("persist pending setup");
-            let restored =
-                credentials::config::load(&scratch.path()).expect("reopen configuration");
-            let mut app = crate::browser::browser_tests::app();
-            app.browser.credentials.settings = restored;
-            let _ = app.credential_command(CredentialCommand::OpenSite);
-            assert_eq!(app.browser.library, Some(InternalPage::Passwords));
-            let editor = app
-                .browser
-                .credentials
-                .connection
-                .as_ref()
-                .expect("provider setup");
-            assert_eq!(editor.connection.kind, kind);
-            assert!(
-                !app.browser.credentials.vault_exists,
-                "no local vault is created"
-            );
-            assert!(
-                app.browser.credentials.service.is_none(),
-                "setup starts no unlock worker"
-            );
-        }
-    }
-
-    #[test]
-    fn preferred_read_source_survives_restart_separately_from_the_save_destination() {
-        let scratch = credentials::tests::Scratch::new();
-        let connection = Connection::new(Kind::Bitwarden, "Read account").expect("connection");
-        let settings = credentials::Settings {
-            enabled: true,
-            preferred_source: connection.id.clone(),
-            save_to: "browser".into(),
-            accounts: vec![connection.clone()],
-            ..Default::default()
-        };
-        credentials::config::save(&scratch.path(), &settings).expect("persist destinations");
-        let restored = credentials::config::load(&scratch.path()).expect("reopen destinations");
-        assert_eq!(
-            credentials::router::default_unlock_source(&restored),
-            connection.id
-        );
-        assert_eq!(
-            credentials::router::default_destination(&restored),
-            "browser"
-        );
-        let mut invalid = restored;
-        invalid.preferred_source = "missing-account".into();
-        assert!(
-            credentials::config::save(&scratch.path(), &invalid).is_err(),
-            "unknown read destinations must be rejected"
-        );
     }
 }

@@ -239,10 +239,6 @@ impl DesktopUnlock {
     }
 
     #[cfg(test)]
-    pub(super) fn with_store(path: &Path, store: Arc<dyn CredentialStore>) -> Self {
-        Self::with_store_cancellation(path, store, Arc::new(Mutex::new(None)))
-    }
-    #[cfg(test)]
     pub(super) fn with_store_cancellation(
         path: &Path,
         store: Arc<dyn CredentialStore>,

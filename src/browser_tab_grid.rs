@@ -103,7 +103,7 @@ impl App {
             ink_icon(
                 "x",
                 &format!("Close {}", tab.title),
-                c(Command::Close(i)),
+                c(Command::AskClose(i)),
                 40.0,
                 16.0,
             )
@@ -178,7 +178,7 @@ impl App {
         if tab.pinned {
             card
         } else {
-            crate::phone_swipe::swipe_bar(card, move |_| c(Command::Close(i)))
+            crate::phone_swipe::swipe_bar(card, move |_| c(Command::AskClose(i)))
         }
     }
 

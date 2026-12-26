@@ -70,7 +70,7 @@ pub(crate) fn placeholder(theme: &EnzTheme) -> Element<'static, Message> {
         .into_element();
     let pulse = SemanticsContainer::leaf(
         pulse,
-        Semantics::new(Role::ProgressIndicator).label("Loading page"),
+        Semantics::new(Role::ProgressIndicator).label(crate::i18n::tr("browser-loading-page")),
     );
     container(container(pulse).width(64).height(4))
         .center(Length::Fill)

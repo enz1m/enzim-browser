@@ -1,4 +1,5 @@
 use super::*;
+use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
 #[derive(Clone, Debug)]
 pub(crate) enum ShieldCommand {
@@ -55,23 +56,20 @@ impl App {
                 let Some(host) = self.navigation_host(key) else {
                     return Task::none();
                 };
+                let stopped = host
+                    .borrow()
+                    .native
+                    .as_ref()
+                    .is_some_and(crate::webview_native::NativePage::finished);
+                if stopped && std::ptr::eq(host, &self.webview) && self.stopped_page_reopens < 2 {
+                    // The worker stopped while the rules were prepared:
+                    // navigate again on a new page.
+                    self.submit_browser_action(action);
+                    return Task::none();
+                }
                 match result {
                     Ok(_) => {
                         let mut service = host.borrow_mut();
-                        let stopped = service
-                            .native
-                            .as_ref()
-                            .is_some_and(crate::webview_native::NativePage::finished);
-                        if stopped
-                            && std::ptr::eq(host, &self.webview)
-                            && self.stopped_page_reopens < 2
-                        {
-                            // The worker stopped while the rules were prepared:
-                            // navigate again on a new page.
-                            drop(service);
-                            self.submit_browser_action(action);
-                            return Task::none();
-                        }
                         let mut navigated = false;
                         if let (Some(native), Some(view)) = (&service.native, service.live_view) {
                             service.native_error =
@@ -170,24 +168,28 @@ impl App {
             |_| c(Command::Shields(ShieldCommand::Mode(1))),
         )
         .id_prefix(format!("{scope}-blocking-mode"))
-        .aria_label("Ad and tracker blocking")
+        .aria_label(crate::i18n::tr("browser-ad-and-tracker-blocking"))
         .selected_index(Some(mode))
         .on_select_index(|i| c(Command::Shields(ShieldCommand::Mode(i))))
-        .width(180)
+        .width(ui_px(180.0))
         .into_element();
         let body = column![
-            enzui_widgets::preferences_row::enz_preferences_row("Protection level")
-                .icon("shield-check")
-                .subtitle(
-                    "Balanced for everyday browsing; Strict also blocks first-party requests."
-                )
-                .control(select)
-                .accessory_width(180.)
-                .into_element()
+            self.settings_row(
+                crate::browser::settings_search::Section::Protection,
+                "Protection level",
+                enzui_widgets::preferences_row::enz_preferences_row("Protection level")
+                    .icon("shield-check")
+                    .subtitle(
+                        "Balanced for everyday browsing; Strict also blocks first-party requests."
+                    )
+                    .control(select)
+                    .accessory_width(ui_px(180.0))
+                    .into_element()
+            )
         ]
         .spacing(12);
         enzui_widgets::preferences_group::enz_preferences_group(body)
-            .title("Privacy")
+            .title(crate::i18n::tr("browser-privacy"))
             .id(iced::advanced::widget::Id::from(format!(
                 "{scope}-privacy-group"
             )))
@@ -199,7 +201,7 @@ impl App {
         let has_origin = crate::privacy::Privacy::origin(url).is_some();
         let mut header = row![
             glyph("shield-check", 17.),
-            text("Privacy").size(16),
+            text(crate::i18n::tr("browser-privacy")).size(ui_px(16.0)),
             Space::new().width(Length::Fill)
         ]
         .spacing(8)
@@ -210,8 +212,8 @@ impl App {
                     "rotate-ccw",
                     c(Command::Privacy(PrivacyCommand::ResetSite)),
                 )
-                .aria_label("Reset site choices")
-                .tooltip("Reset site choices")
+                .aria_label(crate::i18n::tr("browser-reset-site-choices"))
+                .tooltip(crate::i18n::tr("browser-reset-site-choices"))
                 .size(28., 16.)
                 .into_element(),
             );
@@ -219,7 +221,7 @@ impl App {
         let mut body = column![
             header,
             text(site_name(url))
-                .size(12)
+                .size(ui_px(12.0))
                 .style(|theme| iced::widget::text::Style {
                     color: Some(palette(theme).text_muted)
                 })
@@ -227,7 +229,12 @@ impl App {
         .spacing(4);
         if !has_origin {
             return body
-                .push(text("Open a website to adjust its privacy controls.").size(13))
+                .push(
+                    text(crate::i18n::tr(
+                        "browser-open-a-website-to-adjust-its-privacy-controls",
+                    ))
+                    .size(ui_px(13.0)),
+                )
                 .into();
         }
 
