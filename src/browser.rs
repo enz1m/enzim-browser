@@ -2870,6 +2870,7 @@ impl App {
         let mut external_link = None;
         let mut store_link = None;
         let mut web_app_offers = Vec::new();
+        let mut web_app_badge = None;
         let events = std::mem::take(&mut service.page_events);
         for ev in events {
             use enzui_webkit::page::PageEvent;
@@ -2947,6 +2948,9 @@ impl App {
                     if handler == crate::web_apps::manifest::HANDLER =>
                 {
                     web_app_offers.push(json);
+                }
+                PageEvent::ScriptMessage { handler, json } if handler == "enzimBadge" => {
+                    web_app_badge = Some(json);
                 }
                 PageEvent::OptionMenu(options) => {
                     self.browser.option_highlight = prompts::list_start(&options);
@@ -3307,6 +3311,9 @@ impl App {
         }
         for json in web_app_offers {
             self.install_offer(&json);
+        }
+        if let Some(json) = web_app_badge {
+            self.web_app_badge(&json);
         }
         self.follow_site_zoom();
         if let Some(request) = store_link {

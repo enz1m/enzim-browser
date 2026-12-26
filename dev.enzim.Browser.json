@@ -13,6 +13,7 @@
     "--socket=pulseaudio",
     "--device=dri",
     "--talk-name=org.freedesktop.secrets",
+    "--talk-name=com.canonical.Unity",
     "--filesystem=xdg-run/enzimos-web-logins:create",
     "--talk-name=dev.enzim.AI1",
     "--filesystem=xdg-run/enzimos-ai-gateway/service.sock:ro",

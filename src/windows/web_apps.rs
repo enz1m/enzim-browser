@@ -7,8 +7,10 @@ use crate::webview::WebViewService;
 use crate::webview_native::BrowserAction;
 use crate::{App, Message};
 use enzui_core::activation::{ActivationContext, ActivationResponse};
+use enzui_core::launcher_badge::{BadgeState, LauncherBadge};
 use iced::{Task, window};
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -264,6 +266,7 @@ impl Windows {
             })
             .collect();
         self.share_web_app_changes();
+        self.show_badges();
         Task::batch(tasks)
     }
 
@@ -313,6 +316,35 @@ impl Windows {
                 window.take_web_app_change(&app);
             }
         }
+    }
+
+    fn show_badges(&mut self) {
+        let mut wanted: BTreeMap<String, BadgeState> = BTreeMap::new();
+        for window in self
+            .apps
+            .values()
+            .filter_map(|app| app.browser.web_app.as_ref())
+            .filter(|window| window.root)
+        {
+            let state = wanted.entry(window.app.launcher_id()).or_default();
+            if window.badge > 0 {
+                state.count = Some(state.count.unwrap_or(0) + window.badge);
+            } else if window.badge < 0 {
+                state.urgent = true;
+            }
+        }
+        for (launcher, state) in &wanted {
+            if let Some(badge) = self.badges.get_mut(launcher) {
+                badge.set(*state);
+            } else if *state != BadgeState::default() {
+                let mut badge = LauncherBadge::new(launcher);
+                badge.set(*state);
+                self.badges.insert(launcher.clone(), badge);
+            }
+        }
+        // Dropping a badge clears it.
+        self.badges
+            .retain(|launcher, _| wanted.contains_key(launcher));
     }
 
     /// Closes the windows of web apps in a container that is going away.

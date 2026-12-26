@@ -161,6 +161,8 @@ pub(crate) enum BrowserAction {
         origin: String,
         job: crate::native_jobs::Job,
     },
+    /// Gives the page the app badge, which only a web app's window shows.
+    WebApp,
     ExtensionCache {
         origin: String,
         clear: bool,
@@ -2049,6 +2051,7 @@ mod real {
         active_filters: (usize, Vec<Arc<crate::filters::Source>>),
         filter_job: Option<crate::native_jobs::Job>,
         extensions: Option<Arc<crate::extensions::Plan>>,
+        web_app: bool,
         extension_styles: Vec<enzui_webkit::page::ContentInjectionId>,
         session_size: Option<enzui_webkit::ViewportSize>,
         zoom: f64,
@@ -2232,6 +2235,18 @@ mod real {
                 self.credential_private,
             );
             self.credential_active |= installed;
+            if self.web_app {
+                let world = enzui_webkit::page::ScriptWorld::Page;
+                let _ = self.session.register_message_handler("enzimBadge", &world);
+                self.session
+                    .add_user_script(&enzui_webkit::page::UserScript {
+                        source: include_str!("web_app_badge.js").into(),
+                        world,
+                        timing: enzui_webkit::page::ScriptTiming::DocumentStart,
+                        frames: enzui_webkit::page::ScriptFrames::TopFrame,
+                    })
+                    .map_err(|error| format!("App badge refused: {error}"))?;
+            }
             if let Some(plan) = &self.extensions {
                 for binding in &plan.startup {
                     self.session
@@ -3466,6 +3481,7 @@ mod real {
                 active_filters: (0, Vec::new()),
                 filter_job: None,
                 extensions: None,
+                web_app: false,
                 extension_styles: Vec::new(),
                 session_size: initial_size,
                 zoom: 1.0,
@@ -3575,6 +3591,7 @@ mod real {
                 self.visible,
             );
             replacement.filter_store.clone_from(&self.filter_store);
+            replacement.web_app = self.web_app;
             replacement.set_extensions(self.extensions.clone())?;
             self.discard_gpu_frame();
             *self = replacement;
@@ -4908,6 +4925,13 @@ mod real {
                             return true;
                         }
                         Command::Browse {
+                            action: super::BrowserAction::WebApp,
+                            ..
+                        } => {
+                            self.worker.web_app = true;
+                            return true;
+                        }
+                        Command::Browse {
                             action: super::BrowserAction::Privacy(privacy),
                             ..
                         } => {
@@ -5374,6 +5398,10 @@ mod real {
                             }
                             super::BrowserAction::RemoveSite { domain, origin, job } => {
                                 worker.remove_site(domain, origin, job);
+                                Ok(())
+                            }
+                            super::BrowserAction::WebApp => {
+                                worker.web_app = true;
                                 Ok(())
                             }
                             super::BrowserAction::ClearData(data) => {

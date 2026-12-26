@@ -67,6 +67,7 @@ pub(crate) struct AppWindow {
     pub(crate) container: Option<u64>,
     /// Not a window its page opened, such as a sign-in.
     pub(crate) root: bool,
+    pub(crate) badge: i64,
     /// The app's settings changed here, and its other windows have the old.
     pub(crate) changed: bool,
     shared_permissions: Vec<Choice>,
@@ -151,6 +152,7 @@ impl Browser {
             app,
             container,
             root,
+            badge: 0,
             changed: false,
             shared_permissions: Vec::new(),
             shared_extensions: Default::default(),
@@ -1266,5 +1268,14 @@ impl App {
         ]
         .align_y(iced::Alignment::Center)
         .into()
+    }
+
+    /// Notes the number the page wants on the app's icon.
+    pub(super) fn web_app_badge(&mut self, json: &str) {
+        if let Some(window) = &mut self.browser.web_app
+            && let Ok(count) = serde_json::from_str::<i64>(json)
+        {
+            window.badge = count.clamp(-1, 99_999);
+        }
     }
 }

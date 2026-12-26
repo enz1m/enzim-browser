@@ -894,6 +894,16 @@ impl App {
                         );
                     }
                 }
+                if self.browser.web_app.is_some() {
+                    let service = self.webview.borrow();
+                    if let (Some(native), Some(view)) = (&service.native, service.live_view) {
+                        let _ = native.browse(
+                            &service.router,
+                            view,
+                            crate::webview_native::BrowserAction::WebApp,
+                        );
+                    }
+                }
                 {
                     let mut origins = self.local_origins(
                         self.browser.saved.tabs[self.browser.saved.active].container,
