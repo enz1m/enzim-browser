@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.62 — 2026-12-26
+
+- Pages no longer stay white after a slow start.
+- Moving pages show correctly on computers that can't use the graphics card for web pages.
+
 ## 0.1.61 — 2026-12-26
 
 - In full screen, the app reaches every edge of the screen.
