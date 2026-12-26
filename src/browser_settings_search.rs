@@ -13,6 +13,7 @@ pub(crate) enum Section {
     Notifications,
     Passwords,
     Extensions,
+    WebApps,
     Assistant,
     Profiles,
     Import,
@@ -32,6 +33,7 @@ impl Section {
             Self::Notifications => "Notifications",
             Self::Passwords => "Passwords",
             Self::Extensions => "Extensions",
+            Self::WebApps => "Web apps",
             Self::Assistant => "Assistant",
             Self::Profiles => "Browser profiles",
             Self::Import => "Bring your data",
@@ -50,6 +52,7 @@ impl Section {
             Self::Notifications => "notifications",
             Self::Passwords => "passwords",
             Self::Extensions => "extensions",
+            Self::WebApps => "web-apps",
             Self::Assistant => "assistant",
             Self::Profiles => "profiles",
             Self::Import => "import",
@@ -67,6 +70,7 @@ impl Section {
             Self::Notifications => "bell",
             Self::Passwords => "key-round",
             Self::Extensions => "puzzle",
+            Self::WebApps => "app-window",
             Self::Assistant => "sparkles",
             Self::Profiles => "users-round",
             Self::Import => "download",
@@ -77,13 +81,14 @@ impl Section {
             Self::About => "info",
         }
     }
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Appearance,
         Self::Protection,
         Self::Privacy,
         Self::Notifications,
         Self::Passwords,
         Self::Extensions,
+        Self::WebApps,
         Self::Assistant,
         Self::Profiles,
         Self::Import,
@@ -171,6 +176,7 @@ const SETTINGS: &[Setting] = &[
     s(S::Extensions, "Extension store", &["extensions", "add ons", "addons", "plugins", "store", "tools", "install"]),
     s(S::Extensions, "Local extensions", &["extension file", "package", "install", "sideload", "json"]),
     s(S::Extensions, "Installed extensions", &["extensions", "add ons", "addons", "plugins", "manage", "enable", "disable", "remove", "turn on", "turn off", "tools"]),
+    s(S::WebApps, "Web apps", &["pwa", "install site", "installed apps", "app", "shortcut", "remove app", "teams"]),
     s(S::Assistant, "Assistant", &["ai", "chat", "llm", "copilot", "model", "chatbot", "artificial intelligence"]),
     s(S::Assistant, "Prefer system AI", &["ai", "local model", "on device"]),
     s(S::Assistant, "System prompt", &["ai", "instructions", "prompt"]),
@@ -371,12 +377,14 @@ fn rank(query: &str, section: Section, title: &str, keywords: &[&'static str]) -
 pub(crate) fn search(query: &str, extra: &[(Section, String)], private: bool) -> Vec<Hit> {
     let mut hits: Vec<Hit> = SETTINGS
         .iter()
-        .filter(|s| !(private && s.section == Section::Extensions))
+        .filter(|s| !(private && matches!(s.section, Section::Extensions | Section::WebApps)))
         .filter_map(|s| rank(query, s.section, s.title, s.keywords))
         .chain(
             extra
                 .iter()
-                .filter(|(section, _)| !(private && *section == Section::Extensions))
+                .filter(|(section, _)| {
+                    !(private && matches!(section, Section::Extensions | Section::WebApps))
+                })
                 .filter_map(|(section, title)| rank(query, *section, title, &[])),
         )
         .collect();

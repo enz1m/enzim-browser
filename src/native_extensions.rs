@@ -67,6 +67,88 @@ fn cache_report(rows: &[enzui_webkit::site_data::WebsiteDataRecord], origin: &st
     )
 }
 impl Worker {
+    fn remove_site(&mut self, site: String, origin: String, job: crate::native_jobs::Job) {
+        use enzui_webkit::page::WebsiteData;
+        use enzui_webkit::site_data::{SiteDataError, WebsiteDataSelection};
+        let start = || -> Result<_, SiteDataError> {
+            let mut tasks = Vec::new();
+            let mut cookies = None;
+            if crate::web_apps::grouped(&site) {
+                tasks.push(self.session.remove_website_data(
+                    &WebsiteDataSelection::NativeGroup(site.clone()),
+                    WebsiteData::ALL,
+                )?);
+            }
+            // The engine may keep data of a bare host outside any group.
+            if !crate::web_apps::registered(&site) {
+                tasks.push(self.session.remove_website_data(
+                    &WebsiteDataSelection::ExactOrigin(origin),
+                    WebsiteData::CACHE.union(WebsiteData::STORAGE),
+                )?);
+                cookies = Some(self.session.cookie_inventory()?);
+            }
+            Ok((tasks, cookies))
+        };
+        let (mut tasks, mut cookies) = match start() {
+            Ok(started) => started,
+            Err(error) => {
+                job.complete(Err(error.to_string()));
+                return;
+            }
+        };
+        let mut keys = Vec::new();
+        let mut failed = None;
+        self.native_operations.push(Box::new(move |worker| {
+            tasks.retain(|task| match task.take_result() {
+                None => true,
+                // The site kept nothing.
+                Some(Ok(()) | Err(SiteDataError::NotFound)) => false,
+                Some(Err(error)) => {
+                    failed.get_or_insert(error);
+                    false
+                }
+            });
+            if !tasks.is_empty() {
+                return false;
+            }
+            if let Some(task) = &cookies {
+                let Some(result) = task.take_result() else {
+                    return false;
+                };
+                cookies = None;
+                match result {
+                    Ok(found) => {
+                        let host = site.trim_matches(['[', ']']);
+                        keys.extend(found.into_iter().map(|cookie| cookie.key).filter(|key| {
+                            key.domain.trim_matches(['.', '[', ']']).eq_ignore_ascii_case(host)
+                        }));
+                    }
+                    Err(error) => {
+                        failed.get_or_insert(error);
+                    }
+                }
+            }
+            if let Some(key) = keys.pop() {
+                match worker.session.delete_cookie(&key) {
+                    Ok(task) => tasks.push(task),
+                    Err(error) => {
+                        failed.get_or_insert(error);
+                    }
+                }
+                return false;
+            }
+            job.complete(failed.take().map_or_else(
+                || Ok(crate::native_jobs::Payload::Json(serde_json::Value::Null)),
+                |error| {
+                    Err(format!(
+                        "Some of what {site} saved could not be deleted ({error})."
+                    ))
+                },
+            ));
+            true
+        }));
+    }
+
     fn extension_cache(&mut self, origin: String, clear: bool, job: crate::native_jobs::Job) {
         use crate::native_jobs::Payload;
         use enzui_webkit::{page::WebsiteData, site_data::WebsiteDataSelection};

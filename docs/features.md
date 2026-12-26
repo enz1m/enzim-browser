@@ -566,6 +566,17 @@ page asks for as popups, as sign-ins do, stay with the app. A sign-in that opens
 in a plain new window goes to Browser and cannot finish in the app: sign in to
 the site in Browser first, then install it.
 
+Removing an app keeps its data unless you choose **Delete app data**. That
+deletes what the app's domain saved in its container, and names other apps that
+are signed out by it. A container is deleted only if it was made for the app and
+nothing else ever used it. Other domains and other containers are never touched.
+For a host without a dot, such as `nas`, it deletes the host's cookies and what
+the app's exact address saved, because the engine lists nothing else for it. If
+something cannot be deleted, the app stays and Browser says so.
+
 | Command | Effect |
 | --- | --- |
 | `enzim-browser --web-app=ID` | Opens the app or raises its window |
+| `enzim-browser --web-app=ID --remove=ask` | Prints as JSON what deleting would delete, with its `scope` |
+| `enzim-browser --web-app=ID --remove=keep` | Removes the app |
+| `enzim-browser --web-app=ID --remove=delete --scope=VALUE` | Removes the app and the data that answer named. If that changed since, it removes nothing, prints the new answer and exits with 3 |

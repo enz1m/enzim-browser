@@ -500,9 +500,32 @@ pub(crate) fn main() -> iced::Result {
 
     if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
         eprintln!(
-            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\nenzim-browser --web-app=ID\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--web-app opens an installed web app.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
+            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\nenzim-browser --web-app=ID [--remove=ask|keep|delete --scope=VALUE]\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--web-app opens an installed web app; --remove=ask prints what deleting its data would delete, --remove=keep removes only the app, and --remove=delete --scope=VALUE also deletes what the answer with that value named.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
         );
         return Ok(());
+    }
+    if let Some(Ok(web_apps::Request::Ask(id))) =
+        web_apps::requested(&std::env::args().collect::<Vec<_>>())
+    {
+        use std::io::Write as _;
+        match web_apps::ask(&id) {
+            Ok(answer) => {
+                let _ = writeln!(std::io::stdout(), "{answer}");
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if let Some(Ok(request)) = web_apps::requested(&std::env::args().collect::<Vec<_>>())
+        && let Some((message, answer)) = web_apps::refusal(&request)
+    {
+        use std::io::Write as _;
+        eprintln!("{message}");
+        let _ = writeln!(std::io::stdout(), "{answer}");
+        std::process::exit(3);
     }
     match browser_profile::configure(&std::env::args().collect::<Vec<_>>()) {
         Ok(true) => return Ok(()),
@@ -550,6 +573,10 @@ pub(crate) fn main() -> iced::Result {
             .accessibility_actions(false),
     );
     browser_profile::finish_session_saves();
+    if let Some(error) = windows::removal_failure() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
     if let Some(status) = sign_in_window::finish()
         && result.is_ok()
     {

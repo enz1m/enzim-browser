@@ -1,11 +1,14 @@
-//! Windows of web apps: opening and raising them, and what they ask of the
-//! normal windows.
+//! Windows of web apps: opening and raising them, what they ask of the normal
+//! windows, and removing an app.
 use super::{Event, Windows, copy_preferences, open_with, preferences};
 use crate::browser::web_apps_ui::{self, Out};
-use crate::web_apps::{self, Request, WebApp, launcher};
+use crate::web_apps::{self, Request, Scope, WebApp, launcher};
+use crate::webview::WebViewService;
+use crate::webview_native::BrowserAction;
 use crate::{App, Message};
 use enzui_core::activation::{ActivationContext, ActivationResponse};
 use iced::{Task, window};
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -13,6 +16,32 @@ use std::time::Instant;
 pub(crate) enum WebAppEvent {
     /// A token of the window that was clicked, for the one to bring forward.
     Raise(window::Id, Arc<Mutex<Option<ActivationResponse>>>),
+    /// The app's windows are closed and the engine can start.
+    Clear(String),
+    Cleared(String, Result<(), String>),
+    Removed(String, Result<(), String>),
+}
+
+/// An app on its way out.
+pub(super) struct Removal {
+    id: String,
+    name: String,
+    site: String,
+    origin: String,
+    container: Option<u64>,
+    /// Nothing is deleted besides the app without one.
+    scope: Option<Scope>,
+    host: Option<RefCell<WebViewService>>,
+}
+
+static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Why the removal this process was started for did not work.
+pub(crate) fn removal_failure() -> Option<String> {
+    FAILURE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
 }
 
 fn tab(url: String, container: Option<u64>) -> crate::browser::TabInfo {
@@ -40,7 +69,7 @@ impl Windows {
     }
 
     pub(super) fn finished(&self) -> bool {
-        self.apps.is_empty() && self.retiring_notifications == 0
+        self.apps.is_empty() && self.retiring_notifications == 0 && self.removals.is_empty()
     }
 
     /// Opens the saved session, when only web apps run.
@@ -163,7 +192,10 @@ impl Windows {
         request: Request,
         context: Option<ActivationContext>,
     ) -> Task<Event> {
-        let Request::Open(id) = request;
+        let id = match request {
+            Request::Remove { id, delete } => return self.remove_web_app(id, delete),
+            Request::Open(id) | Request::Ask(id) => id,
+        };
         let app = match web_apps::find(&id) {
             Ok(Some(app)) => app,
             Ok(None) => {
@@ -228,6 +260,7 @@ impl Windows {
                     url,
                 } => self.open_web_app(*app, container, url),
                 Out::Visit { url, container } => self.visit(source, &url, container),
+                Out::Remove { id, delete } => self.remove_web_app(id, delete),
             })
             .collect();
         self.share_web_app_changes();
@@ -297,6 +330,166 @@ impl Windows {
         Task::batch(windows.into_iter().map(|id| self.handle(Event::Close(id))))
     }
 
+    fn remove_web_app(&mut self, id: String, delete: Option<String>) -> Task<Event> {
+        if self.removals.iter().any(|removal| removal.id == id) {
+            return Task::none();
+        }
+        let apps = match web_apps::load() {
+            Ok(apps) => apps,
+            Err(error) => return self.removal_failed(error),
+        };
+        let mut removal = Removal {
+            id: id.clone(),
+            name: String::new(),
+            site: String::new(),
+            origin: String::new(),
+            container: None,
+            scope: None,
+            host: None,
+        };
+        if let Some(app) = apps.iter().find(|app| app.id == id) {
+            removal.name.clone_from(&app.name);
+            removal.site = app.site();
+            removal.origin = app.origin();
+            removal.container = app.container;
+            if let Some(agreed) = delete {
+                let named = |browser: &crate::browser::Browser| {
+                    let containers = &browser.saved.containers;
+                    let container = containers.iter().find(|c| Some(c.id) == app.container);
+                    container.map(|container| container.name.clone())
+                };
+                let open = self.apps.values().find(|app| !app.browser.private);
+                let container = match open {
+                    Some(app) => named(&app.browser),
+                    // Reads the tabs of the saved session as well.
+                    None => named(&self.bare().0.browser),
+                };
+                let mut used = web_apps_ui::kept_containers();
+                used.extend(
+                    self.apps
+                        .values()
+                        .filter(|app| !app.browser.private && app.browser.web_app.is_none())
+                        .flat_map(|app| {
+                            app.browser
+                                .saved
+                                .tabs
+                                .iter()
+                                .filter_map(|tab| tab.container)
+                        }),
+                );
+                let scope = web_apps::scope(app, &apps, &used);
+                if web_apps::agreed(app, &scope, container.as_deref()) != agreed {
+                    return self.removal_failed(web_apps::CHANGED.into());
+                }
+                removal.scope = Some(scope);
+            }
+        }
+        let clears = matches!(removal.scope, Some(Scope::Domain(_) | Scope::Container(_)));
+        // Before the last window closes, so that the program stays.
+        self.removals.push(removal);
+        let closed = self.close_web_apps(|window| window.app.id == id);
+        let next = if clears {
+            Task::perform(
+                async {
+                    let _ = tokio::task::spawn_blocking(crate::startup::renderer_probe::wait).await;
+                },
+                move |()| Event::WebApp(WebAppEvent::Clear(id)),
+            )
+        } else {
+            self.uninstall(id)
+        };
+        Task::batch([closed, next])
+    }
+
+    fn uninstall(&self, id: String) -> Task<Event> {
+        let storage = self
+            .removals
+            .iter()
+            .find(|removal| removal.id == id)
+            .and_then(|removal| match removal.scope {
+                Some(Scope::Container(container)) => Some(crate::profiles::storage_name(container)),
+                _ => None,
+            });
+        let launcher = web_apps::launcher_id(&id);
+        Task::perform(
+            async move {
+                if let Some(storage) = storage {
+                    crate::webview_native::remove_profile_storage(storage).await?;
+                }
+                launcher::uninstall(&launcher).await
+            },
+            move |result| Event::WebApp(WebAppEvent::Removed(id, result)),
+        )
+    }
+
+    fn clear(&mut self, id: String) -> Task<Event> {
+        let Some(index) = self.removals.iter().position(|removal| removal.id == id) else {
+            return Task::none();
+        };
+        let container = self.removals[index].container;
+        let (mut app, _) = self.bare();
+        if !container.is_none_or(|id| app.browser.saved.containers.iter().any(|c| c.id == id)) {
+            // The container is gone, and what the app saved with it.
+            return self.uninstall(id);
+        }
+        if matches!(self.removals[index].scope, Some(Scope::Container(_))) {
+            for window in self.apps.values_mut().filter(|app| !app.browser.private) {
+                window.clear_page_copies(container);
+            }
+        }
+        let (job, receiver) = crate::native_jobs::Job::new();
+        let started = app.profile_for_container(container).and_then(|profile| {
+            let mut host = WebViewService::new();
+            host.profile = profile;
+            host.open_native();
+            host.hide_view();
+            let action = match self.removals[index].scope {
+                Some(Scope::Container(_)) => BrowserAction::ClearDataJob {
+                    data: enzui_webkit::page::WebsiteData::ALL,
+                    since: None,
+                    job,
+                },
+                _ => BrowserAction::RemoveSite {
+                    domain: self.removals[index].site.clone(),
+                    origin: self.removals[index].origin.clone(),
+                    job,
+                },
+            };
+            let (Some(native), Some(view)) = (&host.native, host.live_view) else {
+                return Err(host
+                    .native_error
+                    .take()
+                    .unwrap_or_else(|| "The web engine did not start.".into()));
+            };
+            native.browse(&host.router, view, action)?;
+            Ok(host)
+        });
+        match started {
+            Ok(host) => {
+                self.removals[index].host = Some(RefCell::new(host));
+                Task::perform(crate::native_jobs::receive(receiver), move |result| {
+                    Event::WebApp(WebAppEvent::Cleared(id, result.map(|_| ())))
+                })
+            }
+            Err(error) => self.web_app_event(WebAppEvent::Cleared(id, Err(error))),
+        }
+    }
+
+    /// Lets the engine work for a removal while no window does.
+    pub(super) fn pump_removals(&self) {
+        if self.removals.is_empty() {
+            return;
+        }
+        crate::webview_native::pump_main_thread();
+        for host in self
+            .removals
+            .iter()
+            .filter_map(|removal| removal.host.as_ref())
+        {
+            host.borrow_mut().ingest_native();
+        }
+    }
+
     pub(super) fn web_app_event(&mut self, event: WebAppEvent) -> Task<Event> {
         match event {
             WebAppEvent::Raise(target, response) => {
@@ -308,6 +501,80 @@ impl Windows {
                     .and_then(|response| self.activation.finish(response, Instant::now()).ok());
                 crate::instance::raise(target, context)
             }
+            WebAppEvent::Clear(id) => self.clear(id),
+            WebAppEvent::Cleared(id, result) => {
+                if let Some(removal) = self.removals.iter_mut().find(|removal| removal.id == id) {
+                    removal.host = None;
+                }
+                match result {
+                    Ok(()) => self.uninstall(id),
+                    Err(error) => self.web_app_event(WebAppEvent::Removed(id, Err(error))),
+                }
+            }
+            WebAppEvent::Removed(id, result) => self.removed(&id, result),
+        }
+    }
+
+    fn removed(&mut self, id: &str, result: Result<(), String>) -> Task<Event> {
+        let Some(index) = self.removals.iter().position(|removal| removal.id == id) else {
+            return Task::none();
+        };
+        let removal = self.removals.remove(index);
+        let result = result.and_then(|()| {
+            web_apps::edit(|apps| {
+                apps.retain(|app| app.id != id);
+                Ok(())
+            })
+        });
+        if let Err(error) = result {
+            let name = if removal.name.is_empty() {
+                "The web app"
+            } else {
+                &removal.name
+            };
+            return self.removal_failed(format!("{name} could not be removed: {error}"));
+        }
+        let mut closed = Task::none();
+        if let Some(Scope::Container(container)) = removal.scope {
+            closed = self.close_web_apps_in(container);
+            if let Some(app) = self.apps.values_mut().find(|app| !app.browser.private) {
+                app.forget_container(container);
+                self.sync_preferences();
+            } else {
+                self.bare().0.forget_container(container);
+            }
+        }
+        if let Some(id) = self.normal_window()
+            && let Some(app) = self.apps.get_mut(&id)
+            && !removal.name.is_empty()
+        {
+            app.browser
+                .toasts
+                .done(format!("{} was removed.", removal.name));
+        }
+        Task::batch([closed, self.leave()])
+    }
+
+    fn removal_failed(&mut self, error: String) -> Task<Event> {
+        if let Some(app) = self
+            .normal_window()
+            .or_else(|| self.apps.keys().next().copied())
+            .and_then(|id| self.apps.get_mut(&id))
+        {
+            app.browser.toasts.error("web-app", error);
+        } else {
+            *FAILURE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+        }
+        self.leave()
+    }
+
+    fn leave(&self) -> Task<Event> {
+        if self.finished() {
+            iced::exit()
+        } else {
+            Task::none()
         }
     }
 }

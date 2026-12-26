@@ -697,6 +697,7 @@ impl App {
                 crate::webview_native::BrowserAction::Evaluate { job, .. }
                 | crate::webview_native::BrowserAction::ExtensionCache { job, .. }
                 | crate::webview_native::BrowserAction::ClearDataJob { job, .. }
+                | crate::webview_native::BrowserAction::RemoveSite { job, .. }
                 | crate::webview_native::BrowserAction::Console { job, .. }
                 | crate::webview_native::BrowserAction::ExportPdf { job, .. }
                 | crate::webview_native::BrowserAction::ExportScreenshot { job }

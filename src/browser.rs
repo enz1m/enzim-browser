@@ -351,6 +351,7 @@ pub(crate) enum Panel {
     Theme,
     /// The question that installs a website as an app.
     WebAppInstall,
+    WebAppRemove,
     WebAppContainer,
     WebAppExtensions,
 }
@@ -592,6 +593,7 @@ pub(crate) struct Browser {
     /// A window without a tab strip: it saves the last normal window's tabs.
     pub(crate) borrows_session: bool,
     pub(crate) web_app_install: Option<web_apps_ui::Install>,
+    pub(crate) web_app_removal: Option<web_apps_ui::Removal>,
     pub(crate) extension_popup: extensions_ui::popup::Popup,
     pub(crate) video_tools: extensions_ui::youtube::Session,
     pub(crate) extension_menu: crate::extensions::menu::Offered,
@@ -863,6 +865,7 @@ impl Browser {
             web_app: None,
             borrows_session: false,
             web_app_install: None,
+            web_app_removal: None,
             extension_popup: Default::default(),
             video_tools: Default::default(),
             extension_menu: Default::default(),
@@ -1709,6 +1712,7 @@ impl App {
             }
             Dismiss => {
                 self.browser.web_app_install = None;
+                self.browser.web_app_removal = None;
                 self.browser.extension_popup.reset();
                 self.browser.date = None;
                 self.address_preparation_until = None;
@@ -4298,6 +4302,9 @@ impl App {
                     body =
                         body.push(self.settings_anchor(S::Extensions, self.extension_settings()));
                 }
+                if !self.browser.private && show(S::WebApps) {
+                    body = body.push(self.settings_anchor(S::WebApps, self.web_app_settings()));
+                }
                 if show(S::Assistant) {
                     body = body.push(
                         self.settings_anchor(S::Assistant, self.assistant_settings_section()),
@@ -5265,6 +5272,7 @@ impl App {
                 Panel::Cookies => Some(self.cookies_dialog()),
                 Panel::ContainerDelete => Some(self.container_editor(true)),
                 Panel::WebAppInstall => self.web_app_install_dialog(),
+                Panel::WebAppRemove => self.web_app_remove_dialog(),
                 Panel::Script
                 | Panel::StopDownloads
                 | Panel::SignIn

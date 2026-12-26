@@ -7,6 +7,7 @@ mod agent;
 #[cfg(feature = "center")]
 mod agent_functions;
 pub(crate) mod web_apps;
+pub(crate) use web_apps::removal_failure;
 
 /// The browser's functions, which the assistant also offers its model.
 #[cfg(feature = "center")]
@@ -44,6 +45,7 @@ pub(crate) struct Windows {
     chooser: Option<crate::browser_profile::Chooser>,
     instance: Option<crate::instance::Instance>,
     /// Web apps being removed; the program stays until they are.
+    removals: Vec<web_apps::Removal>,
     activation: enzui_core::activation::ActivationBroker,
     apps: BTreeMap<window::Id, App>,
     /// What each window allows its containers to reach locally; profiles
@@ -175,6 +177,7 @@ impl Windows {
                     retiring_notifications: 0,
                     chooser: Some(chooser),
                     instance: None,
+                    removals: Vec::new(),
                     activation: Default::default(),
                     apps: BTreeMap::new(),
                     local_claims: BTreeMap::new(),
@@ -197,6 +200,7 @@ impl Windows {
             retiring_notifications: 0,
             chooser: None,
             instance: crate::browser_profile::take_instance(),
+            removals: Vec::new(),
             activation: Default::default(),
             preferences: preferences(&app.browser.saved),
             local_copy_urls: std::collections::BTreeSet::new(),
@@ -221,6 +225,7 @@ impl Windows {
             retiring_notifications: 0,
             chooser: None,
             instance: crate::browser_profile::take_instance(),
+            removals: Vec::new(),
             activation: Default::default(),
             preferences: serde_json::Value::Null,
             local_copy_urls: std::collections::BTreeSet::new(),
@@ -665,11 +670,14 @@ impl Windows {
                 let launches = instance.drain();
                 Task::batch(launches.into_iter().map(|launch| self.launched(launch)))
             }
-            Event::NativeReady => Task::batch(self.apps.iter_mut().map(|(id, app)| {
-                let id = *id;
-                app.update(Message::WebViewNativeReady)
-                    .map(move |message| Event::App(id, message))
-            })),
+            Event::NativeReady => {
+                self.pump_removals();
+                Task::batch(self.apps.iter_mut().map(|(id, app)| {
+                    let id = *id;
+                    app.update(Message::WebViewNativeReady)
+                        .map(move |message| Event::App(id, message))
+                }))
+            }
             Event::A11y(wake) => {
                 let actions =
                     enzui_core::app_runtime::drain_accessibility_wake(wake).unwrap_or_default();
@@ -1190,6 +1198,7 @@ mod tests {
                 retiring_notifications: 0,
                 chooser: None,
                 instance: None,
+                removals: Vec::new(),
                 activation: Default::default(),
                 apps,
                 local_claims: BTreeMap::new(),
@@ -1321,6 +1330,7 @@ mod tests {
             retiring_notifications: 0,
             chooser: None,
             instance: None,
+            removals: Vec::new(),
             activation: Default::default(),
             preferences: serde_json::Value::Null,
             local_copy_urls: std::collections::BTreeSet::new(),

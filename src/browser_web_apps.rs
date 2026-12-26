@@ -33,6 +33,9 @@ pub(crate) enum WebAppCommand {
     Extension(String, bool),
     /// Back to the app's first page.
     Home,
+    RemoveAsk(String),
+    RemoveData(bool),
+    RemoveConfirm,
 }
 
 fn w(command: WebAppCommand) -> Message {
@@ -47,7 +50,14 @@ pub(crate) enum Out {
         url: Option<String>,
     },
     /// A tab in a normal window.
-    Visit { url: String, container: Option<u64> },
+    Visit {
+        url: String,
+        container: Option<u64>,
+    },
+    Remove {
+        id: String,
+        delete: Option<String>,
+    },
 }
 
 /// The web app a window belongs to. While it does, `Saved` holds the app's own
@@ -115,6 +125,14 @@ pub(crate) fn keep_downloads(downloads: Vec<crate::downloads::Archive>) {
         .get_or_insert_with(KeptTabs::default)
         .downloads
         .extend(downloads);
+}
+
+/// The containers the tabs of the last normal window are in.
+pub(crate) fn kept_containers() -> std::collections::BTreeSet<u64> {
+    kept()
+        .iter()
+        .flat_map(|kept| kept.tabs.iter().filter_map(|tab| tab.container))
+        .collect()
 }
 
 /// The local files the tabs of the last normal window may need again.
@@ -225,6 +243,16 @@ pub(crate) struct Install {
     place: usize,
     busy: bool,
     error: String,
+}
+
+/// The question that removes an app.
+pub(crate) struct Removal {
+    id: String,
+    name: String,
+    sentence: String,
+    /// What the sentence stands for.
+    agreed: String,
+    delete: bool,
 }
 
 /// Commands an app's window has no use for: it has one page, no tabs and none
@@ -651,6 +679,27 @@ impl App {
                     return self.update(Message::BrowserGo);
                 }
             }
+            WebAppCommand::RemoveAsk(id) => match self.removal_question(&id) {
+                Ok(question) => {
+                    self.browser.web_app_removal = Some(question);
+                    self.browser.panel = Panel::WebAppRemove;
+                }
+                Err(error) => self.browser.toasts.error("web-app", error),
+            },
+            WebAppCommand::RemoveData(delete) => {
+                if let Some(question) = &mut self.browser.web_app_removal {
+                    question.delete = delete;
+                }
+            }
+            WebAppCommand::RemoveConfirm => {
+                if let Some(question) = self.browser.web_app_removal.take() {
+                    self.web_app_out.push(Out::Remove {
+                        id: question.id,
+                        delete: question.delete.then_some(question.agreed),
+                    });
+                }
+                self.browser.panel = Panel::None;
+            }
         }
         Task::none()
     }
@@ -685,6 +734,40 @@ impl App {
         if permissions {
             self.apply_container_permissions(container);
         }
+    }
+
+    fn removal_question(&self, id: &str) -> Result<Removal, String> {
+        let apps = web_apps::load()?;
+        let app = apps
+            .iter()
+            .find(|app| app.id == id)
+            .ok_or("This web app is no longer installed.")?;
+        let mut tabs = kept_containers();
+        tabs.extend(
+            self.browser
+                .saved
+                .tabs
+                .iter()
+                .filter_map(|tab| tab.container),
+        );
+        let scope = web_apps::scope(app, &apps, &tabs);
+        let container = self.container_name(app.container);
+        Ok(Removal {
+            id: app.id.clone(),
+            name: app.name.clone(),
+            sentence: web_apps::sentence(app, &scope, container),
+            agreed: web_apps::agreed(app, &scope, container),
+            delete: false,
+        })
+    }
+
+    fn container_name(&self, id: Option<u64>) -> Option<&str> {
+        self.browser
+            .saved
+            .containers
+            .iter()
+            .find(|entry| Some(entry.id) == id)
+            .map(|entry| entry.name.as_str())
     }
 
     fn question_frame<'a>(&self, body: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
@@ -799,6 +882,87 @@ impl App {
             .spacing(8),
         );
         Some(self.question_frame(body))
+    }
+
+    pub(super) fn web_app_remove_dialog(&self) -> Option<Element<'_, Message>> {
+        let question = self.browser.web_app_removal.as_ref()?;
+        Some(
+            self.question_frame(
+                column![
+                    text(format!("Remove {}?", question.name)).size(ui_px(16.0)),
+                    column![
+                        enz_preferences_row("Keep app data")
+                            .radio(!question.delete, w(WebAppCommand::RemoveData(false)))
+                            .into_element(),
+                        enz_preferences_row("Delete app data")
+                            .subtitle(question.sentence.clone())
+                            .subtitle_wrap(true)
+                            .radio(question.delete, w(WebAppCommand::RemoveData(true)))
+                            .into_element(),
+                    ]
+                    .spacing(4),
+                    row![
+                        Space::new().width(Length::Fill),
+                        enz_button("Cancel", c(Command::Dismiss))
+                            .kind(ButtonKind::Quiet)
+                            .size(ButtonSize::Md)
+                            .into_element(),
+                        enzui_widgets::keyboard_capture::keyboard_precapture(
+                            enz_button("Remove", w(WebAppCommand::RemoveConfirm))
+                                .kind(ButtonKind::Destructive)
+                                .size(ButtonSize::Md)
+                                .into_element(),
+                            // Enter never deletes, not even on the button.
+                            |key, _| {
+                                *key == iced::keyboard::Key::Named(
+                                    iced::keyboard::key::Named::Enter,
+                                )
+                            },
+                        ),
+                    ]
+                    .spacing(8),
+                ]
+                .spacing(18),
+            ),
+        )
+    }
+
+    /// The apps of this profile, for the Settings page.
+    pub(super) fn web_app_settings(&self) -> Element<'_, Message> {
+        let mut rows = column![];
+        let mut any = false;
+        for app in web_apps::listed()
+            .iter()
+            .filter(|app| app.profile == crate::browser_profile::id())
+        {
+            any = true;
+            let place = self
+                .container_name(app.container)
+                .map_or_else(|| app.host(), |name| format!("{} · {name}", app.host()));
+            let remove = enz_button("Remove…", w(WebAppCommand::RemoveAsk(app.id.clone())))
+                .kind(ButtonKind::Quiet)
+                .size(ButtonSize::Md)
+                .into_element();
+            rows = rows.push(
+                enz_preferences_row(app.name.clone())
+                    .icon("app-window")
+                    .subtitle(place)
+                    .suffix(remove)
+                    .into_element(),
+            );
+        }
+        if !any {
+            rows = rows.push(
+                enz_preferences_row("Install a site as an app")
+                    .icon("app-window")
+                    .subtitle("Use the install button in the address bar, or the menu.")
+                    .into_element(),
+            );
+        }
+        section(
+            settings_search::Section::WebApps.title(),
+            self.settings_row(settings_search::Section::WebApps, "Web apps", rows.into()),
+        )
     }
 
     fn container_choices(&self) -> Element<'_, Message> {

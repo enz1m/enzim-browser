@@ -154,6 +154,13 @@ pub(crate) enum BrowserAction {
     IsolatedScript(String),
     Stop,
     ClearData(enzui_webkit::page::WebsiteData),
+    /// Deletes what one domain keeps in the profile, sign-ins included.
+    RemoveSite {
+        domain: String,
+        /// The address of the page it is about.
+        origin: String,
+        job: crate::native_jobs::Job,
+    },
     ExtensionCache {
         origin: String,
         clear: bool,
@@ -5363,6 +5370,10 @@ mod real {
                             super::BrowserAction::ClearDataJob { data, since, job } => {
                                 let id = worker.session.clear_website_data(data, since);
                                 worker.jobs.insert(id, job);
+                                Ok(())
+                            }
+                            super::BrowserAction::RemoveSite { domain, origin, job } => {
+                                worker.remove_site(domain, origin, job);
                                 Ok(())
                             }
                             super::BrowserAction::ClearData(data) => {

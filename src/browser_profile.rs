@@ -64,6 +64,14 @@ impl Paths {
 pub(crate) fn config_root() -> PathBuf {
     home("XDG_CONFIG_HOME", ".config").join("enzim-browser")
 }
+pub(crate) fn config_of(id: &str) -> Result<PathBuf, String> {
+    Paths::for_entry(&Entry {
+        id: id.into(),
+        name: String::new(),
+    })
+    .map(|paths| paths.config)
+}
+
 fn home(variable: &str, fallback: &str) -> PathBuf {
     std::env::var_os(variable).map_or_else(
         || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback),
