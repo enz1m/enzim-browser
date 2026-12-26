@@ -32,8 +32,12 @@ impl Container {
     }
 
     pub(crate) fn storage_name(&self) -> String {
-        format!("container-{:016x}", self.id)
+        storage_name(self.id)
     }
+}
+
+pub(crate) fn storage_name(id: u64) -> String {
+    format!("container-{id:016x}")
 }
 
 pub(crate) fn defaults() -> Vec<Container> {

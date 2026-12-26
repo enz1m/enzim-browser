@@ -361,6 +361,9 @@ impl App {
     /// restored tab does. Staying put also keeps the hovered link, so the
     /// next middle-click on it opens in the background too.
     fn visit_background(&mut self, url: String) {
+        if self.opens_outside(&url) {
+            return;
+        }
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
         let index = self.browser.saved.tabs.len();
         let key = next_tab_key();

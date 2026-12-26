@@ -511,6 +511,21 @@ impl Registry {
         &self.plan
     }
 
+    /// This list as a web app sees it: of the extensions that are on, only
+    /// those switched on in the app.
+    pub(crate) fn for_web_app(&self, on: &[String]) -> Self {
+        let mut entries = self.entries.as_ref().clone();
+        for entry in &mut entries {
+            entry.enabled &= on.contains(&entry.manifest.id);
+            entry.pinned = false;
+        }
+        let Ok(mut plan) = Plan::compile(&entries) else {
+            return Self::default();
+        };
+        plan.web_app = true;
+        Self::snapshot(entries, Arc::new(plan)).unwrap_or_default()
+    }
+
     pub(crate) fn update_candidate(&self, m: &Manifest) -> Result<Option<&Manifest>, String> {
         let Some(old) = self.entries.iter().find(|e| e.manifest.id == m.id) else {
             return Ok(None);
@@ -633,6 +648,8 @@ pub(crate) struct Injection {
 // Shared by all ordinary tabs until an install, removal or permission change.
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
+    /// For a web app's windows, whose container may be any.
+    web_app: bool,
     pub(crate) inline_video: bool,
     pub(crate) context_tools: bool,
     pub(crate) injections: Vec<Injection>,
@@ -647,6 +664,11 @@ fn https_prefix(host: &str) -> String {
 }
 
 impl Plan {
+    /// Normal tabs in a container have no extensions; a web app has the ones
+    /// switched on in it.
+    pub(crate) fn applies_to(&self, profile: &enzui_webkit::web::WebProfile) -> bool {
+        self.web_app || *profile == enzui_webkit::web::WebProfile::shared()
+    }
     pub(crate) fn has_page_policy(&self) -> bool {
         !self.injections.is_empty() || self.network.is_some() || !self.tools.is_empty()
     }

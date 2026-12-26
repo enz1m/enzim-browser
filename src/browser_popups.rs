@@ -18,6 +18,8 @@ pub(crate) struct PopupWindow {
     pub(crate) popup: u64,
     /// The size of page area the page asked for, in CSS pixels.
     pub(crate) size: Option<(u32, u32)>,
+    /// Asked for as a popup, which stays above its opener.
+    pub(crate) small: bool,
 }
 
 /// The window size for `page` (the page area asked for): the page area plus
@@ -39,6 +41,22 @@ const POPUP_INITIAL_URL: &str = "about:blank";
 /// The height of a popup window's bar.
 pub(crate) const POPUP_BAR_HEIGHT: f32 = 44.0;
 
+/// The part of `url` that says whose page it is.
+pub(super) fn site_address(url: &str) -> String {
+    url::Url::parse(url).ok().map_or_else(
+        || POPUP_INITIAL_URL.to_owned(),
+        |parsed| {
+            if parsed.origin().is_tuple() {
+                parsed.origin().ascii_serialization()
+            } else if parsed.as_str() == POPUP_INITIAL_URL {
+                POPUP_INITIAL_URL.to_owned()
+            } else {
+                format!("{}:", parsed.scheme())
+            }
+        },
+    )
+}
+
 impl App {
     /// The page of tab `opener` opened a window, which that tab's worker
     /// keeps under `popup`.
@@ -54,14 +72,16 @@ impl App {
             return;
         };
         let features = crate::webview_native::take_popup_features(popup);
+        let small = features.is_some_and(|features| features.popup);
+        if !small && self.popup_leaves_app(&url) {
+            return;
+        }
         // Until its first navigation commits, the window shows a blank document
         // its opener can write to, so it is not yet `url`.
         let shown = String::from(POPUP_INITIAL_URL);
         // A popup window has no tabs to put another in: what it opens is a
         // popup window too.
-        if (features.is_some_and(|features| features.popup) || self.popup_window)
-            && self.popup_out.is_none()
-        {
+        if (small || self.popup_window) && self.popup_out.is_none() {
             self.popup_out = Some(PopupWindow {
                 tab: TabInfo {
                     local_documents: Vec::new(),
@@ -76,11 +96,17 @@ impl App {
                 },
                 target: url,
                 popup,
-                size: features.and_then(|features| features.size),
+                size: if small || self.browser.web_app.is_none() {
+                    features.and_then(|features| features.size)
+                } else {
+                    Some(web_apps_ui::PAGE)
+                },
+                small: small || self.browser.web_app.is_none(),
             });
             return;
         }
-        let live: std::collections::BTreeSet<u64> = tabs.iter().map(|tab| tab.key).collect();
+        let live: std::collections::BTreeSet<u64> =
+            self.browser.saved.tabs.iter().map(|tab| tab.key).collect();
         self.browser
             .popup_openers
             .retain(|tab, _| live.contains(tab));
@@ -117,6 +143,7 @@ impl App {
             tab, target, popup, ..
         } = window;
         self.popup_window = true;
+        self.browser.borrows_session = true;
         self.browser.library = None;
         self.browser.saved.tabs = vec![tab];
         self.browser.sleeping = vec![None];
@@ -134,19 +161,7 @@ impl App {
     }
 
     pub(super) fn popup_site_address(&self) -> String {
-        let url = &self.browser.saved.tabs[self.browser.saved.active].url;
-        url::Url::parse(url).ok().map_or_else(
-            || POPUP_INITIAL_URL.to_owned(),
-            |parsed| {
-                if parsed.origin().is_tuple() {
-                    parsed.origin().ascii_serialization()
-                } else if parsed.as_str() == POPUP_INITIAL_URL {
-                    POPUP_INITIAL_URL.to_owned()
-                } else {
-                    format!("{}:", parsed.scheme())
-                }
-            },
-        )
+        site_address(&self.browser.saved.tabs[self.browser.saved.active].url)
     }
 
     /// The bar of a popup window: who the page is from, where it is, and the
@@ -209,7 +224,13 @@ impl App {
             return task;
         }
         // A popup window holds only the window the page opened.
-        if self.sign_in_root {
+        if self.sign_in_root
+            || self
+                .browser
+                .web_app
+                .as_ref()
+                .is_some_and(|window| window.root)
+        {
             return Task::none();
         }
         if self.popup_window && self.browser.saved.tabs.iter().any(|tab| tab.key == key) {

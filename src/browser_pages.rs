@@ -155,7 +155,7 @@ impl App {
             .map(|entry| {
                 if matches!(
                     entry.id().as_str(),
-                    "find" | "save" | "print" | "screenshot" | "devtools"
+                    "find" | "save" | "print" | "screenshot" | "devtools" | "web-app"
                 ) {
                     entry.enabled(enabled)
                 } else {

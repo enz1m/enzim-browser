@@ -102,6 +102,9 @@ pub(crate) mod print;
 use print::PrintCommand;
 #[path = "browser_leaving.rs"]
 mod leaving;
+#[path = "browser_web_apps.rs"]
+pub(crate) mod web_apps_ui;
+use web_apps_ui::WebAppCommand;
 #[path = "browser_prompts.rs"]
 pub(crate) mod prompts;
 use prompts::PromptCommand;
@@ -170,6 +173,7 @@ pub(crate) enum Command {
     Privacy(PrivacyCommand),
     Container(ContainerCommand),
     Import(ImportCommand),
+    WebApp(WebAppCommand),
     OpenLocal,
     /// The interstitial's "Don't ask again for local network addresses",
     /// applied when the person opens the address.
@@ -345,6 +349,10 @@ pub(crate) enum Panel {
     Passkey,
     /// The Appearance popup.
     Theme,
+    /// The question that installs a website as an app.
+    WebAppInstall,
+    WebAppContainer,
+    WebAppExtensions,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub(crate) enum Layout {
@@ -579,6 +587,11 @@ impl Default for Saved {
     }
 }
 pub(crate) struct Browser {
+    /// Set in the windows of a website installed as an app.
+    pub(crate) web_app: Option<Box<web_apps_ui::AppWindow>>,
+    /// A window without a tab strip: it saves the last normal window's tabs.
+    pub(crate) borrows_session: bool,
+    pub(crate) web_app_install: Option<web_apps_ui::Install>,
     pub(crate) extension_popup: extensions_ui::popup::Popup,
     pub(crate) video_tools: extensions_ui::youtube::Session,
     pub(crate) extension_menu: crate::extensions::menu::Offered,
@@ -782,6 +795,9 @@ impl Browser {
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
         let first_window = crate::downloads::note_unsaved(&saved.downloads);
+        if !private && !cfg!(test) {
+            web_apps_ui::note_first_tabs(&saved);
+        }
         crate::startup::apply(&mut saved, private);
         saved.assistant.migrate();
         crate::webview_native::set_memory_mode(saved.memory_mode);
@@ -844,6 +860,9 @@ impl Browser {
             .map(|tab| (tab.key, tab.url.clone()))
             .collect();
         Self {
+            web_app: None,
+            borrows_session: false,
+            web_app_install: None,
             extension_popup: Default::default(),
             video_tools: Default::default(),
             extension_menu: Default::default(),
@@ -994,16 +1013,29 @@ impl Browser {
         if self.private || !self.history_ready {
             return;
         }
-        if let Err(error) =
-            crate::browser_profile::session().save(&state_path(), self.session_snapshot())
-        {
+        self.save_web_app_permissions();
+        let mut snapshot = self.session_snapshot();
+        if self.borrows_session {
+            web_apps_ui::restore_tabs(&mut snapshot);
+        } else {
+            web_apps_ui::note_tabs(&snapshot);
+            crate::web_apps::share_containers(
+                &snapshot
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| tab.container)
+                    .collect(),
+                None,
+            );
+        }
+        if let Err(error) = crate::browser_profile::session().save(&state_path(), snapshot) {
             self.session_save_error(&error.to_string());
         }
     }
 
     fn session_snapshot(&self) -> Saved {
         // History is stored in SQLite, not in the session file.
-        let source = &self.saved;
+        let source = self.shared_saved();
         let mut saved = Saved {
             tabs: source.tabs.clone(),
             active: source.active,
@@ -1099,6 +1131,9 @@ impl App {
             if !crate::sign_in_window::allows(&cmd) {
                 return Task::none();
             }
+        }
+        if let Some(task) = self.web_app_gate(&cmd) {
+            return task;
         }
         if self.browser.library.is_some()
             && matches!(
@@ -1252,6 +1287,7 @@ impl App {
             Privacy(command) => return self.privacy_command(command),
             Container(command) => return self.container_command(command),
             Import(command) => return self.import_command(command),
+            WebApp(command) => return self.web_app_command(command),
             ChooseProfile => {
                 if let Err(error) = crate::browser_profile::open_chooser() {
                     self.browser.toasts.error("profiles", error);
@@ -1672,6 +1708,7 @@ impl App {
                 self.browser.address_suggestion_highlight = None;
             }
             Dismiss => {
+                self.browser.web_app_install = None;
                 self.browser.extension_popup.reset();
                 self.browser.date = None;
                 self.address_preparation_until = None;
@@ -2385,6 +2422,9 @@ impl App {
         self.new_tab_in_container(url, container);
     }
     fn new_tab_in_container(&mut self, url: String, container: Option<u64>) {
+        if self.opens_outside(&url) {
+            return;
+        }
         if !self.browser.private {
             // Of several files opened at once, only the last loads now.
             crate::app::keep_lent_document(&url, self.browser.local_copy_urls());
@@ -2821,6 +2861,7 @@ impl App {
         let mut fullscreen_changes = Vec::new();
         let mut external_link = None;
         let mut store_link = None;
+        let mut web_app_offers = Vec::new();
         let events = std::mem::take(&mut service.page_events);
         for ev in events {
             use enzui_webkit::page::PageEvent;
@@ -2893,6 +2934,11 @@ impl App {
                     if let Some(icon) = self.browser.favicons.receive(&current.url, &json) {
                         current.favicon = Some(icon);
                     }
+                }
+                PageEvent::ScriptMessage { handler, json }
+                    if handler == crate::web_apps::manifest::HANDLER =>
+                {
+                    web_app_offers.push(json);
                 }
                 PageEvent::OptionMenu(options) => {
                     self.browser.option_highlight = prompts::list_start(&options);
@@ -3093,6 +3139,10 @@ impl App {
                     if self.browser.temporary_sign_in {
                         page_menu::keep_sign_in_entries(&mut items);
                     }
+                    if self.browser.web_app.is_some() {
+                        web_apps_ui::keep_app_entries(&mut items);
+                        page_menu::drop_doubled_dividers(&mut items);
+                    }
                     self.browser.extension_menu.begin();
                     if !self.browser.private
                         && !self.popup_window
@@ -3242,6 +3292,9 @@ impl App {
         }
         for (key, sounding) in sounds {
             self.tab_sounds(key, sounding);
+        }
+        for json in web_app_offers {
+            self.install_offer(&json);
         }
         self.follow_site_zoom();
         if let Some(request) = store_link {
@@ -3550,6 +3603,13 @@ fn menu_commands() -> Vec<(
             Export(ExportCommand::Open),
         ),
         (
+            "web-app",
+            "Install as an app…",
+            "monitor-down",
+            "",
+            WebApp(WebAppCommand::Install),
+        ),
+        (
             "import",
             "Import browser data…",
             "download",
@@ -3765,6 +3825,7 @@ fn command_icon(command: &Command) -> &'static str {
     match command {
         New => "plus",
         NewWindow => "app-window",
+        WebApp(_) => "monitor-down",
         NewPrivateWindow => "venetian-mask",
         Container(_) => "container",
         Reopen => "rotate-ccw",
@@ -4395,6 +4456,9 @@ impl App {
             Panel::Downloads => {
                 return self.downloads_panel();
             }
+            Panel::WebAppContainer | Panel::WebAppExtensions => {
+                body = body.push(self.web_app_panel(panel));
+            }
             Panel::Shields => {
                 body = body.push(self.shields_panel());
             }
@@ -4639,8 +4703,9 @@ impl App {
         // row of their own.
         let immersive = self.immersive();
         let control = enzui_widgets::window_controls::default_control_size();
-        // The eleven buttons of the top bar with their gaps and its padding.
-        let buttons = 11.0 * control + 64.0;
+        // The buttons of the top bar with their gaps and its padding.
+        let installable = self.installable();
+        let buttons = if installable { 12.0 } else { 11.0 } * control + 64.0;
         // Large text leaves no room for all of them in a narrow window: the
         // tools get a row of their own there too, and the window controls
         // stay in reach.
@@ -4675,7 +4740,16 @@ impl App {
             }
         };
         let site_tools = || -> Vec<Element<'_, Message>> {
-            vec![
+            let install = installable.then(|| {
+                enzui_widgets::toolbar_icon::enz_toolbar_icon(
+                    "monitor-down",
+                    c(Command::WebApp(WebAppCommand::Install)),
+                )
+                .aria_label("Install as an app")
+                .tooltip("Install as an app")
+                .into_element()
+            });
+            let tools = vec![
                 enzui_widgets::toolbar_icon::enz_toolbar_icon("copy", c(Command::CopyUrl))
                     .aria_label("Copy page URL")
                     .tooltip("")
@@ -4693,7 +4767,8 @@ impl App {
                 },
                 self.pop("Privacy", Panel::Shields),
                 self.pop("Site permissions", Panel::Permissions),
-            ]
+            ];
+            install.into_iter().chain(tools).collect()
         };
         let address = enzui_widgets::text_field::enz_text_field(
             "",
@@ -4930,7 +5005,9 @@ impl App {
             .show_maximize(true, c(Command::Maximize), false)
             .into_element();
         let mut immersive_parts = None;
-        let toolbar: Element<'_, Message> = if self.popup_window {
+        let toolbar: Element<'_, Message> = if self.browser.web_app.is_some() {
+            self.web_app_bar()
+        } else if self.popup_window {
             self.popup_bar()
         } else if immersive {
             immersive_parts = Some(immersive::Toolbar {
@@ -5107,7 +5184,11 @@ impl App {
                         if self.popup_window {
                             container(toolbar)
                                 .padding([0, 10])
-                                .height(popups::POPUP_BAR_HEIGHT)
+                                .height(if self.browser.web_app.is_some() {
+                                    self.web_app_bar_height()
+                                } else {
+                                    popups::POPUP_BAR_HEIGHT
+                                })
                                 .align_y(iced::Alignment::Center)
                         } else if metrics.toolbar == crate::appearance::TOOLBAR.2 {
                             container(toolbar).padding([8, 10])
@@ -5183,6 +5264,7 @@ impl App {
                 Panel::CookieClear => Some(self.cookie_clear_dialog()),
                 Panel::Cookies => Some(self.cookies_dialog()),
                 Panel::ContainerDelete => Some(self.container_editor(true)),
+                Panel::WebAppInstall => self.web_app_install_dialog(),
                 Panel::Script
                 | Panel::StopDownloads
                 | Panel::SignIn

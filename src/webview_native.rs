@@ -2301,6 +2301,11 @@ mod real {
             let _ = session.register_message_handler("enzimTabEdits", &edit_world);
             let _ = session.register_message_handler("enzimExternalLink", &edit_world);
             let _ = session.register_message_handler("enzimDateField", &edit_world);
+            // Where `BrowserAction::IsolatedScript` runs.
+            let _ = session.register_message_handler(
+                crate::web_apps::manifest::HANDLER,
+                &enzui_webkit::page::ScriptWorld::Isolated("enzim-developer-tools".into()),
+            );
             for source in [
                 include_str!("tab_edits.js"),
                 include_str!("external_links.js"),
@@ -4889,7 +4894,7 @@ mod real {
                         } => {
                             // Do not wake a discarded tab just to change its policy.
                             self.worker.extensions =
-                                extensions.filter(|_| self.worker.profile == WebProfile::shared());
+                                extensions.filter(|plan| plan.applies_to(&self.worker.profile));
                             job.complete(Ok(crate::native_jobs::Payload::Json(
                                 serde_json::Value::Null,
                             )));

@@ -1,0 +1,1106 @@
+//! Websites as apps: the question that installs one, and what the window of an
+//! installed one shows and allows.
+
+use super::*;
+use crate::site_permissions::Choice;
+use crate::web_apps::{self, WebApp, manifest};
+use enzui_theme::text_scale::ui_px;
+use enzui_widgets::button::{ButtonKind, ButtonSize, enz_button};
+use enzui_widgets::preferences_row::enz_preferences_row;
+use iced::widget::{Space, column, container, row, text};
+
+/// The page area of a new app window, in CSS pixels.
+pub(crate) const PAGE: (u32, u32) = (1180, 760);
+const ICON_ROW: f32 = 4.0;
+
+#[derive(Debug, Clone)]
+pub(crate) enum WebAppCommand {
+    /// Asks how to install the page on show. Only a control of the browser
+    /// sends this, never a page.
+    Install,
+    Name(String),
+    Place(usize),
+    Confirm,
+    Installed(
+        Box<WebApp>,
+        Option<crate::profiles::Container>,
+        Result<bool, String>,
+    ),
+    /// Another window of this app, in a container or in none.
+    OpenIn(Option<u64>),
+    /// The place in the list of containers it opens in from now on.
+    Default(usize),
+    Extension(String, bool),
+    /// Back to the app's first page.
+    Home,
+}
+
+fn w(command: WebAppCommand) -> Message {
+    c(Command::WebApp(command))
+}
+
+/// What a window asks the others for.
+pub(crate) enum Out {
+    Open {
+        app: Box<WebApp>,
+        container: Option<u64>,
+        url: Option<String>,
+    },
+    /// A tab in a normal window.
+    Visit { url: String, container: Option<u64> },
+}
+
+/// The web app a window belongs to. While it does, `Saved` holds the app's own
+/// permissions and extensions; the browser's are kept here.
+pub(crate) struct AppWindow {
+    pub(crate) app: WebApp,
+    pub(crate) container: Option<u64>,
+    /// Not a window its page opened, such as a sign-in.
+    pub(crate) root: bool,
+    /// The app's settings changed here, and its other windows have the old.
+    pub(crate) changed: bool,
+    shared_permissions: Vec<Choice>,
+    shared_extensions: crate::extensions::Registry,
+}
+
+/// The tabs of the last normal window. Windows without a tab strip save the
+/// session too, and must leave these as they are.
+#[derive(Clone, Default)]
+struct KeptTabs {
+    tabs: Vec<TabInfo>,
+    active: usize,
+    groups: Vec<Group>,
+    tab_order: Vec<TabStripEntry>,
+    delegated_tabs: std::collections::BTreeSet<u64>,
+    downloads: Vec<crate::downloads::Archive>,
+}
+static KEPT: std::sync::Mutex<Option<KeptTabs>> = std::sync::Mutex::new(None);
+
+fn kept() -> std::sync::MutexGuard<'static, Option<KeptTabs>> {
+    KEPT.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Notes the tabs read from disk, unless a normal window already did.
+pub(super) fn note_first_tabs(saved: &Saved) {
+    if kept().is_none() {
+        note_tabs(saved);
+    }
+}
+
+pub(crate) fn note_tabs(saved: &Saved) {
+    *kept() = Some(KeptTabs {
+        tabs: saved.tabs.clone(),
+        active: saved.active,
+        groups: saved.groups.clone(),
+        tab_order: saved.tab_order.clone(),
+        delegated_tabs: saved.delegated_tabs.clone(),
+        downloads: saved.downloads.clone(),
+    });
+}
+
+pub(super) fn restore_tabs(saved: &mut Saved) {
+    let tabs = kept().clone().unwrap_or_default();
+    saved.tabs = tabs.tabs;
+    saved.active = tabs.active;
+    saved.groups = tabs.groups;
+    saved.tab_order = tabs.tab_order;
+    saved.delegated_tabs = tabs.delegated_tabs;
+    saved.downloads = tabs.downloads;
+}
+
+/// Lists downloads of an app's window with those of the last normal window.
+pub(crate) fn keep_downloads(downloads: Vec<crate::downloads::Archive>) {
+    kept()
+        .get_or_insert_with(KeptTabs::default)
+        .downloads
+        .extend(downloads);
+}
+
+/// The local files the tabs of the last normal window may need again.
+pub(crate) fn kept_local_copy_urls() -> Vec<String> {
+    kept()
+        .iter()
+        .flat_map(|kept| kept.tabs.iter().flat_map(TabInfo::local_copy_urls))
+        .cloned()
+        .collect()
+}
+
+impl Browser {
+    pub(crate) fn become_web_app(&mut self, app: WebApp, container: Option<u64>, root: bool) {
+        self.borrows_session = true;
+        self.web_app = Some(Box::new(AppWindow {
+            app,
+            container,
+            root,
+            changed: false,
+            shared_permissions: Vec::new(),
+            shared_extensions: Default::default(),
+        }));
+        self.overlay_web_app();
+    }
+
+    /// Takes over what the list of apps says now, before the overlay.
+    pub(crate) fn reread_web_app(&mut self) {
+        if let Some(window) = &mut self.web_app
+            && let Some(app) = web_apps::listed()
+                .iter()
+                .find(|app| app.id == window.app.id)
+        {
+            window.app = app.clone();
+        }
+    }
+
+    /// Takes the browser's permissions and extensions out of `saved`, where
+    /// they were just put, and puts the app's own there.
+    pub(crate) fn overlay_web_app(&mut self) {
+        let Some(window) = &mut self.web_app else {
+            return;
+        };
+        let own = self.saved.extensions.for_web_app(&window.app.extensions);
+        window.shared_extensions = std::mem::replace(&mut self.saved.extensions, own);
+        window.shared_permissions = std::mem::replace(
+            &mut self.saved.site_permissions,
+            window.app.permissions.clone(),
+        );
+    }
+
+    /// The settings all windows share, without what only this app has.
+    pub(crate) fn shared_saved(&self) -> std::borrow::Cow<'_, Saved> {
+        let Some(window) = &self.web_app else {
+            return std::borrow::Cow::Borrowed(&self.saved);
+        };
+        let mut saved = self.saved.clone();
+        saved.extensions.clone_from(&window.shared_extensions);
+        saved
+            .site_permissions
+            .clone_from(&window.shared_permissions);
+        std::borrow::Cow::Owned(saved)
+    }
+
+    /// Takes over settings of the app that changed in the list of apps.
+    pub(crate) fn web_app_changed(&mut self, app: &WebApp) {
+        let Some(window) = &mut self.web_app else {
+            return;
+        };
+        self.saved.extensions.clone_from(&window.shared_extensions);
+        self.saved
+            .site_permissions
+            .clone_from(&window.shared_permissions);
+        window.app = app.clone();
+        self.overlay_web_app();
+    }
+
+    pub(super) fn save_web_app_permissions(&mut self) {
+        let Some(window) = &mut self.web_app else {
+            return;
+        };
+        if window.app.permissions == self.saved.site_permissions {
+            return;
+        }
+        let permissions = self.saved.site_permissions.clone();
+        match web_apps::update(&window.app.id, |app| {
+            app.permissions.clone_from(&permissions);
+        }) {
+            Ok(app) => {
+                window.app = app;
+                window.changed = true;
+            }
+            Err(error) => self.toasts.error("web-app", error),
+        }
+    }
+}
+
+/// The question that installs the page on show as an app.
+pub(crate) struct Install {
+    address: String,
+    name: String,
+    named: bool,
+    /// The site has an icon the browser already shows.
+    known: bool,
+    start_url: String,
+    icon: String,
+    picture: Option<iced::widget::image::Handle>,
+    parts: String,
+    place: usize,
+    busy: bool,
+    error: String,
+}
+
+/// Commands an app's window has no use for: it has one page, no tabs and none
+/// of the browser's own pages.
+fn allows(command: &Command) -> bool {
+    use Command as C;
+    match command {
+        C::New
+        | C::NewWindow
+        | C::NewPrivateWindow
+        | C::Cycle(_)
+        | C::ToggleTabs
+        | C::Immersive(_)
+        | C::DropTabs(_)
+        | C::DropVisibleTabs(..)
+        | C::TopTabsMenu
+        | C::StartGo
+        | C::Layout(_)
+        | C::Right(_)
+        | C::Bookmark
+        | C::Bookmarks(_)
+        | C::Reopen
+        | C::Duplicate(_)
+        | C::Pin(_)
+        | C::Close(_)
+        | C::AskClose(_)
+        | C::Group(_)
+        | C::NewGroup
+        | C::AssignGroup(..)
+        | C::CloseGroup(_)
+        | C::RemoveGroup(_)
+        | C::Ungroup(_)
+        | C::ChooseProfile
+        | C::Import(_)
+        | C::Settings(_)
+        | C::Container(_)
+        | C::FilesDropped(_)
+        | C::TabContext(..)
+        | C::ChromeContext(_)
+        | C::GroupContext(..) => false,
+        C::Extension(command) => {
+            matches!(command, extensions_ui::ExtensionCommand::Refreshed(_))
+        }
+        C::Action(command) => !matches!(
+            command,
+            ActionCommand::SelectNth(_)
+                | ActionCommand::MoveToWindow(_)
+                | ActionCommand::CloseOthers(_)
+                | ActionCommand::CloseAfter(_)
+                | ActionCommand::ViewSource
+                | ActionCommand::Reader
+        ),
+        C::Panel(panel) => !matches!(
+            panel,
+            Panel::New
+                | Panel::Settings
+                | Panel::History
+                | Panel::Bookmarks
+                | Panel::BookmarkEdit
+                | Panel::Extensions
+                | Panel::Shields
+                | Panel::Theme
+                | Panel::Cookies
+                | Panel::Group(_)
+        ),
+        _ => true,
+    }
+}
+
+/// The entries of a page's menu that make sense without tabs.
+pub(super) fn keep_app_entries(
+    items: &mut Vec<enzui_widgets::context_menu_host::ContextMenuItem<Command>>,
+) {
+    use enzui_widgets::context_menu_host::ContextMenuItem as I;
+    items.retain_mut(|item| match item {
+        I::Command { command, label, .. } => {
+            if matches!(command, Command::Visit(_)) {
+                *label = label.replace("in new tab", "in Browser");
+            }
+            allows(command) && !matches!(command, Command::Action(ActionCommand::OpenWindow(..)))
+        }
+        _ => true,
+    });
+}
+
+async fn add(app: WebApp) -> Result<bool, String> {
+    if web_apps::launcher::install(&app).await?.is_none() {
+        return Ok(false);
+    }
+    let listed = web_apps::edit(|apps| {
+        apps.push(app.clone());
+        Ok(())
+    });
+    if let Err(error) = listed {
+        let _ = web_apps::launcher::uninstall(&app.launcher_id()).await;
+        return Err(error);
+    }
+    Ok(true)
+}
+
+impl App {
+    /// Answers a command that an app's window handles in its own way, or not
+    /// at all.
+    pub(super) fn web_app_gate(&mut self, command: &Command) -> Option<Task<Message>> {
+        let container = self.browser.web_app.as_ref()?.container;
+        match command {
+            Command::CloseActive => Some(Task::done(c(Command::Exit))),
+            Command::Visit(url) | Command::Action(ActionCommand::OpenWindow(url, _)) => {
+                self.browser.panel = Panel::None;
+                if web_apps::site(url).is_some() {
+                    self.web_app_out.push(Out::Visit {
+                        url: url.clone(),
+                        container,
+                    });
+                }
+                Some(Task::none())
+            }
+            command => (!allows(command)).then(Task::none),
+        }
+    }
+
+    /// Where an address goes that would be a new tab. An app's window has no
+    /// tabs: its own site gets another window of the app, any other site the
+    /// browser.
+    pub(super) fn opens_outside(&mut self, url: &str) -> bool {
+        let Some(window) = &self.browser.web_app else {
+            return false;
+        };
+        let container = window.container;
+        match web_apps::site(url) {
+            Some(site) if site == window.app.site() => self.web_app_out.push(Out::Open {
+                app: Box::new(window.app.clone()),
+                container,
+                url: Some(url.to_owned()),
+            }),
+            Some(_) => self.web_app_out.push(Out::Visit {
+                url: url.to_owned(),
+                container,
+            }),
+            None => {}
+        }
+        true
+    }
+
+    /// The same for a window its page opened, unless the page asked for a
+    /// popup, as sign-ins do.
+    pub(super) fn popup_leaves_app(&mut self, url: &str) -> bool {
+        let Some(window) = &self.browser.web_app else {
+            return false;
+        };
+        match web_apps::site(url) {
+            Some(site) if site != window.app.site() => {
+                self.web_app_out.push(Out::Visit {
+                    url: url.to_owned(),
+                    container: window.container,
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The address on show unless it is known to be the app's own site.
+    fn away_from_app(&self) -> Option<String> {
+        let window = self.browser.web_app.as_ref()?;
+        let webview = self.webview.borrow();
+        // A refused address never becomes the tab's own.
+        let url = match &webview.native_worker_error {
+            Some(
+                crate::webview_native::NativeWorkerError::LocalRefused { url }
+                | crate::webview_native::NativeWorkerError::DestinationRefused { url, .. },
+            ) => url,
+            _ => &self.browser.saved.tabs[self.browser.saved.active].url,
+        };
+        let address = popups::site_address(url);
+        (web_apps::site(&address) != Some(window.app.site())).then_some(address)
+    }
+
+    /// Whether the page on show can become an app.
+    pub(super) fn installable(&self) -> bool {
+        !self.browser.private
+            && !self.popup_window
+            && self.browser.library.is_none()
+            && self.browser.pdf.is_none()
+            && web_apps::host(&self.browser.saved.tabs[self.browser.saved.active].url).is_some()
+    }
+
+    fn install_places(&self) -> Vec<String> {
+        std::iter::once("No container".to_owned())
+            .chain(
+                self.browser
+                    .saved
+                    .containers
+                    .iter()
+                    .map(|entry| entry.name.clone()),
+            )
+            .collect()
+    }
+
+    fn place_of(&self, container: Option<u64>) -> usize {
+        self.browser
+            .saved
+            .containers
+            .iter()
+            .position(|entry| Some(entry.id) == container)
+            .map_or(0, |index| index + 1)
+    }
+
+    fn container_at(&self, place: usize) -> Option<u64> {
+        self.browser
+            .saved
+            .containers
+            .get(place.checked_sub(1)?)
+            .map(|entry| entry.id)
+    }
+
+    fn install_question(&mut self) -> Task<Message> {
+        if !self.installable() {
+            return Task::none();
+        }
+        let tab = self.browser.saved.tabs[self.browser.saved.active].clone();
+        let favicon = tab
+            .favicon
+            .clone()
+            .or_else(|| self.browser.favicons.get(&tab.url));
+        let icon = manifest::plain_icon(favicon.as_ref());
+        self.browser.web_app_install = Some(Install {
+            name: manifest::tidy_name(&tab.title),
+            named: false,
+            known: favicon.is_some(),
+            start_url: tab.url.clone(),
+            picture: manifest::handle(&icon),
+            icon,
+            parts: String::new(),
+            place: self.place_of(tab.container),
+            address: tab.url,
+            busy: false,
+            error: String::new(),
+        });
+        self.browser.panel = Panel::WebAppInstall;
+        self.suspend_webpage_keyboard();
+        self.submit_browser_action(BrowserAction::IsolatedScript(manifest::SOURCE.into()));
+        focus_and_select("web-app-name")
+    }
+
+    /// The page's answer to [`manifest::SOURCE`]. It fills in a question the
+    /// person opened and never opens one.
+    pub(super) fn install_offer(&mut self, json: &str) {
+        let address = self.browser.saved.tabs[self.browser.saved.active]
+            .url
+            .clone();
+        let Some(install) = &mut self.browser.web_app_install else {
+            return;
+        };
+        if install.busy || install.address != address {
+            return;
+        }
+        let Some(offer) = manifest::read(&address, &mut install.parts, json) else {
+            return;
+        };
+        if !install.named && !offer.name.is_empty() {
+            install.name = offer.name;
+        }
+        install.start_url = offer.start_url;
+        if let Some(icon) = offer.icon.filter(|_| !(offer.drawn && install.known)) {
+            install.picture = manifest::handle(&icon);
+            install.icon = icon;
+        }
+        self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
+    }
+
+    fn install_confirmed(&mut self) -> Task<Message> {
+        let place = self.browser.web_app_install.as_ref().map(|i| i.place);
+        let existing = place.and_then(|place| self.container_at(place));
+        let color = self.browser.saved.containers.len();
+        let new_place = self.browser.saved.containers.len() + 1;
+        let Some(install) = &mut self.browser.web_app_install else {
+            return Task::none();
+        };
+        if install.busy {
+            return Task::none();
+        }
+        let name = manifest::tidy_name(&install.name);
+        if name.is_empty() {
+            install.error = "Give the app a name.".into();
+            return focus("web-app-name");
+        }
+        let made = if install.place == new_place {
+            match crate::profiles::Container::create(&name, color) {
+                Ok(mut container) => {
+                    container.icon = crate::profiles::ICONS[0].0.into();
+                    Some(container)
+                }
+                Err(error) => {
+                    install.error = error;
+                    return Task::none();
+                }
+            }
+        } else {
+            None
+        };
+        let id = match web_apps::new_id() {
+            Ok(id) => id,
+            Err(error) => {
+                install.error = error;
+                return Task::none();
+            }
+        };
+        let own = made.as_ref().map(|container| container.id);
+        let app = WebApp {
+            id,
+            profile: crate::browser_profile::id().into(),
+            name,
+            start_url: install.start_url.clone(),
+            container: own.or(existing),
+            own_container: own,
+            opened_in: Default::default(),
+            extensions: Vec::new(),
+            permissions: Vec::new(),
+            icon: install.icon.clone(),
+        };
+        install.busy = true;
+        install.error.clear();
+        Task::perform(add(app.clone()), move |result| {
+            w(WebAppCommand::Installed(Box::new(app), made, result))
+        })
+    }
+
+    fn installed(
+        &mut self,
+        app: Box<WebApp>,
+        made: Option<crate::profiles::Container>,
+        result: Result<bool, String>,
+    ) {
+        match result {
+            Ok(true) => {}
+            Ok(false) => {
+                if let Some(install) = &mut self.browser.web_app_install {
+                    install.busy = false;
+                }
+                return;
+            }
+            Err(error) => {
+                if let Some(install) = &mut self.browser.web_app_install {
+                    install.busy = false;
+                    install.error = error;
+                } else {
+                    self.browser.toasts.error("web-app", error);
+                }
+                return;
+            }
+        }
+        self.browser.web_app_install = None;
+        if self.browser.panel == Panel::WebAppInstall {
+            self.browser.panel = Panel::None;
+        }
+        if let Some(container) = made {
+            self.browser.container_routes.insert(
+                container.id,
+                crate::container_privacy::route(&container.privacy),
+            );
+            self.browser.saved.containers.push(container);
+        } else if let Some(container) = app.container {
+            web_apps::share_containers(&[container].into(), Some(&app.id));
+        }
+        self.browser.save();
+        let container = app.container;
+        self.web_app_out.push(Out::Open {
+            app,
+            container,
+            url: None,
+        });
+    }
+
+    pub(super) fn web_app_command(&mut self, command: WebAppCommand) -> Task<Message> {
+        match command {
+            WebAppCommand::Install => return self.install_question(),
+            WebAppCommand::Name(name) => {
+                if let Some(install) = &mut self.browser.web_app_install {
+                    install.name = name.chars().take(manifest::NAME).collect();
+                    install.named = true;
+                    install.error.clear();
+                }
+            }
+            WebAppCommand::Place(place) => {
+                if let Some(install) = &mut self.browser.web_app_install {
+                    install.place = place;
+                }
+            }
+            WebAppCommand::Confirm => return self.install_confirmed(),
+            WebAppCommand::Installed(app, made, result) => self.installed(app, made, result),
+            WebAppCommand::OpenIn(container) => {
+                self.browser.panel = Panel::None;
+                if let Some(window) = &self.browser.web_app {
+                    self.web_app_out.push(Out::Open {
+                        app: Box::new(window.app.clone()),
+                        container,
+                        url: None,
+                    });
+                }
+            }
+            WebAppCommand::Default(place) => {
+                let container = self.container_at(place);
+                self.change_web_app(|app| app.container = container);
+                if let (Some(id), Some(window)) = (container, &self.browser.web_app) {
+                    web_apps::share_containers(&[id].into(), Some(&window.app.id));
+                }
+            }
+            WebAppCommand::Extension(id, on) => {
+                self.change_web_app(|app| {
+                    app.extensions.retain(|other| *other != id);
+                    if on {
+                        app.extensions.push(id.clone());
+                    }
+                });
+            }
+            WebAppCommand::Home => {
+                if let Some(window) = &self.browser.web_app {
+                    self.address.clone_from(&window.app.start_url);
+                    // Leaving a local app gave up its address.
+                    if let Some(origin) = local::network_origin(&self.address) {
+                        self.grant_local(window.container, origin);
+                    }
+                    return self.update(Message::BrowserGo);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn change_web_app(&mut self, change: impl FnMut(&mut WebApp)) {
+        let Some(window) = &self.browser.web_app else {
+            return;
+        };
+        match web_apps::update(&window.app.id, change) {
+            Ok(app) => {
+                self.take_web_app_change(&app);
+                if let Some(window) = &mut self.browser.web_app {
+                    window.changed = true;
+                }
+            }
+            Err(error) => self.browser.toasts.error("web-app", error),
+        }
+    }
+
+    /// Applies the app's settings from the list to this window's page.
+    pub(crate) fn take_web_app_change(&mut self, app: &WebApp) {
+        let Some(window) = &self.browser.web_app else {
+            return;
+        };
+        let extensions = window.app.extensions != app.extensions;
+        let permissions = window.app.permissions != app.permissions;
+        let container = window.container;
+        self.browser.web_app_changed(app);
+        if extensions {
+            self.refresh_extensions();
+        }
+        if permissions {
+            self.apply_container_permissions(container);
+        }
+    }
+
+    fn question_frame<'a>(&self, body: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
+        container(dialog_body(body, 20.0))
+            .width((self.browser.viewport.width - 32.0).min(ui_px(420.0)))
+            .style(|theme| {
+                let p = palette(theme);
+                container::Style {
+                    background: Some(p.surface_elevated.into()),
+                    border: iced::Border {
+                        color: p.border,
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .into()
+    }
+
+    pub(super) fn web_app_install_dialog(&self) -> Option<Element<'_, Message>> {
+        let install = self.browser.web_app_install.as_ref()?;
+        let muted = self.look().palette.text_muted;
+        let picture: Element<'_, Message> = match &install.picture {
+            Some(picture) => iced::widget::image(picture.clone())
+                .width(64)
+                .height(64)
+                .into(),
+            None => container(glyph("globe", 32.)).center(64).into(),
+        };
+        let mut places = self.install_places();
+        let new_container = manifest::tidy_name(&install.name);
+        places.push(if new_container.is_empty() {
+            "New container".into()
+        } else {
+            format!("New container “{new_container}”")
+        });
+        let place = install.place.min(places.len() - 1);
+        let hint = if place == places.len() - 1 {
+            "The app gets its own cookies and sign-ins. You sign in again there."
+        } else if place == 0 {
+            "Shares cookies and sign-ins with normal tabs outside containers."
+        } else {
+            "Shares cookies and sign-ins with this container."
+        };
+        let mut body = column![
+            text("Install as an app").size(ui_px(16.0)),
+            row![
+                picture,
+                column![
+                    enzui_widgets::text_field::enz_text_field(
+                        "",
+                        "App name",
+                        &install.name,
+                        |name| w(WebAppCommand::Name(name)),
+                    )
+                    .aria_label("App name")
+                    .id(iced::advanced::widget::Id::new("web-app-name"))
+                    .on_submit(w(WebAppCommand::Confirm))
+                    .into_element(),
+                    text(web_apps::host(&install.start_url).unwrap_or_default())
+                        .size(ui_px(12.0))
+                        .color(muted)
+                        .wrapping(iced::widget::text::Wrapping::Glyph),
+                ]
+                .spacing(6)
+                .width(Length::Fill),
+            ]
+            .spacing(14)
+            .align_y(iced::Alignment::Center),
+            column![
+                text("Container").size(ui_px(13.0)),
+                enzui_widgets::combo_box::enz_combo_box(
+                    "",
+                    places.clone(),
+                    Some(places[place].clone()),
+                    |_| w(WebAppCommand::Place(0)),
+                )
+                .id_prefix("web-app-container")
+                .aria_label("Container")
+                .selected_index(Some(place))
+                .on_select_index(|index| w(WebAppCommand::Place(index)))
+                .into_element(),
+                text(hint).size(ui_px(12.0)).color(muted),
+            ]
+            .spacing(6),
+        ]
+        .spacing(18);
+        if !install.error.is_empty() {
+            body = body.push(text(install.error.clone()).size(ui_px(13.0)));
+        }
+        let body = body.push(
+            row![
+                Space::new().width(Length::Fill),
+                enz_button("Cancel", c(Command::Dismiss))
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Md)
+                    .into_element(),
+                enz_button(
+                    if install.busy {
+                        "Installing…"
+                    } else {
+                        "Install"
+                    },
+                    w(WebAppCommand::Confirm)
+                )
+                .kind(ButtonKind::Accent)
+                .size(ButtonSize::Md)
+                .enabled(!install.busy)
+                .into_element(),
+            ]
+            .spacing(8),
+        );
+        Some(self.question_frame(body))
+    }
+
+    fn container_choices(&self) -> Element<'_, Message> {
+        let Some(window) = &self.browser.web_app else {
+            return Space::new().into();
+        };
+        let mut rows = column![].spacing(2);
+        let none = std::iter::once((None, "No container".to_owned(), None));
+        let entries = self
+            .browser
+            .saved
+            .containers
+            .iter()
+            .map(|entry| (Some(entry.id), entry.name.clone(), Some(entry)));
+        for (id, name, entry) in none.chain(entries) {
+            let here = window.container == id;
+            let mark = entry.map_or_else(
+                || glyph("circle-dashed", 16.),
+                |entry| self.container_mark(entry, 16.),
+            );
+            rows = rows.push(
+                enzui_widgets::focus_button::focus_button(
+                    row![
+                        container(mark).width(20),
+                        text(name.clone())
+                            .size(ui_px(13.0))
+                            .width(Length::Fill)
+                            .wrapping(iced::widget::text::Wrapping::None)
+                            .ellipsis(iced::widget::text::Ellipsis::End),
+                        text(if here { "This window" } else { "" })
+                            .size(ui_px(12.0))
+                            .color(self.look().palette.text_muted),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                    w(WebAppCommand::OpenIn(id)),
+                )
+                .width(Length::Fill)
+                .height(ui_px(34.0))
+                .padding([0, 8])
+                .semantics(
+                    enzui_core::semantics::Semantics::new(enzui_core::semantics::Role::Button)
+                        .label(format!("Open a new window: {name}")),
+                )
+                .style_focus(|theme, status| {
+                    let p = palette(theme);
+                    iced::widget::button::Style {
+                        background: matches!(
+                            status,
+                            enzui_widgets::focus_button::FocusStatus::Hovered
+                                | enzui_widgets::focus_button::FocusStatus::Pressed
+                        )
+                        .then(|| p.surface_hover.into()),
+                        text_color: p.text,
+                        border: iced::Border {
+                            radius: 8.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                }),
+            );
+        }
+        let places = self.install_places();
+        let place = self.place_of(window.app.container);
+        column![
+            heading(
+                "container",
+                "Container",
+                "Opens another window of this app in the container you pick."
+            ),
+            rows,
+            enzui_widgets::divider::enz_divider().into_element(),
+            row![
+                text("Open in by default")
+                    .size(ui_px(13.0))
+                    .width(Length::Fill),
+                enzui_widgets::combo_box::enz_combo_box(
+                    "",
+                    places.clone(),
+                    Some(places[place].clone()),
+                    |_| w(WebAppCommand::Default(0)),
+                )
+                .id_prefix("web-app-default-container")
+                .aria_label("Open in by default")
+                .selected_index(Some(place))
+                .on_select_index(|index| w(WebAppCommand::Default(index)))
+                .width(ui_px(150.0))
+                .into_element(),
+            ]
+            .spacing(12)
+            .align_y(iced::Alignment::Center),
+        ]
+        .spacing(10)
+        .into()
+    }
+
+    fn extension_choices(&self) -> Element<'_, Message> {
+        let Some(window) = &self.browser.web_app else {
+            return Space::new().into();
+        };
+        let mut body = column![heading(
+            "puzzle",
+            "Extensions",
+            "Off in an app until you turn them on here."
+        )]
+        .spacing(10);
+        let entries = window.shared_extensions.entries();
+        if entries.is_empty() {
+            return body
+                .push(text("No extensions are installed in Browser.").size(ui_px(13.0)))
+                .into();
+        }
+        let mut rows = column![].spacing(2);
+        for entry in entries {
+            let id = entry.manifest.id.clone();
+            let row = enz_preferences_row(entry.manifest.name.clone())
+                .icon("puzzle")
+                .tokens(popup_row_tokens());
+            rows = rows.push(if entry.enabled {
+                row.switch(window.app.extensions.contains(&id), move |on| {
+                    w(WebAppCommand::Extension(id.clone(), on))
+                })
+                .into_element()
+            } else {
+                row.subtitle("Turned off in Browser")
+                    .enabled(false)
+                    .into_element()
+            });
+        }
+        body = body.push(rows);
+        body.into()
+    }
+
+    pub(super) fn web_app_panel(&self, panel: Panel) -> Element<'_, Message> {
+        if panel == Panel::WebAppContainer {
+            self.container_choices()
+        } else {
+            self.extension_choices()
+        }
+    }
+
+    fn app_popup<'a>(
+        &'a self,
+        button: enzui_widgets::toolbar_icon::EnzToolbarIcon<'a, Message>,
+        label: &'static str,
+        panels: &[Panel],
+        width: f32,
+    ) -> Element<'a, Message> {
+        let open = self.browser.panel;
+        let question = open == Panel::PermissionQuestion;
+        let content = panels.contains(&open).then(|| {
+            if question {
+                self.permission_question()
+            } else {
+                Some(self.panel_body(open))
+            }
+        });
+        let content = content.flatten();
+        let shown = content.is_some();
+        enzui_widgets::popover::enz_popover(
+            button
+                .aria_label(label)
+                .tooltip(if shown { "" } else { label })
+                .active(shown)
+                .expanded(shown)
+                .into_element(),
+            content,
+            || c(Command::Dismiss),
+        )
+        .width((self.browser.viewport.width - 24.0).min(ui_px(width)))
+        .padding(if question { 16.0 } else { 0.0 })
+        .alignment(enzui_core::placement::Alignment::Start)
+        .label(label)
+        .scope(if question {
+            iced::advanced::widget::Id::new(permissions::QUESTION)
+        } else {
+            iced::advanced::widget::Id::from(format!("web-app-{label}"))
+        })
+        .into_element()
+    }
+
+    /// The height of an app window's title bar.
+    pub(super) fn web_app_bar_height(&self) -> f32 {
+        (enzui_widgets::window_controls::default_control_size() + 8.0).max(36.0)
+    }
+
+    pub(super) fn web_app_bar(&self) -> Element<'_, Message> {
+        let Some(window) = &self.browser.web_app else {
+            return Space::new().into();
+        };
+        let tool = |icon: &str, panel| {
+            enzui_widgets::toolbar_icon::enz_toolbar_icon(icon, c(Command::Panel(panel)))
+        };
+        let entry = self
+            .browser
+            .saved
+            .containers
+            .iter()
+            .find(|entry| Some(entry.id) == window.container);
+        let mut container_icon = tool(
+            entry.map_or("container", crate::profiles::Container::icon_name),
+            Panel::WebAppContainer,
+        );
+        if let Some(entry) = entry {
+            let mut tokens =
+                enzui_widgets::toolbar_icon::ToolbarIconTokens::from_palette(&self.look().palette);
+            let ink = group_ink(entry.color, self.look().palette.is_dark());
+            tokens.icon_color = ink;
+            tokens.hover_color = ink;
+            tokens.pressed_color = ink;
+            tokens.active_color = ink;
+            container_icon = container_icon.tokens(tokens);
+        }
+        let tools = row![
+            self.app_popup(
+                container_icon,
+                "Container",
+                &[Panel::WebAppContainer],
+                320.0
+            ),
+            self.app_popup(
+                tool("puzzle", Panel::WebAppExtensions),
+                "Extensions",
+                &[Panel::WebAppExtensions],
+                320.0
+            ),
+            self.app_popup(
+                tool("sliders-horizontal", Panel::Permissions),
+                "Permissions",
+                &[
+                    Panel::Permissions,
+                    Panel::PermissionQuestion,
+                    Panel::Passwords
+                ],
+                360.0
+            ),
+            self.app_popup(
+                tool("download", Panel::Downloads),
+                "Downloads",
+                &[Panel::Downloads],
+                380.0
+            ),
+        ]
+        .spacing(ICON_ROW)
+        .align_y(iced::Alignment::Center);
+        let title = |label: String| {
+            text(label)
+                .size(ui_px(13.0))
+                .wrapping(iced::widget::text::Wrapping::None)
+        };
+        let middle: Element<'_, Message> = match self.away_from_app() {
+            Some(address) => row![
+                window.root.then(|| {
+                    enzui_widgets::toolbar_icon::enz_toolbar_icon("undo-2", w(WebAppCommand::Home))
+                        .aria_label(format!("Back to {}", window.app.name))
+                        .tooltip(format!("Back to {}", window.app.name))
+                        .into_element()
+                }),
+                self.pop("Site information", Panel::Security),
+                // The end of a host is what tells one site from another.
+                title(address).ellipsis(iced::widget::text::Ellipsis::Start),
+            ]
+            .spacing(ICON_ROW)
+            .align_y(iced::Alignment::Center)
+            .into(),
+            None => title(window.app.name.clone())
+                .ellipsis(iced::widget::text::Ellipsis::End)
+                .into(),
+        };
+        let controls = enzui_widgets::window_controls::enz_window_controls(c(Command::Exit))
+            .show_minimize(true, c(Command::Minimize))
+            .show_maximize(true, c(Command::Maximize), false)
+            .into_element();
+        // Equal room on both sides keeps the name in the middle.
+        let control = enzui_widgets::window_controls::default_control_size();
+        let side = 4.0 * control + 3.0 * ICON_ROW;
+        let narrow = self.browser.viewport.width < 2.0 * side + 160.0;
+        row![
+            container(tools).width(if narrow {
+                Length::Shrink
+            } else {
+                Length::Fixed(side)
+            }),
+            container(middle)
+                .width(Length::Fill)
+                .padding([0, 8])
+                .align_x(if narrow {
+                    iced::Alignment::Start
+                } else {
+                    iced::Alignment::Center
+                })
+                .clip(true),
+            container(controls)
+                .width(if narrow {
+                    Length::Shrink
+                } else {
+                    Length::Fixed(side)
+                })
+                .align_x(iced::Alignment::End),
+        ]
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+}

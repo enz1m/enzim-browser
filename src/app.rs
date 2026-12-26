@@ -15,6 +15,8 @@ pub(crate) struct App {
     pub(crate) moved_out: Option<crate::browser::tab_move::MovedTab>,
     /// A window a page opened as a popup, to open as a small window of its own.
     pub(crate) popup_out: Option<crate::browser::popups::PopupWindow>,
+    /// What a web app asks the other windows for.
+    pub(crate) web_app_out: Vec<crate::browser::web_apps_ui::Out>,
     /// This window is a popup a page opened: no tabs, and the address only shown.
     pub(crate) popup_window: bool,
     /// The first window of a temporary sign-in: a popup window without an
@@ -91,6 +93,7 @@ impl App {
             new_window: None,
             moved_out: None,
             popup_out: None,
+            web_app_out: Vec::new(),
             popup_window: false,
             sign_in_root: false,
             assistant: crate::assistant::Panel::default(),
@@ -146,7 +149,28 @@ impl App {
                 ]),
             );
         }
-        let args: Vec<String> = std::env::args().collect();
+        app.start(
+            &std::env::args().collect::<Vec<_>>(),
+            theme_task.map(Message::Theme),
+        )
+    }
+
+    /// The saved session, for `args` or on its own.
+    pub(crate) fn boot_session(args: &[String]) -> (Self, Task<Message>) {
+        let (theme, theme_task) = enzui_core::theme_file::integration::ThemeIntegration::boot();
+        let mut app = Self::with_browser(
+            theme.theme().clone(),
+            crate::browser::Browser::load_with_privacy(false),
+        );
+        app.theme = theme;
+        app.browser_mode = true;
+        app.address
+            .clone_from(&app.browser.saved.tabs[app.browser.saved.active].url);
+        app.start(args, theme_task.map(Message::Theme))
+    }
+
+    fn start(self, args: &[String], theme_task: Task<Message>) -> (Self, Task<Message>) {
+        let mut app = self;
         if args.iter().any(|a| a == "--new-window") {
             app.browser.library = None;
             app.browser.saved.tabs = vec![crate::browser::TabInfo {
@@ -175,7 +199,7 @@ impl App {
                 look,
             ));
         }
-        app.open_launch_urls(crate::browser_profile::launch_urls(&args));
+        app.open_launch_urls(crate::browser_profile::launch_urls(args));
         let nav = app.launch_navigation();
         let credentials = Task::done(Message::Chrome(crate::browser::Command::Credential(
             crate::browser::credentials_ui::CredentialCommand::Initialize,
@@ -196,10 +220,7 @@ impl App {
         app.publish_look();
         app.appearance_own_read();
         let corners = app.appearance_corners();
-        (
-            app,
-            Task::batch([theme_task.map(Message::Theme), nav, credentials, corners]),
-        )
+        (app, Task::batch([theme_task, nav, credentials, corners]))
     }
 
     /// Makes this the window of a temporary sign-in that starts at `address`.
@@ -505,6 +526,13 @@ impl App {
     }
 
     pub(crate) fn title(&self) -> String {
+        if let Some(window) = &self.browser.web_app {
+            let service = self.webview.borrow();
+            return match service.dom_report.as_deref() {
+                Some(title) if !title.is_empty() => title.to_owned(),
+                _ => window.app.name.clone(),
+            };
+        }
         if self.browser_mode {
             let mut suffix = if self.browser.private {
                 "enzim Browser (Private)".to_owned()

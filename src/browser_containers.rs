@@ -419,30 +419,36 @@ impl App {
         }
     }
 
+    /// Drops a container whose data is deleted.
+    pub(crate) fn forget_container(&mut self, id: u64) {
+        if let Some(profile) = self.browser.private_profiles.remove(&Some(id)) {
+            crate::webview_native::release_profiles(vec![profile.id()]);
+        }
+        self.browser.saved.containers.retain(|c| c.id != id);
+        self.browser.container_routes.remove(&id);
+        if self.browser.container_edit == Some(id) {
+            self.browser.container_editor_open = false;
+        }
+        self.cookie_container_removed(id);
+        self.browser
+            .saved
+            .site_permissions
+            .retain(|choice| choice.container != Some(id));
+        self.browser
+            .saved
+            .local_sites
+            .retain(|site| site.container != id);
+        self.clear_site_icons();
+        crate::web_apps::forget_container(id);
+        self.browser.save();
+    }
+
     fn finish_container_removal(&mut self, id: u64, result: Result<(), String>) {
         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
         match result {
             Ok(()) => {
-                if let Some(profile) = self.browser.private_profiles.remove(&Some(id)) {
-                    crate::webview_native::release_profiles(vec![profile.id()]);
-                }
-                self.browser.saved.containers.retain(|c| c.id != id);
-                self.browser.container_routes.remove(&id);
-                if self.browser.container_edit == Some(id) {
-                    self.browser.container_editor_open = false;
-                }
-                self.cookie_container_removed(id);
-                self.browser
-                    .saved
-                    .site_permissions
-                    .retain(|choice| choice.container != Some(id));
-                self.browser
-                    .saved
-                    .local_sites
-                    .retain(|site| site.container != id);
-                self.clear_site_icons();
+                self.forget_container(id);
                 self.browser.toasts.done("Container and site data removed.");
-                self.browser.save();
             }
             Err(error) => self.browser.toasts.error(
                 "containers",

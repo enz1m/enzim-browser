@@ -1340,13 +1340,14 @@ impl Windows {
                 .agent
                 .as_ref()
                 .and_then(|agent| agent.window(number))
-                .filter(|id| self.apps.get(id).is_some_and(|app| !app.browser.private))
+                .filter(|id| {
+                    self.apps
+                        .get(id)
+                        .is_some_and(|app| !app.browser.private && !app.popup_window)
+                })
                 .ok_or_else(|| failure("not_found", "No such window; list_windows names them."))?,
             None => self
-                .apps
-                .iter()
-                .find(|(_, app)| !app.browser.private)
-                .map(|(id, _)| *id)
+                .normal_window()
                 .ok_or_else(|| failure("unavailable", "No browser window is open."))?,
         };
         let app = self

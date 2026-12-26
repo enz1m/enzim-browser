@@ -1,7 +1,7 @@
+use crate::instance::Instance;
 use enzui_core::activation::ApplicationIntent;
 use enzui_core::state_authority::{CustodySnapshot, StateAuthority};
 use enzui_theme::text_scale::ui_px;
-use enzui_widgets::single_instance::{InstanceStart, SingleInstance};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::OnceLock};
 
@@ -59,6 +59,11 @@ impl Paths {
     }
 }
 
+/// The configuration directory all profiles share.
+#[cfg(not(test))]
+pub(crate) fn config_root() -> PathBuf {
+    home("XDG_CONFIG_HOME", ".config").join("enzim-browser")
+}
 fn home(variable: &str, fallback: &str) -> PathBuf {
     std::env::var_os(variable).map_or_else(
         || PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback),
@@ -80,8 +85,8 @@ struct Active {
 }
 static ACTIVE: OnceLock<Active> = OnceLock::new();
 static CHOOSER: OnceLock<bool> = OnceLock::new();
-static INSTANCE: std::sync::Mutex<Option<SingleInstance>> = std::sync::Mutex::new(None);
-pub(crate) fn take_instance() -> Option<SingleInstance> {
+static INSTANCE: std::sync::Mutex<Option<Instance>> = std::sync::Mutex::new(None);
+pub(crate) fn take_instance() -> Option<Instance> {
     INSTANCE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -111,6 +116,9 @@ pub(crate) fn finish_session_saves() {
 
 pub(crate) fn paths() -> &'static Paths {
     &selected().paths
+}
+pub(crate) fn id() -> &'static str {
+    &selected().entry.id
 }
 pub(crate) fn primary_profile() -> bool {
     selected().entry.id == "default"
@@ -162,19 +170,20 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
         "dev.enzim.Browser.Profile.p{:x}",
         Sha256::digest(paths.data.as_os_str().as_encoded_bytes())
     );
-    let instance = match SingleInstance::start_with_intent(
-        &identity,
-        &launch_intent(&std::env::args().collect::<Vec<_>>()),
-    ) {
-        InstanceStart::Owner(instance, _) => instance,
-        InstanceStart::Forwarded => {
+    let args = std::env::args().collect::<Vec<_>>();
+    // A web app opens its own profile, which stays apart from the last used.
+    let remember = crate::web_apps::requested(&args).is_none();
+    let Some(instance) = Instance::start(&identity, &launch_intent(&args)) else {
+        if remember {
             remember_active(&entry);
-            return Ok(true);
         }
+        return Ok(true);
     };
     let lock = profile_lock(&paths)?;
     crate::session_save::remove_stale_stages(&paths.config);
-    remember_active(&entry);
+    if remember {
+        remember_active(&entry);
+    }
     ACTIVE
         .set(Active {
             entry,
@@ -363,6 +372,7 @@ pub(crate) struct ForwardedLaunch {
     pub(crate) url: Option<String>,
     pub(crate) private: bool,
     pub(crate) new_window: bool,
+    pub(crate) web_app: Option<crate::web_apps::Request>,
 }
 pub(crate) fn launch_url(args: &[String]) -> Option<&str> {
     let valid = |value: &&str| {
@@ -433,6 +443,13 @@ pub(crate) fn launch_urls(args: &[String]) -> Vec<String> {
 }
 
 fn launch_intent(args: &[String]) -> ApplicationIntent {
+    if let Some(Ok(request)) = crate::web_apps::requested(args) {
+        return ApplicationIntent::Open(vec![format!(
+            "enzim://launch?web_app={}&action={}",
+            request.id(),
+            request.action()
+        )]);
+    }
     let private = args.iter().any(|arg| arg == "--private-window");
     let new_window = private || args.iter().any(|arg| arg == "--new-window");
     let urls = launch_urls(args);
@@ -470,11 +487,13 @@ pub(crate) fn forwarded(intent: ApplicationIntent) -> Vec<ForwardedLaunch> {
                 url: None,
                 private: false,
                 new_window: true,
+                web_app: None,
             }],
             "new-private-window" => vec![ForwardedLaunch {
                 url: None,
                 private: true,
                 new_window: true,
+                web_app: None,
             }],
             _ => Vec::new(),
         },
@@ -495,7 +514,15 @@ pub(crate) fn forwarded(intent: ApplicationIntent) -> Vec<ForwardedLaunch> {
                             return None;
                         }
                         let private = fields.get("private").is_some_and(|value| value == "1");
+                        let web_app = match fields.get("web_app") {
+                            Some(id) => Some(crate::web_apps::Request::from_action(
+                                id,
+                                fields.get("action")?,
+                            )?),
+                            None => None,
+                        };
                         Some(ForwardedLaunch {
+                            web_app,
                             url,
                             private,
                             new_window: private
@@ -506,6 +533,7 @@ pub(crate) fn forwarded(intent: ApplicationIntent) -> Vec<ForwardedLaunch> {
                             url: Some(uri),
                             private: false,
                             new_window: false,
+                            web_app: None,
                         })
                     } else {
                         None
@@ -596,6 +624,16 @@ pub(crate) fn configure(args: &[String]) -> Result<bool, String> {
     if let Some(address) = crate::sign_in_window::requested(args) {
         activate_temporary(&crate::sign_in_window::prepare(address?)?)?;
         return Ok(false);
+    }
+    if let Some(request) = crate::web_apps::requested(args) {
+        let registry = Registry::load()?;
+        let entry = match crate::web_apps::find(request?.id())? {
+            Some(app) => registry
+                .find(&app.profile)
+                .ok_or("The browser profile of this web app no longer exists.")?,
+            None => registry.last_used(),
+        };
+        return activate(entry);
     }
     let request = parse_request(args)?;
     let chooser = request == Request::Choose;
@@ -883,7 +921,8 @@ mod tests {
             vec![ForwardedLaunch {
                 url: Some("https://example.org/a?one=1&two=2".into()),
                 private: true,
-                new_window: true
+                new_window: true,
+                web_app: None,
             }]
         );
         assert!(

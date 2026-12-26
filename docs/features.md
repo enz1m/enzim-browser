@@ -535,3 +535,37 @@ The selected runtime still has a guard re-attestation failure in the HTTP resume
 qualification after cross-site navigation; tracked in
 engine issue #40.
 Delayed 10/50/100 MiB Blob qualification passes.
+
+### Web apps
+
+**Install as an app…** in the menu, or the install button in the address bar,
+adds the site on show to the desktop's apps. The question asks for a name and a
+container: none, an existing one, or a new one. A web app manifest supplies a
+better name, icon and first page; every site can be installed without one.
+Private windows cannot install.
+
+Browser asks the desktop's DynamicLauncher portal to add the launcher. The
+launcher's ID is `dev.enzim.Browser.WebApp.<id>`, and the app's windows carry
+the same ID. Browser keeps the list of apps in `web-apps.json` beside its
+profiles.
+
+The window has no tabs and no address bar. Its title bar shows the app's name,
+or the page's address unless it is known to be on the app's own site. The four buttons on
+the left open:
+
+- **Container**: another window of the app in the container you pick, and the
+  container it opens in by default.
+- **Extensions**: all off until you turn them on for this app. An extension
+  turned off in Browser stays off here.
+- **Permissions**: the app's own choices, apart from those of normal tabs.
+- **Downloads**: files this window downloaded.
+
+A new window of the same registrable domain is another window of the app. Other
+sites open in a normal window, in the same container. Redirects and windows the
+page asks for as popups, as sign-ins do, stay with the app. A sign-in that opens
+in a plain new window goes to Browser and cannot finish in the app: sign in to
+the site in Browser first, then install it.
+
+| Command | Effect |
+| --- | --- |
+| `enzim-browser --web-app=ID` | Opens the app or raises its window |

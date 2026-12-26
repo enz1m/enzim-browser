@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Install a website as an app from the menu or the address bar. You choose its name and the container it opens in.
+- A web app has its own window with a thin title bar. Small buttons there switch the container, turn on extensions, and show permissions and downloads.
+- Extensions are off in a web app until you turn them on. It keeps its own permissions.
+- Links to other sites open in a normal Browser window in the same container. Sign-in pages and small sign-in windows stay with the app.
+- Some sites open their sign-in in a plain new window. That window opens in Browser, so sign in there first and install the site as an app after that.
+
 ## 0.1.62 — 2026-12-26
 
 - Pages no longer stay white after a slow start.

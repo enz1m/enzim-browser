@@ -158,7 +158,11 @@ impl App {
                 retry
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
-                action("Details", "info", Command::Panel(Panel::Security)),
+                self.browser.web_app.is_none().then(|| action(
+                    "Details",
+                    "info",
+                    Command::Panel(Panel::Security)
+                )),
             ]
             .spacing(10),
         );
@@ -223,7 +227,7 @@ impl App {
                     .icon("rotate-cw")
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
-                action("Details", "info", Command::Panel(Panel::Security)),
+                self.browser.web_app.is_none().then(|| action("Details", "info", Command::Panel(Panel::Security))),
             ]
             .spacing(10),
         ]

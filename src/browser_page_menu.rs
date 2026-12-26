@@ -130,7 +130,11 @@ pub(crate) fn keep_sign_in_entries(items: &mut Vec<I<Command>>) {
         I::Command { command, .. } => crate::sign_in_window::allows(command),
         _ => true,
     });
-    // Dividers of groups that lost their entries.
+    drop_doubled_dividers(items);
+}
+
+/// Drops the dividers of groups that lost their entries.
+pub(crate) fn drop_doubled_dividers(items: &mut Vec<I<Command>>) {
     let mut divided = true;
     items.retain(|item| {
         let divider = matches!(item, I::Separator);

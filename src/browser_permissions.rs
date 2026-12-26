@@ -450,7 +450,7 @@ impl App {
         }
         Task::none()
     }
-    fn apply_container_permissions(&mut self, container: Option<u64>) {
+    pub(super) fn apply_container_permissions(&mut self, container: Option<u64>) {
         let choices = self
             .browser
             .saved

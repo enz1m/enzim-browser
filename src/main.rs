@@ -31,6 +31,7 @@ mod history;
 mod imports;
 #[cfg(feature = "benchmark")]
 mod input_sync_bench;
+mod instance;
 mod message;
 #[cfg(feature = "wpe")]
 mod native_filter_cache;
@@ -52,6 +53,7 @@ mod session_save;
 mod sign_in_window;
 mod site_permissions;
 mod update;
+mod web_apps;
 mod web_fonts;
 mod website_notifications;
 mod webview;
@@ -498,7 +500,7 @@ pub(crate) fn main() -> iced::Result {
 
     if std::env::args().any(|arg| arg == "--help" || arg == "-h") {
         eprintln!(
-            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
+            "enzim-browser [--browser URL] [--private-window] [-P [PROFILE]] [--profile PROFILE] [--create-profile NAME]\nenzim-browser --sign-in-window URL\nenzim-browser --web-app=ID\n-P opens the profile chooser. Names and profile IDs are accepted. --create-profile creates and opens a fresh profile.\n--sign-in-window opens one https address in a small window that uses no profile and keeps nothing. It closes when its standard input, if a pipe, is closed. Its exit status is 10 when the person closed it.\n--web-app opens an installed web app.\n--check-extension MANIFEST.json validates a local extension without installing it.\n--check-userscript FILE.user.js HTTPS_ORIGIN prints the safe display rule without installing or running code."
         );
         return Ok(());
     }

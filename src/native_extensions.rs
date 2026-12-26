@@ -137,7 +137,7 @@ impl Worker {
     }
 
     fn set_extensions(&mut self, next: Option<Arc<crate::extensions::Plan>>) -> Result<(), String> {
-        let next = next.filter(|_| self.profile == WebProfile::shared());
+        let next = next.filter(|plan| plan.applies_to(&self.profile));
         match (&self.extensions, &next) {
             (None, None) => return Ok(()),
             (Some(old), Some(new)) if Arc::ptr_eq(old, new) => return Ok(()),

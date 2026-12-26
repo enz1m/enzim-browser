@@ -93,10 +93,8 @@ impl Registry {
         private: bool,
         profile: &enzui_webkit::web::WebProfile,
     ) -> Option<Arc<crate::extensions::Plan>> {
-        (!private
-            && *profile == enzui_webkit::web::WebProfile::shared()
-            && self.plan().has_page_policy())
-        .then(|| Arc::clone(self.plan()))
+        (!private && self.plan().applies_to(profile) && self.plan().has_page_policy())
+            .then(|| Arc::clone(self.plan()))
     }
 }
 
@@ -389,7 +387,13 @@ impl App {
             .chain(self.browser.sleeping.iter().flatten().map(|tab| &tab.host))
         {
             let host = host.borrow();
-            if host.profile != enzui_webkit::web::WebProfile::shared() {
+            if !self
+                .browser
+                .saved
+                .extensions
+                .plan()
+                .applies_to(&host.profile)
+            {
                 continue;
             }
             if let (Some(native), Some(view)) = (&host.native, host.live_view) {
