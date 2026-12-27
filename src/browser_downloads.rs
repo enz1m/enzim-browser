@@ -23,6 +23,19 @@ pub(crate) enum DownloadCommand {
     /// Ask through the desktop's file chooser where a whole download goes.
     SaveAs(u64),
 }
+impl WebViewService {
+    fn retire_document(&mut self) {
+        // A full input queue must not turn a closed tab into a hidden call.
+        self.retire_pending =
+            self.native
+                .as_ref()
+                .zip(self.live_view)
+                .is_some_and(|(page, view)| {
+                    page.browse(&self.router, view, BrowserAction::RetireDocument)
+                        .is_err()
+                });
+    }
+}
 impl App {
     pub(super) fn download_host(
         &self,
@@ -57,7 +70,11 @@ impl App {
         }
         let owner = host.borrow().live_view;
         if owner.is_some_and(|owner| self.browser.downloads.owns_active(owner)) {
-            host.borrow_mut().hide_view();
+            {
+                let mut service = host.borrow_mut();
+                service.retire_document();
+                service.hide_view();
+            }
             self.browser.download_hosts.push(host);
         }
         if changed {
@@ -83,6 +100,9 @@ impl App {
         {
             let mut host = cell.borrow_mut();
             host.ingest_native();
+            if host.retire_pending {
+                host.retire_document();
+            }
             let Some(owner) = host.live_view else {
                 continue;
             };

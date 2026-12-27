@@ -513,10 +513,17 @@ impl Registry {
 
     /// This list as a web app sees it: of the extensions that are on, only
     /// those switched on in the app.
-    pub(crate) fn for_web_app(&self, on: &[String]) -> Self {
+    pub(crate) fn for_web_app(&self, on: &[String], origin: &str) -> Self {
         let mut entries = self.entries.as_ref().clone();
         for entry in &mut entries {
-            entry.enabled &= on.contains(&entry.manifest.id);
+            // Compile only the intersection. WebKit applies the resulting URL
+            // patterns to each document, including the final redirect target.
+            entry.enabled &= on.contains(&entry.manifest.id) && entry.manifest.matches_site(origin);
+            entry
+                .manifest
+                .host_permissions
+                .retain(|rule| rule.strip_suffix("/*") == Some(origin));
+            entry.grants.retain(|grant| grant.origin == origin);
             entry.pinned = false;
         }
         let Ok(mut plan) = Plan::compile(&entries) else {

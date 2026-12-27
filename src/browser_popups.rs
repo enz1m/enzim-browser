@@ -41,39 +41,70 @@ const POPUP_INITIAL_URL: &str = "about:blank";
 /// The height of a popup window's bar.
 pub(crate) const POPUP_BAR_HEIGHT: f32 = 44.0;
 
-/// The part of `url` that says whose page it is.
-pub(super) fn site_address(url: &str) -> String {
-    url::Url::parse(url).ok().map_or_else(
-        || POPUP_INITIAL_URL.to_owned(),
-        |parsed| {
-            if parsed.origin().is_tuple() {
-                parsed.origin().ascii_serialization()
-            } else if parsed.as_str() == POPUP_INITIAL_URL {
-                POPUP_INITIAL_URL.to_owned()
-            } else {
-                format!("{}:", parsed.scheme())
-            }
-        },
-    )
+/// Only a committed tuple origin can identify a page. An isolated top-frame
+/// report also distinguishes a sandboxed document from its URL.
+pub(super) fn committed_origin(host: &WebViewService) -> Option<String> {
+    let url = url::Url::parse(host.location.as_deref()?).ok()?;
+    let origin = url.origin();
+    if !origin.is_tuple() {
+        return None;
+    }
+    let address = origin.ascii_serialization();
+    (host.document_origin.as_deref() == Some(&address)).then_some(address)
+}
+
+/// A leave question can outlast the normal handoff timeout. The window
+/// owns these views until the answer, even when their opener goes away.
+#[derive(Default)]
+pub(super) struct PendingPopups(Vec<(u64, u64, String)>);
+
+impl PendingPopups {
+    pub(super) fn push(&mut self, popup: (u64, u64, String)) {
+        crate::webview_native::hold_popup(popup.1, true);
+        self.0.push(popup);
+    }
+}
+
+impl Drop for PendingPopups {
+    fn drop(&mut self) {
+        for (_, id, _) in self.0.drain(..) {
+            crate::webview_native::reject_popup(id);
+        }
+    }
 }
 
 impl App {
+    pub(super) fn open_pending_popups(&mut self) -> bool {
+        if self.browser.pending_popups.0.is_empty()
+            || self.leave_question_open()
+            || self.objects(self.browser.saved.active)
+        {
+            return false;
+        }
+        for (opener, popup, url) in std::mem::take(&mut self.browser.pending_popups.0) {
+            crate::webview_native::hold_popup(popup, false);
+            self.popup_opened(opener, popup, url);
+        }
+        true
+    }
+
     /// The page of tab `opener` opened a window, which that tab's worker
     /// keeps under `popup`.
     pub(super) fn popup_opened(&mut self, opener: u64, popup: u64, url: String) {
         let tabs = &self.browser.saved.tabs;
-        // An opener closed meanwhile takes its window with it: nothing asks
-        // for it, and the worker closes what no tab took.
+        let features = crate::webview_native::take_popup_features(popup);
         let Some(container) = tabs
             .iter()
             .find(|tab| tab.key == opener)
             .map(|tab| tab.container)
         else {
+            crate::webview_native::reject_popup(popup);
             return;
         };
-        let features = crate::webview_native::take_popup_features(popup);
         let small = features.is_some_and(|features| features.popup);
-        if !small && self.popup_leaves_app(&url) {
+        let app_tabs = self.browser.web_app.as_ref().is_some_and(|app| app.root);
+        if app_tabs && !small && tabs.len() >= 16 {
+            crate::webview_native::reject_popup(popup);
             return;
         }
         // Until its first navigation commits, the window shows a blank document
@@ -81,7 +112,11 @@ impl App {
         let shown = String::from(POPUP_INITIAL_URL);
         // A popup window has no tabs to put another in: what it opens is a
         // popup window too.
-        if (small || self.popup_window) && self.popup_out.is_none() {
+        if small || (self.popup_window && !app_tabs) {
+            if self.popup_out.is_some() {
+                crate::webview_native::reject_popup(popup);
+                return;
+            }
             self.popup_out = Some(PopupWindow {
                 tab: TabInfo {
                     local_documents: Vec::new(),
@@ -161,7 +196,7 @@ impl App {
     }
 
     pub(super) fn popup_site_address(&self) -> String {
-        site_address(&self.browser.saved.tabs[self.browser.saved.active].url)
+        committed_origin(&self.webview.borrow()).unwrap_or_else(|| "Unknown page".into())
     }
 
     /// The bar of a popup window: who the page is from, where it is, and the
@@ -218,7 +253,7 @@ impl App {
     }
 
     /// A page asked to close its window. Only a window a page opened may be
-    /// closed by a page; its opener comes back to the front.
+    /// closed by a page. Only the selected tab returns focus to its opener.
     pub(super) fn popup_close_requested(&mut self, key: u64) -> Task<Message> {
         if let Some(task) = self.page_agreed_to_close(key) {
             return task;
@@ -229,11 +264,14 @@ impl App {
                 .browser
                 .web_app
                 .as_ref()
-                .is_some_and(|window| window.root)
+                .is_some_and(|window| window.root && self.browser.saved.tabs[0].key == key)
         {
             return Task::none();
         }
-        if self.popup_window && self.browser.saved.tabs.iter().any(|tab| tab.key == key) {
+        if self.popup_window
+            && self.browser.saved.tabs.len() == 1
+            && self.browser.saved.tabs.iter().any(|tab| tab.key == key)
+        {
             return Task::done(c(Command::CloseWindow));
         }
         let Some(opener) = self.browser.popup_openers.remove(&key) else {
@@ -248,13 +286,15 @@ impl App {
         else {
             return Task::none();
         };
+        let selected = self.browser.saved.active == index;
         let task = self.browser_command(Command::Close(index));
-        if let Some(opener) = self
-            .browser
-            .saved
-            .tabs
-            .iter()
-            .position(|tab| tab.key == opener)
+        if selected
+            && let Some(opener) = self
+                .browser
+                .saved
+                .tabs
+                .iter()
+                .position(|tab| tab.key == opener)
         {
             self.select_tab(opener);
         }
@@ -268,19 +308,116 @@ mod tests {
 
     #[test]
     fn popup_site_address_uses_the_origin_without_credentials_path_or_query() {
-        let mut app = browser_tests::app();
+        let app = browser_tests::app();
         for (url, expected) in [
             (
                 "https://decoy.example@real.example:8443/decoy.example?private=1",
                 "https://real.example:8443",
             ),
-            ("about:blank", "about:blank"),
-            ("data:text/html,https://decoy.example", "data:"),
+            ("about:blank", "Unknown page"),
+            ("data:text/html,https://decoy.example", "Unknown page"),
             ("blob:https://real.example/f81730da", "https://real.example"),
         ] {
-            app.browser.saved.tabs[0].url = url.into();
+            app.webview.borrow_mut().location = Some(url.into());
+            app.webview.borrow_mut().document_origin = Some(expected.into());
             assert_eq!(app.popup_site_address(), expected);
         }
+    }
+
+    #[test]
+    fn companion_closes_back_to_its_opener_and_keeps_the_main_page() {
+        let mut app = browser_tests::app();
+        app.popup_window = true;
+        let site = crate::web_apps::tests::app("notes", "https://notes.example/", None);
+        app.browser.become_web_app(site, None, true);
+        let main = app.browser.saved.tabs[0].key;
+        app.popup_opened(main, 12, "https://id.example/".into());
+        assert_eq!(app.browser.saved.active, 1);
+        let child = app.browser.saved.tabs[1].key;
+        let _ = app.browser_command(Command::Close(0));
+        assert_eq!(app.browser.saved.tabs[0].key, main);
+        let _ = app.popup_close_requested(child);
+        assert_eq!(app.browser.saved.active, 0);
+        assert_eq!(app.browser.saved.tabs.len(), 1);
+        assert!(app.browser.closed.is_empty());
+    }
+
+    #[test]
+    fn closing_a_background_tab_during_a_history_write_keeps_the_selected_tab() {
+        use enzui_webkit::page::{LoadStage, PageEvent};
+        let mut app = browser_tests::app();
+        app.browser.history_store = crate::history::Store::open(None);
+        let main = app.browser.saved.tabs[0].key;
+        app.popup_opened(main, 14, "https://id.example/".into());
+        app.popup_opened(main, 15, "https://notes.example/".into());
+        app.select_tab(1);
+        let selected = app.browser.saved.tabs[1].key;
+        let child = app.browser.saved.tabs[2].key;
+        let host = app.navigation_host(child).unwrap();
+        host.borrow_mut().location = Some("https://notes.example/".into());
+        host.borrow_mut().page_events.extend([
+            PageEvent::Load(LoadStage::Finished),
+            PageEvent::CloseRequested,
+        ]);
+        app.sync_browser_metadata();
+        assert_eq!(app.browser.saved.tabs.len(), 2);
+        assert_eq!(
+            app.browser.saved.tabs[app.browser.saved.active].key,
+            selected
+        );
+        assert!(app.navigation_host(child).is_none());
+        assert!(
+            app.browser
+                .history_store
+                .visited_domains(0, None)
+                .unwrap()
+                .contains("notes.example")
+        );
+    }
+
+    #[test]
+    fn related_view_waits_for_a_background_leave_question() {
+        use enzui_webkit::page::{PageEvent, PageRequestId, ScriptDialogKind, ScriptDialogRequest};
+        let mut app = browser_tests::app();
+        let main = app.browser.saved.tabs[0].key;
+        app.popup_opened(main, 20, "https://notes.example/".into());
+        let behind = app.browser.saved.tabs[1].key;
+        app.popup_opened(main, 21, "https://draft.example/".into());
+        app.select_tab(0);
+        let draft = app.browser.saved.tabs[2].key;
+        app.browser.leaving.window = Some([(draft, std::time::Instant::now())].into());
+        app.navigation_host(draft)
+            .unwrap()
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::ScriptDialog(ScriptDialogRequest {
+                id: PageRequestId::new(22),
+                kind: ScriptDialogKind::BeforeUnload,
+                message: String::new(),
+            }));
+        app.navigation_host(behind)
+            .unwrap()
+            .borrow_mut()
+            .page_events
+            .push(PageEvent::PopupOpened {
+                id: PageRequestId::new(23),
+                url: enzui_webkit::web::policy::PolicyUrl::new("https://id.example/"),
+                user_initiated: true,
+                background: false,
+            });
+        app.sync_browser_metadata();
+        app.sync_browser_metadata();
+        assert!(app.leave_question_open());
+        assert_eq!(app.browser.saved.tabs.len(), 3);
+        app.browser.dialog = None;
+        app.browser.prompt_tab = None;
+        let _ = app.leave_answered(Some(draft), false);
+        app.sync_browser_metadata();
+        assert_eq!(app.browser.saved.active, 3);
+        assert_eq!(
+            app.browser.popup_openers[&app.browser.saved.tabs[3].key],
+            behind
+        );
     }
 
     #[test]

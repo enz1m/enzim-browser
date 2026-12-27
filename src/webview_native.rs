@@ -67,6 +67,20 @@ pub(crate) fn take_popup_features(id: u64) -> Option<enzui_webkit::page::WindowF
 pub(crate) const CERTIFICATE_OVERRIDDEN: &str =
     "The certificate could not be verified; you chose to continue";
 
+pub(crate) fn hold_popup(id: u64, waiting: bool) {
+    #[cfg(feature = "wpe")]
+    real::hold_popup(id, waiting);
+    #[cfg(not(feature = "wpe"))]
+    let _ = (id, waiting);
+}
+
+pub(crate) fn reject_popup(id: u64) {
+    #[cfg(feature = "wpe")]
+    real::reject_popup(id);
+    #[cfg(not(feature = "wpe"))]
+    let _ = id;
+}
+
 /// The first line of a view's certificate details when the engine verified
 /// the certificate and no exception covers its host.
 pub(crate) const CERTIFICATE_VERIFIED: &str = "WebKit reported no certificate errors";
@@ -162,7 +176,8 @@ pub(crate) enum BrowserAction {
         job: crate::native_jobs::Job,
     },
     /// Gives the page the app badge, which only a web app's window shows.
-    WebApp,
+    WebApp(String),
+    RetireDocument,
     ExtensionCache {
         origin: String,
         clear: bool,
@@ -2003,7 +2018,15 @@ mod real {
 
     include!("native_tab_memory.rs");
 
+    struct OpeningTab {
+        popup: WebSession,
+        event: enzui_webkit::page::PageEvent,
+        check: enzui_webkit::page::PageRequestId,
+    }
+
     struct Worker {
+        opening_tabs: Vec<OpeningTab>,
+        origin_check: Option<enzui_webkit::page::PageRequestId>,
         // A sign-in was just sent. Over plain HTTP the connection the server
         // challenged on can be gone by then, and WebKit fails the load
         // rather than send the credentials it now holds on a new one.
@@ -2051,7 +2074,7 @@ mod real {
         active_filters: (usize, Vec<Arc<crate::filters::Source>>),
         filter_job: Option<crate::native_jobs::Job>,
         extensions: Option<Arc<crate::extensions::Plan>>,
-        web_app: bool,
+        web_app: Option<String>,
         extension_styles: Vec<enzui_webkit::page::ContentInjectionId>,
         session_size: Option<enzui_webkit::ViewportSize>,
         zoom: f64,
@@ -2161,7 +2184,7 @@ mod real {
 
     std::thread_local! {
         /// Windows pages opened, taken from their openers and not yet tabs.
-        static KEPT_POPUPS: std::cell::RefCell<Vec<(u64, std::time::Instant, WebSession)>> =
+        static KEPT_POPUPS: std::cell::RefCell<Vec<(u64, Option<std::time::Instant>, WebSession)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
 
@@ -2170,15 +2193,32 @@ mod real {
     fn keep_popup(id: u64, session: WebSession) {
         KEPT_POPUPS.with(|kept| {
             let mut kept = kept.borrow_mut();
-            kept.retain(|(_, since, _)| since.elapsed() < KEPT_POPUP);
-            kept.push((id, std::time::Instant::now(), session));
+            kept.retain(|(_, since, _)| since.is_none_or(|at| at.elapsed() < KEPT_POPUP));
+            kept.push((id, Some(std::time::Instant::now()), session));
         });
+    }
+
+    pub(super) fn hold_popup(id: u64, waiting: bool) {
+        KEPT_POPUPS.with(|kept| {
+            if let Some((_, since, _)) = kept.borrow_mut().iter_mut().find(|(key, _, _)| *key == id)
+            {
+                *since = (!waiting).then(std::time::Instant::now);
+            }
+        });
+    }
+
+    pub(super) fn reject_popup(id: u64) {
+        // App commands and related views share the main WPE lane.
+        let released = take_kept_popup(id).is_some();
+        if std::env::var_os("ENZIM_QA").is_some() {
+            eprintln!("Rejected popup {id}, released={released}");
+        }
     }
 
     fn take_kept_popup(id: u64) -> Option<WebSession> {
         KEPT_POPUPS.with(|kept| {
             let mut kept = kept.borrow_mut();
-            kept.retain(|(_, since, _)| since.elapsed() < KEPT_POPUP);
+            kept.retain(|(_, since, _)| since.is_none_or(|at| at.elapsed() < KEPT_POPUP));
             let at = kept.iter().position(|(kept, _, _)| *kept == id)?;
             Some(kept.remove(at).2)
         })
@@ -2235,12 +2275,24 @@ mod real {
                 self.credential_private,
             );
             self.credential_active |= installed;
-            if self.web_app {
+            if let Some(origin) = &self.web_app {
+                let isolated =
+                    enzui_webkit::page::ScriptWorld::Isolated("enzim-browser-identity".into());
+                let _ = self
+                    .session
+                    .register_message_handler("enzimBadge", &isolated);
+                DocumentScript::new(r#"addEventListener("enzimBadge", event => {
+                    if (event.target === window && Number.isInteger(event.detail))
+                        window.webkit.messageHandlers.enzimBadge.postMessage([self.origin, event.detail]);
+                });"#, isolated).install(&self.session).map_err(|error| error.to_string())?;
                 let world = enzui_webkit::page::ScriptWorld::Page;
-                let _ = self.session.register_message_handler("enzimBadge", &world);
                 self.session
                     .add_user_script(&enzui_webkit::page::UserScript {
-                        source: include_str!("web_app_badge.js").into(),
+                        source: format!(
+                            "if (self.origin === {}) {{ {} }}",
+                            serde_json::Value::String(origin.clone()),
+                            include_str!("web_app_badge.js")
+                        ),
                         world,
                         timing: enzui_webkit::page::ScriptTiming::DocumentStart,
                         frames: enzui_webkit::page::ScriptFrames::TopFrame,
@@ -2782,6 +2834,10 @@ mod real {
                 || self.graphics_deadline().is_some_and(|due| now >= due)
                 || self.favicons.pending()
                 || !self.native_operations.is_empty()
+                || self
+                    .opening_tabs
+                    .iter()
+                    .any(|tab| tab.popup.has_page_events())
                 || self
                     .resource_log
                     .as_ref()
@@ -3481,7 +3537,7 @@ mod real {
                 active_filters: (0, Vec::new()),
                 filter_job: None,
                 extensions: None,
-                web_app: false,
+                web_app: None,
                 extension_styles: Vec::new(),
                 session_size: initial_size,
                 zoom: 1.0,
@@ -3499,6 +3555,8 @@ mod real {
                 pending_copy: None,
                 copy_poll_due: None,
                 native_operations: Vec::new(),
+                opening_tabs: Vec::new(),
+                origin_check: None,
                 filter_store: None,
                 filter_cache,
                 filter_installation: None,
@@ -3554,6 +3612,7 @@ mod real {
             size: Option<enzui_webkit::ViewportSize>,
         ) -> Result<(), String> {
             self.native_operations.clear();
+            self.opening_tabs.clear();
             self.filter_installation.take();
             if let Some((id, job)) = self.pdf_job.take() {
                 self.session.cancel_pdf_export(id);
@@ -3591,7 +3650,7 @@ mod real {
                 self.visible,
             );
             replacement.filter_store.clone_from(&self.filter_store);
-            replacement.web_app = self.web_app;
+            replacement.web_app.clone_from(&self.web_app);
             replacement.set_extensions(self.extensions.clone())?;
             self.discard_gpu_frame();
             *self = replacement;
@@ -3643,6 +3702,47 @@ mod real {
                 super::add_command_error(&mut update, "resize viewport", error.to_string());
             }
             update
+        }
+
+        fn poll_opening_tabs(&mut self, events: &mut Vec<enzui_webkit::page::PageEvent>) {
+            use enzui_webkit::page::PageEvent;
+            for tab in std::mem::take(&mut self.opening_tabs) {
+                let mut linked = None;
+                let mut closed = false;
+                for event in tab.popup.take_page_events() {
+                    match event {
+                        PageEvent::ScriptResult { id, result } if id == tab.check => {
+                            linked = Some(result.as_deref() == Ok("true"));
+                        }
+                        PageEvent::CloseRequested | PageEvent::WebProcessTerminated(_) => {
+                            closed = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if closed {
+                    continue;
+                }
+                // A leave question in a related view can pause script replies.
+                // Elapsed time tells us nothing about the opener.
+                if linked.is_none() {
+                    self.opening_tabs.push(tab);
+                    continue;
+                }
+                if let PageEvent::PopupOpened { id, ref url, .. } = tab.event {
+                    if linked == Some(true) {
+                        super::remember_popup_features(id.get(), tab.popup.window_features());
+                        keep_popup(id.get(), tab.popup);
+                        events.push(tab.event);
+                    } else {
+                        events.push(PageEvent::PopupRequested {
+                            url: url.clone(),
+                            user_initiated: true,
+                            background: false,
+                        });
+                    }
+                }
+            }
         }
 
         fn update(
@@ -3754,47 +3854,81 @@ mod real {
                     true
                 }
             });
-            for event in &mut page_events {
-                // A window the page opened is taken at once and kept for its
-                // tab; one that cannot be taken is opened as an address. One
-                // opened with the middle button is let go and opened as an
-                // address too: its tab stays behind, and a window's view is
-                // only adopted by a tab on show.
-                if let enzui_webkit::page::PageEvent::PopupOpened {
+            page_events.retain_mut(|event| {
+                use enzui_webkit::page::{PageEvent, ScriptWorld};
+                // Related views can share a user-content manager. A script reply,
+                // unlike a message handler, belongs to this exact view and commit.
+                if matches!(
+                    event,
+                    PageEvent::Load(enzui_webkit::page::LoadStage::Committed)
+                ) {
+                    self.origin_check = self
+                        .session
+                        .evaluate_script(
+                            "self.origin",
+                            &ScriptWorld::Isolated("enzim-browser-identity".into()),
+                        )
+                        .ok();
+                }
+                if let PageEvent::ScriptResult { id, result } = event
+                    && Some(*id) == self.origin_check
+                {
+                    self.origin_check = None;
+                    if let Ok(json) = result {
+                        *event = PageEvent::ScriptMessage {
+                            handler: "enzimDocumentOrigin".into(),
+                            json: std::mem::take(json),
+                        };
+                    }
+                    return true;
+                }
+                let PageEvent::PopupOpened {
                     id,
                     url,
                     user_initiated,
-                    background: true,
+                    background,
                 } = event
-                {
+                else {
+                    return true;
+                };
+                if self.web_app.is_some() && !*user_initiated {
                     self.session.discard_popup(*id);
-                    *event = enzui_webkit::page::PageEvent::PopupRequested {
-                        url: url.clone(),
-                        user_initiated: *user_initiated,
-                        background: true,
-                    };
-                } else if let enzui_webkit::page::PageEvent::PopupOpened {
-                    id,
-                    url,
-                    user_initiated,
-                    background: false,
-                } = event
-                {
-                    match self.session.take_popup(*id) {
-                        Some(Ok(popup)) => {
-                            super::remember_popup_features(id.get(), popup.window_features());
-                            keep_popup(id.get(), popup);
-                        }
-                        _ => {
-                            *event = enzui_webkit::page::PageEvent::PopupRequested {
-                                url: url.clone(),
-                                user_initiated: *user_initiated,
-                                background: false,
-                            };
-                        }
+                    return false;
+                }
+                if *background {
+                    self.session.discard_popup(*id);
+                } else if let Some(Ok(popup)) = self.session.take_popup(*id) {
+                    let features = popup.window_features();
+                    if self.web_app.is_none() || features.popup {
+                        super::remember_popup_features(id.get(), features);
+                        keep_popup(id.get(), popup);
+                        return true;
+                    }
+                    if self.opening_tabs.len() >= 16 {
+                        return false;
+                    }
+                    // Ask the held initial document before navigation. The isolated world
+                    // sees WebKit's opener even if page script shadows the property.
+                    if let Ok(check) = popup.evaluate_script(
+                        "window.opener !== null",
+                        &ScriptWorld::Isolated("enzim-browser-chrome".into()),
+                    ) {
+                        self.opening_tabs.push(OpeningTab {
+                            popup,
+                            check,
+                            event: event.clone(),
+                        });
+                        return false;
                     }
                 }
-            }
+                *event = PageEvent::PopupRequested {
+                    url: url.clone(),
+                    user_initiated: *user_initiated,
+                    background: *background,
+                };
+                true
+            });
+            self.poll_opening_tabs(&mut page_events);
             for event in &page_events {
                 use enzui_webkit::page::PageEvent;
                 match event {
@@ -4925,10 +5059,10 @@ mod real {
                             return true;
                         }
                         Command::Browse {
-                            action: super::BrowserAction::WebApp,
+                            action: super::BrowserAction::WebApp(origin),
                             ..
                         } => {
-                            self.worker.web_app = true;
+                            self.worker.web_app = Some(origin);
                             return true;
                         }
                         Command::Browse {
@@ -5400,8 +5534,8 @@ mod real {
                                 worker.remove_site(domain, origin, job);
                                 Ok(())
                             }
-                            super::BrowserAction::WebApp => {
-                                worker.web_app = true;
+                            super::BrowserAction::WebApp(origin) => {
+                                worker.web_app = Some(origin);
                                 Ok(())
                             }
                             super::BrowserAction::ClearData(data) => {
@@ -5457,6 +5591,16 @@ mod real {
                                 });
                                 job.complete(result);
                                 Ok(())
+                            }
+                            super::BrowserAction::RetireDocument => {
+                                // Downloads belong to the network session. Replace the
+                                // document without killing a process shared by its opener.
+                                worker.session.set_muted(true);
+                                // Revocation stops camera and microphone synchronously,
+                                // even before the replacement document commits.
+                                let _ = worker.session.reset_origin_permissions();
+                                worker.session.stop_loading();
+                                worker.session.begin_load_html("<!doctype html>", "about:blank")
                             }
                             super::BrowserAction::Stop => {
                                 worker.session.stop_loading();

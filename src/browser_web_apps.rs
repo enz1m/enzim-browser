@@ -179,7 +179,10 @@ impl Browser {
         let Some(window) = &mut self.web_app else {
             return;
         };
-        let own = self.saved.extensions.for_web_app(&window.app.extensions);
+        let own = self
+            .saved
+            .extensions
+            .for_web_app(&window.app.extensions, &window.app.origin());
         window.shared_extensions = std::mem::replace(&mut self.saved.extensions, own);
         window.shared_permissions = std::mem::replace(
             &mut self.saved.site_permissions,
@@ -260,8 +263,7 @@ pub(crate) struct Removal {
     delete: bool,
 }
 
-/// Commands an app's window has no use for: it has one page, no tabs and none
-/// of the browser's own pages.
+/// An app has no user-created tabs or internal Browser pages.
 fn allows(command: &Command) -> bool {
     use Command as C;
     match command {
@@ -373,7 +375,20 @@ impl App {
     pub(super) fn web_app_gate(&mut self, command: &Command) -> Option<Task<Message>> {
         let container = self.browser.web_app.as_ref()?.container;
         match command {
-            Command::CloseActive => Some(Task::done(c(Command::Exit))),
+            Command::CloseActive if self.browser.saved.tabs.len() == 1 => {
+                Some(Task::done(c(Command::Exit)))
+            }
+            Command::CloseActive if self.browser.saved.active == 0 => Some(Task::none()),
+            Command::Close(0) | Command::AskClose(0) => Some(Task::none()),
+            Command::Cycle(_)
+            | Command::Close(_)
+            | Command::AskClose(_)
+            | Command::TabContext(..)
+            | Command::Action(ActionCommand::SelectNth(_))
+                if self.browser.saved.tabs.len() > 1 =>
+            {
+                None
+            }
             Command::Visit(url) | Command::Action(ActionCommand::OpenWindow(url, _)) => {
                 self.browser.panel = Panel::None;
                 if web_apps::site(url).is_some() {
@@ -388,20 +403,25 @@ impl App {
         }
     }
 
-    /// Where an address goes that would be a new tab. An app's window has no
-    /// tabs: its own site gets another window of the app, any other site the
+    /// An ordinary link has no opener. The app can open its own site in a new
+    /// window, while a link to another site belongs in the normal
     /// browser.
     pub(super) fn opens_outside(&mut self, url: &str) -> bool {
         let Some(window) = &self.browser.web_app else {
             return false;
         };
         let container = window.container;
-        match web_apps::site(url) {
-            Some(site) if site == window.app.site() => self.web_app_out.push(Out::Open {
-                app: Box::new(window.app.clone()),
-                container,
-                url: Some(url.to_owned()),
-            }),
+        match url::Url::parse(url)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https"))
+        {
+            Some(address) if address.origin().ascii_serialization() == window.app.origin() => {
+                self.web_app_out.push(Out::Open {
+                    app: Box::new(window.app.clone()),
+                    container,
+                    url: Some(url.to_owned()),
+                });
+            }
             Some(_) => self.web_app_out.push(Out::Visit {
                 url: url.to_owned(),
                 container,
@@ -411,38 +431,10 @@ impl App {
         true
     }
 
-    /// The same for a window its page opened, unless the page asked for a
-    /// popup, as sign-ins do.
-    pub(super) fn popup_leaves_app(&mut self, url: &str) -> bool {
-        let Some(window) = &self.browser.web_app else {
-            return false;
-        };
-        match web_apps::site(url) {
-            Some(site) if site != window.app.site() => {
-                self.web_app_out.push(Out::Visit {
-                    url: url.to_owned(),
-                    container: window.container,
-                });
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// The address on show unless it is known to be the app's own site.
-    fn away_from_app(&self) -> Option<String> {
+    pub(super) fn away_from_app(&self) -> Option<String> {
         let window = self.browser.web_app.as_ref()?;
-        let webview = self.webview.borrow();
-        // A refused address never becomes the tab's own.
-        let url = match &webview.native_worker_error {
-            Some(
-                crate::webview_native::NativeWorkerError::LocalRefused { url }
-                | crate::webview_native::NativeWorkerError::DestinationRefused { url, .. },
-            ) => url,
-            _ => &self.browser.saved.tabs[self.browser.saved.active].url,
-        };
-        let address = popups::site_address(url);
-        (web_apps::site(&address) != Some(window.app.site())).then_some(address)
+        let address = self.popup_site_address();
+        (address != window.app.origin()).then_some(address)
     }
 
     /// Whether the page on show can become an app.
@@ -1201,9 +1193,15 @@ impl App {
         .into_element()
     }
 
+    fn separate_app_tabs(&self) -> bool {
+        self.browser.saved.tabs.len() > 1
+            && (self.browser.viewport.width < 540. || self.away_from_app().is_some())
+    }
+
     /// The height of an app window's title bar.
     pub(super) fn web_app_bar_height(&self) -> f32 {
         (enzui_widgets::window_controls::default_control_size() + 8.0).max(36.0)
+            + if self.separate_app_tabs() { 34. } else { 0. }
     }
 
     pub(super) fn web_app_bar(&self) -> Element<'_, Message> {
@@ -1270,6 +1268,10 @@ impl App {
                 .size(ui_px(13.0))
                 .wrapping(iced::widget::text::Wrapping::None)
         };
+        let control = enzui_widgets::window_controls::default_control_size();
+        let side = 4.0 * control + 3.0 * ICON_ROW;
+        let width = self.browser.viewport.width - 36.;
+        let separate = self.separate_app_tabs();
         let middle: Element<'_, Message> = match self.away_from_app() {
             Some(address) => row![
                 window.root.then(|| {
@@ -1285,6 +1287,9 @@ impl App {
             .spacing(ICON_ROW)
             .align_y(iced::Alignment::Center)
             .into(),
+            None if self.browser.saved.tabs.len() > 1 && !separate => {
+                self.web_app_tabs(width - 2. * side)
+            }
             None => title(window.app.name.clone())
                 .ellipsis(iced::widget::text::Ellipsis::End)
                 .into(),
@@ -1294,10 +1299,8 @@ impl App {
             .show_maximize(true, c(Command::Maximize), false)
             .into_element();
         // Equal room on both sides keeps the name in the middle.
-        let control = enzui_widgets::window_controls::default_control_size();
-        let side = 4.0 * control + 3.0 * ICON_ROW;
         let narrow = self.browser.viewport.width < 2.0 * side + 160.0;
-        row![
+        let bar = row![
             container(tools).width(if narrow {
                 Length::Shrink
             } else {
@@ -1320,16 +1323,30 @@ impl App {
                 })
                 .align_x(iced::Alignment::End),
         ]
-        .align_y(iced::Alignment::Center)
-        .into()
+        .align_y(iced::Alignment::Center);
+        if separate {
+            column![bar, self.web_app_tabs(width)]
+                .spacing(2)
+                .align_x(iced::Alignment::Center)
+                .into()
+        } else {
+            bar.into()
+        }
+    }
+}
+
+impl AppWindow {
+    pub(crate) fn owns_document(&self, host: &WebViewService) -> bool {
+        popups::committed_origin(host).is_some_and(|origin| origin == self.app.origin())
     }
 
-    /// Notes the number the page wants on the app's icon.
-    pub(super) fn web_app_badge(&mut self, json: &str) {
-        if let Some(window) = &mut self.browser.web_app
-            && let Ok(count) = serde_json::from_str::<i64>(json)
+    pub(super) fn badge_message(&mut self, host: &WebViewService, json: &str) {
+        if self.root
+            && self.owns_document(host)
+            && let Ok((origin, count)) = serde_json::from_str::<(String, i64)>(json)
+            && origin == self.app.origin()
         {
-            window.badge = count.clamp(-1, 99_999);
+            self.badge = count.clamp(-1, 99_999);
         }
     }
 }

@@ -903,13 +903,13 @@ impl App {
                         );
                     }
                 }
-                if self.browser.web_app.is_some() {
+                if let Some(window) = &self.browser.web_app {
                     let service = self.webview.borrow();
                     if let (Some(native), Some(view)) = (&service.native, service.live_view) {
                         let _ = native.browse(
                             &service.router,
                             view,
-                            crate::webview_native::BrowserAction::WebApp,
+                            crate::webview_native::BrowserAction::WebApp(window.app.origin()),
                         );
                     }
                 }

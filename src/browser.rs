@@ -716,6 +716,7 @@ pub(crate) struct Browser {
     pub(crate) bar_open: Option<String>,
     /// The download whose place is being asked for.
     pub(crate) download_ask: Option<u64>,
+    pending_popups: popups::PendingPopups,
     /// The tabs made around windows pages opened, each with the tab that
     /// opened it.
     pub(crate) popup_openers: std::collections::BTreeMap<u64, u64>,
@@ -975,6 +976,7 @@ impl Browser {
             bookmark_edit: None,
             bar_open: None,
             download_ask: None,
+            pending_popups: Default::default(),
             popup_openers: std::collections::BTreeMap::new(),
             color: None,
             date: None,
@@ -1926,7 +1928,7 @@ impl App {
                             self.select_tab(if i == 0 { 1 } else { i - 1 });
                         }
                         let tab = self.browser.saved.tabs.remove(i);
-                        if tab.page_copy.is_none() {
+                        if self.browser.web_app.is_none() && tab.page_copy.is_none() {
                             self.browser.closed.push(tab);
                         }
                         if let Some(old) = self.browser.sleeping.remove(i) {
@@ -2654,8 +2656,8 @@ impl App {
         let mut history_titles_changed = false;
         let mut notification_relays = Vec::new();
         let mut sounds = Vec::new();
-        let mut background_popups = Vec::new();
         let mut background_closing = Vec::new();
+        let mut ordinary_links = Vec::new();
         for (i, tab) in self.browser.sleeping.iter_mut().enumerate() {
             let Some(tab) = tab else { continue };
             let mut host = tab.host.borrow_mut();
@@ -2718,7 +2720,7 @@ impl App {
                             .is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
                         {
                             background_visits.push((
-                                i,
+                                tab.key,
                                 crate::history::Visit {
                                     id: 0,
                                     url: tab.url.clone(),
@@ -2739,6 +2741,8 @@ impl App {
                             };
                             let sender = crate::website_notifications::Sender::of(
                                 self.browser.web_app.as_deref(),
+                                &host,
+                                &request,
                             );
                             let (relays, error) = self.browser.desktop_notifications.show(
                                 target,
@@ -2769,7 +2773,19 @@ impl App {
                     PageEvent::PlayingAudio(sounding) => {
                         sounds.push((self.browser.saved.tabs[i].key, sounding));
                     }
-                    PageEvent::PopupOpened { id, url, .. } => background_popups.push((
+                    PageEvent::ScriptMessage { handler, json } if handler == "enzimBadge" => {
+                        if let Some(window) = &mut self.browser.web_app {
+                            window.badge_message(&host, &json);
+                        }
+                    }
+                    PageEvent::PopupRequested {
+                        url,
+                        user_initiated: true,
+                        ..
+                    } if self.browser.web_app.is_some() => {
+                        ordinary_links.push(url.as_str().to_owned());
+                    }
+                    PageEvent::PopupOpened { id, url, .. } => self.browser.pending_popups.push((
                         self.browser.saved.tabs[i].key,
                         id.get(),
                         url.as_str().to_owned(),
@@ -2785,6 +2801,9 @@ impl App {
         for (key, sounding) in sounds.drain(..) {
             self.tab_sounds(key, sounding);
         }
+        for url in ordinary_links {
+            self.opens_outside(&url);
+        }
         for key in background_closing {
             let task = self.popup_close_requested(key);
             self.pending_tasks.push(task);
@@ -2794,18 +2813,15 @@ impl App {
         }
         // A window opened from a tab behind comes to the front like any
         // other; the tab on show is then another, and is read next time.
-        if !background_popups.is_empty() {
-            for (opener, popup, url) in background_popups {
-                self.popup_opened(opener, popup, url);
-            }
+        if self.open_pending_popups() {
             return;
         }
         if !background_visits.is_empty() || history_titles_changed {
-            for (index, visit) in background_visits {
+            for (key, visit) in background_visits {
                 match self.browser.history_store.record(&visit) {
                     Ok(recorded) => {
-                        if let Some(tab) = &self.browser.sleeping[index] {
-                            tab.host.borrow_mut().history_visit = Some(recorded);
+                        if let Some(host) = self.navigation_host(key) {
+                            host.borrow_mut().history_visit = Some(recorded);
                         }
                     }
                     Err(error) => self.browser.toasts.error("history", error),
@@ -2862,7 +2878,6 @@ impl App {
         let mut passkey_left = false;
         let mut popup = None;
         let mut background_requests = Vec::new();
-        let mut opened_popups = Vec::new();
         let mut closing_popups = Vec::new();
         let mut colors = Vec::new();
         let mut date_messages = Vec::new();
@@ -2871,7 +2886,6 @@ impl App {
         let mut external_link = None;
         let mut store_link = None;
         let mut web_app_offers = Vec::new();
-        let mut web_app_badge = None;
         let events = std::mem::take(&mut service.page_events);
         for ev in events {
             use enzui_webkit::page::PageEvent;
@@ -2913,7 +2927,11 @@ impl App {
                     background: true,
                 } => background_requests.push(url.as_str().to_owned()),
                 PageEvent::PopupOpened { id, url, .. } => {
-                    opened_popups.push((current.key, id.get(), url.as_str().to_owned()));
+                    self.browser.pending_popups.push((
+                        current.key,
+                        id.get(),
+                        url.as_str().to_owned(),
+                    ));
                 }
                 PageEvent::CloseRequested => closing_popups.push(current.key),
                 PageEvent::ColorChooser(request) => colors.push((current.key, request)),
@@ -2951,7 +2969,9 @@ impl App {
                     web_app_offers.push(json);
                 }
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimBadge" => {
-                    web_app_badge = Some(json);
+                    if let Some(window) = &mut self.browser.web_app {
+                        window.badge_message(&service, &json);
+                    }
                 }
                 PageEvent::OptionMenu(options) => {
                     self.browser.option_highlight = prompts::list_start(&options);
@@ -3049,6 +3069,8 @@ impl App {
                         };
                         let sender = crate::website_notifications::Sender::of(
                             self.browser.web_app.as_deref(),
+                            &service,
+                            &request,
                         );
                         let (relays, error) = self.browser.desktop_notifications.show(
                             target,
@@ -3175,6 +3197,11 @@ impl App {
                         && service.profile == enzui_webkit::web::WebProfile::shared()
                         && service.location.as_deref() == Some(&current.url)
                         && crate::webview_native::certificate_verified(service.tls.as_deref())
+                        && self
+                            .browser
+                            .web_app
+                            .as_ref()
+                            .is_none_or(|app| app.owns_document(&service))
                         && self.browser.saved.extensions.plan().context_tools
                     {
                         use enzui_widgets::context_menu_host::ContextMenuItem;
@@ -3301,9 +3328,7 @@ impl App {
             let task = self.popup_close_requested(key);
             self.pending_tasks.push(task);
         }
-        for (opener, popup, url) in opened_popups {
-            self.popup_opened(opener, popup, url);
-        }
+        self.open_pending_popups();
         for entered in fullscreen_changes {
             self.page_fullscreen(entered);
         }
@@ -3312,9 +3337,6 @@ impl App {
         }
         for json in web_app_offers {
             self.install_offer(&json);
-        }
-        if let Some(json) = web_app_badge {
-            self.web_app_badge(&json);
         }
         self.follow_site_zoom();
         if let Some(request) = store_link {
@@ -3688,6 +3710,16 @@ fn tab_context_items(
 ) -> Vec<enzui_widgets::context_menu_host::ContextMenuItem<Command>> {
     use enzui_widgets::context_menu_host::ContextMenuItem as I;
     let tab = &browser.saved.tabs[index];
+    if browser.web_app.is_some() {
+        let mut items = vec![
+            I::command(Command::Visit(tab.url.clone()), "Open in Browser")
+                .enabled(crate::web_apps::host(&tab.url).is_some()),
+        ];
+        if index != 0 {
+            items.push(I::command(Command::AskClose(index), "Close tab"));
+        }
+        return items;
+    }
     let mut items = vec![
         I::command(
             Command::Pin(index),

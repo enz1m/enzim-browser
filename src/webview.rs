@@ -210,6 +210,8 @@ pub(crate) struct WebViewService {
     pub(crate) dom_report: Option<String>,
     // The address of the document on show, not of a pending load.
     pub(crate) location: Option<String>,
+    pub(crate) document_origin: Option<String>,
+    pub(crate) retire_pending: bool,
     /// The Browser, not the page, started the load under way: set by its
     /// own navigations and by a new view, cleared when a document commits.
     pub(crate) host_navigation: bool,
@@ -498,6 +500,8 @@ impl WebViewService {
             sandbox_checks: 0,
             dom_report: None,
             location: None,
+            document_origin: None,
+            retire_pending: false,
             host_navigation: true,
             history_navigation: false,
             history_step: false,
@@ -1165,6 +1169,11 @@ impl WebViewService {
                 }
                 match event {
                     enzui_webkit::page::PageEvent::ScriptMessage { handler, json }
+                        if handler == "enzimDocumentOrigin" =>
+                    {
+                        self.document_origin = serde_json::from_str(json).ok();
+                    }
+                    enzui_webkit::page::PageEvent::ScriptMessage { handler, json }
                         if handler == "enzimBackground" =>
                     {
                         let expected = update
@@ -1187,6 +1196,7 @@ impl WebViewService {
                         enzui_webkit::page::LoadStage::Committed,
                     ) => {
                         self.extension_epoch = self.extension_epoch.wrapping_add(1);
+                        self.document_origin = None;
                         self.host_navigation = false;
                         self.history_step = false;
                         // A new document leaves an earlier refusal behind.

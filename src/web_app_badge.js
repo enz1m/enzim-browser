@@ -1,6 +1,6 @@
 (() => {
     // The engine has no app badge of its own.
-    const post = value => window.webkit.messageHandlers.enzimBadge.postMessage(value);
+    const post = value => window.dispatchEvent(new CustomEvent("enzimBadge", { detail: value }));
     const define = (name, value) => Object.defineProperty(Navigator.prototype, name, {
         value, configurable: true, enumerable: true, writable: true,
     });

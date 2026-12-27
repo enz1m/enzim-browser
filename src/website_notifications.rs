@@ -57,8 +57,16 @@ pub(crate) struct Sender {
     icon: Vec<u8>,
 }
 impl Sender {
-    pub(crate) fn of(window: Option<&crate::browser::web_apps_ui::AppWindow>) -> Option<Self> {
-        let app = &window?.app;
+    pub(crate) fn of(
+        window: Option<&crate::browser::web_apps_ui::AppWindow>,
+        host: &crate::webview::WebViewService,
+        request: &enzui_webkit::page::NotificationRequest,
+    ) -> Option<Self> {
+        let window = window?;
+        let app = &window.app;
+        if !window.owns_document(host) || request.origin.as_ref()?.as_str() != app.origin() {
+            return None;
+        }
         Some(Self {
             launcher: app.launcher_id(),
             host: app.host(),

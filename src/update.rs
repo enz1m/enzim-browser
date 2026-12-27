@@ -114,6 +114,7 @@ impl App {
         } else {
             self.sync_browser();
         }
+        self.refresh_fullscreen_notice();
         if self.browser_mode {
             let service = self.webview.borrow();
             if service.location != self.last_location {

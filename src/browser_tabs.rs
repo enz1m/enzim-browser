@@ -773,16 +773,46 @@ impl App {
         );
         self.apply_tab_drop(request);
     }
+    pub(super) fn web_app_tabs(&self, available: f32) -> Element<'_, Message> {
+        let count = self.browser.saved.tabs.len();
+        let width = (available / count as f32 - 2.).clamp(34., 196.);
+        let plan = TopTabPlan {
+            width,
+            header: 0.,
+            icons: width < 100.,
+            visible: Vec::new(),
+            overflow: false,
+        };
+        let tabs = (0..count).fold(row![].spacing(2), |tabs, i| {
+            tabs.push(self.tab_row(i, Layout::Top, Some(&plan)))
+        });
+        if (width + 2.) * count as f32 <= available {
+            return tabs.into();
+        }
+        scrollable(tabs)
+            .direction(iced::widget::scrollable::Direction::Horizontal(
+                iced::widget::scrollable::Scrollbar::new()
+                    .width(2)
+                    .scroller_width(2),
+            ))
+            .into()
+    }
+
     fn tab_row(&self, i: usize, layout: Layout, plan: Option<&TopTabPlan>) -> Element<'_, Message> {
         let tab = &self.browser.saved.tabs[i];
         let selected = self.browser.library.is_none() && i == self.browser.saved.active;
         let icons = layout == Layout::Icons || plan.is_some_and(|p| p.icons);
         let rail = layout == Layout::Icons;
         let top = layout == Layout::Top;
-        let height = self.chrome_metrics().tab - if top { 4.0 } else { 0.0 };
+        let height = if self.browser.web_app.is_some() {
+            30.
+        } else {
+            self.chrome_metrics().tab - if top { 4.0 } else { 0.0 }
+        };
         // The row's whole height: in the rail the tile and the reach above it.
         let row_height = height + if rail { RAIL_REACH_Y } else { 0.0 };
-        let close_on_hover = !(top && icons && plan.is_some_and(|p| p.width < 44.));
+        let close_on_hover = !(top && icons && plan.is_some_and(|p| p.width < 44.))
+            && (self.browser.web_app.is_none() || i != 0);
         let in_container = self
             .browser
             .saved
@@ -830,7 +860,7 @@ impl App {
                     .saved
                     .containers
                     .iter()
-                    .find(|c| Some(c.id) == tab.container)
+                    .find(|c| Some(c.id) == tab.container && self.browser.web_app.is_none())
                 {
                     if icons {
                         let color = group_ink(entry.color, self.look().palette.is_dark());

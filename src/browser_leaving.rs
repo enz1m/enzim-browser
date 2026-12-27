@@ -215,7 +215,7 @@ impl App {
     }
 
     /// Whether a page's leave question waits to be shown.
-    fn objects(&self, index: usize) -> bool {
+    pub(super) fn objects(&self, index: usize) -> bool {
         let objects =
             |host: &RefCell<WebViewService>| host.borrow().page_events.iter().any(asks_to_stay);
         if index == self.browser.saved.active {

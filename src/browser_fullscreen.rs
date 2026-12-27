@@ -13,21 +13,62 @@ use super::*;
 const LEAVE: &str =
     "(document.exitFullscreen||document.webkitExitFullscreen||function(){}).call(document)";
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Fullscreen {
     /// The person asked: until they ask again.
     pub(crate) window: bool,
+    shown: Option<(u64, String)>,
     /// A page asked: the tab it is in.
     pub(crate) page: Option<u64>,
 }
 
 impl Fullscreen {
-    pub(crate) fn on(self) -> bool {
+    pub(crate) fn on(&self) -> bool {
         self.window || self.page.is_some()
     }
 }
 
 impl App {
+    fn fullscreen_notice(&mut self, key: &str) {
+        let notice = format!("Press {key} to leave full screen");
+        let origin = self
+            .browser
+            .web_app
+            .as_ref()
+            .map(|_| self.popup_site_address());
+        self.browser.fullscreen.shown = origin.as_ref().map(|address| {
+            (
+                self.browser.saved.tabs[self.browser.saved.active].key,
+                address.clone(),
+            )
+        });
+        self.browser.toasts.done(match origin {
+            Some(address) => format!("{address}  ·  {notice}"),
+            None => notice,
+        });
+    }
+
+    pub(crate) fn refresh_fullscreen_notice(&mut self) {
+        if !self.browser.fullscreen.on() || self.browser.web_app.is_none() {
+            self.browser.fullscreen.shown = None;
+            return;
+        }
+        let tab = self.browser.saved.tabs[self.browser.saved.active].key;
+        if self
+            .browser
+            .fullscreen
+            .shown
+            .as_ref()
+            .is_none_or(|(key, address)| *key != tab || *address != self.popup_site_address())
+        {
+            self.fullscreen_notice(if self.browser.fullscreen.window {
+                "F11"
+            } else {
+                "Esc"
+            });
+        }
+    }
+
     fn window_mode(&self) -> Task<Message> {
         let mode = if self.browser.fullscreen.on() {
             iced::window::Mode::Fullscreen
@@ -47,7 +88,7 @@ impl App {
         if entered {
             self.browser.fullscreen.page = Some(tab);
             if !was {
-                self.browser.toasts.done("Press Esc to leave full screen");
+                self.fullscreen_notice("Esc");
             }
         } else if self.browser.fullscreen.page == Some(tab) {
             self.browser.fullscreen.page = None;
@@ -65,7 +106,7 @@ impl App {
             self.leave_page_fullscreen();
         } else {
             self.browser.fullscreen.window = true;
-            self.browser.toasts.done("Press F11 to leave full screen");
+            self.fullscreen_notice("F11");
         }
         self.window_mode()
     }
