@@ -10,7 +10,7 @@ pub(crate) struct App {
     pub(crate) window_id: Option<iced::window::Id>,
     pub(crate) window_scale: Option<f32>,
     /// A window to open: whether it is private, and the address it opens on.
-    pub(crate) new_window: Option<(bool, Option<String>)>,
+    pub(crate) new_window: Option<(bool, Option<String>, Option<u64>)>,
     /// A tab to open a window around, with its page as it is.
     pub(crate) moved_out: Option<crate::browser::tab_move::MovedTab>,
     /// A window a page opened as a popup, to open as a small window of its own.
@@ -220,7 +220,16 @@ impl App {
         app.publish_look();
         app.appearance_own_read();
         let corners = app.appearance_corners();
-        (app, Task::batch([theme_task, nav, credentials, corners]))
+        (
+            app,
+            Task::batch([
+                theme_task,
+                nav,
+                credentials,
+                corners,
+                Self::check_launcher(),
+            ]),
+        )
     }
 
     /// Makes this the window of a temporary sign-in that starts at `address`.

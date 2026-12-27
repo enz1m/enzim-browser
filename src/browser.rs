@@ -592,6 +592,7 @@ pub(crate) struct Browser {
     pub(crate) web_app: Option<Box<web_apps_ui::AppWindow>>,
     /// A window without a tab strip: it saves the last normal window's tabs.
     pub(crate) borrows_session: bool,
+    launcher_available: bool,
     pub(crate) web_app_install: Option<web_apps_ui::Install>,
     pub(crate) web_app_removal: Option<web_apps_ui::Removal>,
     pub(crate) extension_popup: extensions_ui::popup::Popup,
@@ -864,6 +865,7 @@ impl Browser {
         Self {
             web_app: None,
             borrows_session: false,
+            launcher_available: false,
             web_app_install: None,
             web_app_removal: None,
             extension_popup: Default::default(),
@@ -937,7 +939,7 @@ impl Browser {
             private_profiles: Default::default(),
             chooser: enzui_widgets::file_chooser::ChooserSession::new().with_fallback(),
             context: Default::default(),
-            menu_model: menu_model(&saved.containers),
+            menu_model: menu_model(&saved.containers, false),
             menu_state: enzui_core::menu_model::MenuState::closed(),
             zoom_menu_model: zoom::preset_model(100, false),
             zoom_menu_state: enzui_core::menu_model::MenuState::closed(),
@@ -1441,7 +1443,6 @@ impl App {
             ))),
             Menu(event) => {
                 if matches!(event, enzui_widgets::menu_button::MenuButtonEvent::Open(_)) {
-                    self.browser.menu_model = menu_model(&self.browser.saved.containers);
                     self.refresh_library_menu();
                     self.browser.panel = crate::browser::Panel::None;
                 }
@@ -2026,7 +2027,7 @@ impl App {
                 }
             }
             NewWindow | NewPrivateWindow => {
-                self.new_window = Some((matches!(cmd, NewPrivateWindow), None));
+                self.new_window = Some((matches!(cmd, NewPrivateWindow), None, None));
                 self.browser.panel = crate::browser::Panel::None;
             }
             Minimize => {
@@ -3810,10 +3811,16 @@ fn chrome_context_items(
         I::command(Command::Panel(Panel::Settings), "Settings"),
     ]
 }
-fn menu_model(containers: &[crate::profiles::Container]) -> enzui_core::menu_model::MenuModel {
+fn menu_model(
+    containers: &[crate::profiles::Container],
+    launcher_available: bool,
+) -> enzui_core::menu_model::MenuModel {
     use enzui_core::menu_model::{MenuEntryModel, MenuModel};
     let mut entries = vec![];
     for (id, label, symbol, shortcut, _) in menu_commands() {
+        if id == "web-app" && !launcher_available {
+            continue;
+        }
         if matches!(id, "bookmarks" | "find" | "settings") {
             entries.push(MenuEntryModel::separator(format!("separator-{id}")));
         }

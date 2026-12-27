@@ -393,7 +393,7 @@ impl Windows {
             })
             .collect();
         for (parent, private, popup) in popups {
-            tasks.push(self.open_window(parent, private, None, None, Some(popup)));
+            tasks.push(self.open_window(parent, private, None, None, None, Some(popup)));
         }
         for (id, app) in &mut self.apps {
             let id = *id;
@@ -650,18 +650,18 @@ impl Windows {
                 } else {
                     self.run_assistant_calls(id, calls)
                 };
-                if let Some((private, url)) = new_window {
+                if let Some((private, url, container)) = new_window {
                     return Task::batch([
                         task,
                         calls,
-                        self.open_window(id, private, url, None, None),
+                        self.open_window(id, private, url, container, None, None),
                     ]);
                 }
                 if let Some(moved) = moved {
                     return Task::batch([
                         task,
                         calls,
-                        self.open_window(id, private, None, Some(moved), None),
+                        self.open_window(id, private, None, None, Some(moved), None),
                     ]);
                 }
                 Task::batch([task, calls])
@@ -731,7 +731,14 @@ impl Windows {
                 let Some(parent) = parent else {
                     continue;
                 };
-                tasks.push(self.open_window(parent, request.private, request.url, None, None));
+                tasks.push(self.open_window(
+                    parent,
+                    request.private,
+                    request.url,
+                    None,
+                    None,
+                    None,
+                ));
             } else {
                 shown = target;
                 visits.extend(request.url);
@@ -789,6 +796,7 @@ impl Windows {
         parent: window::Id,
         private: bool,
         url: Option<String>,
+        container: Option<u64>,
         moved: Option<crate::browser::tab_move::MovedTab>,
         popup: Option<crate::browser::popups::PopupWindow>,
     ) -> Task<Event> {
@@ -837,7 +845,7 @@ impl Windows {
             url: url.clone(),
             pinned: false,
             group: None,
-            container: None,
+            container,
         }];
         next.browser.saved.active = 0;
         next.browser.sleeping = vec![None];
@@ -884,6 +892,9 @@ impl Windows {
             ),
             None => open(),
         };
+        if !private && !next.popup_window {
+            navigation = Task::batch([navigation, App::check_launcher()]);
+        }
         next.window_id = Some(new_id);
         self.apps.insert(new_id, next);
         for app in self.apps.values_mut() {

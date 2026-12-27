@@ -1432,7 +1432,7 @@ impl Windows {
             .map(|(id, _)| *id)
             .ok_or_else(|| failure("unavailable", "No browser window is open."))?;
         let before: Vec<_> = self.apps.keys().copied().collect();
-        let task = self.open_window(parent, false, url, None, None);
+        let task = self.open_window(parent, false, url, None, None, None);
         let id = self
             .apps
             .keys()

@@ -458,11 +458,11 @@ impl App {
                     self.moved_out = Some(moved);
                     return Task::none();
                 }
-                self.new_window = Some((self.browser.private, Some(url)));
+                self.new_window = Some((self.browser.private, Some(url), None));
                 return self.browser_command(Command::Close(index));
             }
             OpenWindow(url, private) => {
-                self.new_window = Some((private || self.browser.private, Some(url)));
+                self.new_window = Some((private || self.browser.private, Some(url), None));
             }
             VisitBackground(url) => self.visit_background(url),
             SelectNth(nth) => {

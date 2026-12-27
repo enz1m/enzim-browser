@@ -15,12 +15,14 @@ const ICON_ROW: f32 = 4.0;
 
 #[derive(Debug, Clone)]
 pub(crate) enum WebAppCommand {
+    LauncherAvailable(bool),
     /// Asks how to install the page on show. Only a control of the browser
     /// sends this, never a page.
     Install,
     Name(String),
     Place(usize),
     Confirm,
+    OpenNormally,
     Installed(
         Box<WebApp>,
         Option<crate::profiles::Container>,
@@ -245,6 +247,7 @@ pub(crate) struct Install {
     place: usize,
     busy: bool,
     error: String,
+    declined: bool,
 }
 
 /// The question that removes an app.
@@ -340,8 +343,17 @@ pub(super) fn keep_app_entries(
     });
 }
 
+const DESKTOP_REFUSED: &str = "Your desktop couldn’t add this app. Updating your system may help.";
+
 async fn add(app: WebApp) -> Result<bool, String> {
-    if web_apps::launcher::install(&app).await?.is_none() {
+    if web_apps::launcher::install(&app)
+        .await
+        .map_err(|reason| {
+            eprintln!("Web app installation failed: {reason}");
+            DESKTOP_REFUSED.to_owned()
+        })?
+        .is_none()
+    {
         return Ok(false);
     }
     let listed = web_apps::edit(|apps| {
@@ -435,7 +447,8 @@ impl App {
 
     /// Whether the page on show can become an app.
     pub(super) fn installable(&self) -> bool {
-        !self.browser.private
+        self.browser.launcher_available
+            && !self.browser.private
             && !self.popup_window
             && self.browser.library.is_none()
             && self.browser.pdf.is_none()
@@ -493,6 +506,7 @@ impl App {
             address: tab.url,
             busy: false,
             error: String::new(),
+            declined: false,
         });
         self.browser.panel = Panel::WebAppInstall;
         self.suspend_webpage_keyboard();
@@ -537,6 +551,7 @@ impl App {
         if install.busy {
             return Task::none();
         }
+        install.declined = false;
         let name = manifest::tidy_name(&install.name);
         if name.is_empty() {
             install.error = "Give the app a name.".into();
@@ -600,6 +615,7 @@ impl App {
             Err(error) => {
                 if let Some(install) = &mut self.browser.web_app_install {
                     install.busy = false;
+                    install.declined = error == DESKTOP_REFUSED;
                     install.error = error;
                 } else {
                     self.browser.toasts.error("web-app", error);
@@ -629,8 +645,18 @@ impl App {
         });
     }
 
+    pub(crate) fn check_launcher() -> Task<Message> {
+        Task::perform(web_apps::launcher::available(), |available| {
+            w(WebAppCommand::LauncherAvailable(available))
+        })
+    }
+
     pub(super) fn web_app_command(&mut self, command: WebAppCommand) -> Task<Message> {
         match command {
+            WebAppCommand::LauncherAvailable(available) => {
+                self.browser.launcher_available = available;
+                self.refresh_library_menu();
+            }
             WebAppCommand::Install => return self.install_question(),
             WebAppCommand::Name(name) => {
                 if let Some(install) = &mut self.browser.web_app_install {
@@ -642,6 +668,19 @@ impl App {
             WebAppCommand::Place(place) => {
                 if let Some(install) = &mut self.browser.web_app_install {
                     install.place = place;
+                }
+            }
+            WebAppCommand::OpenNormally => {
+                if let Some(install) = &self.browser.web_app_install
+                    && install.declined
+                    && !install.busy
+                {
+                    let tab = &self.browser.saved.tabs[self.browser.saved.active];
+                    if install.address == tab.url {
+                        self.new_window =
+                            Some((false, Some(install.address.clone()), tab.container));
+                    }
+                    return self.browser_command(Command::Dismiss);
                 }
             }
             WebAppCommand::Confirm => return self.install_confirmed(),
@@ -861,6 +900,14 @@ impl App {
         if !install.error.is_empty() {
             body = body.push(text(install.error.clone()).size(ui_px(13.0)));
         }
+        if install.declined {
+            body = body.push(
+                enz_button("Open in a normal window", w(WebAppCommand::OpenNormally))
+                    .kind(ButtonKind::Quiet)
+                    .size(ButtonSize::Md)
+                    .into_element(),
+            );
+        }
         let body = body.push(
             row![
                 Space::new().width(Length::Fill),
@@ -953,7 +1000,14 @@ impl App {
                     .into_element(),
             );
         }
-        if !any {
+        if !self.browser.launcher_available {
+            rows = rows.push(
+                enz_preferences_row("Web app installation unavailable")
+                    .icon("app-window")
+                    .subtitle("This desktop does not provide a launcher portal for web apps.")
+                    .into_element(),
+            );
+        } else if !any {
             rows = rows.push(
                 enz_preferences_row("Install a site as an app")
                     .icon("app-window")
@@ -1277,5 +1331,47 @@ impl App {
         {
             window.badge = count.clamp(-1, 99_999);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_launcher_hides_install_and_refusal_keeps_the_question() {
+        let mut app = browser_tests::app();
+        let url = "https://notes.example/";
+        app.browser.saved.tabs[0].url = url.into();
+        let offered = |app: &App| {
+            app.browser
+                .menu_model
+                .entries()
+                .iter()
+                .any(|entry| entry.id().as_str() == "web-app")
+        };
+        assert!(!app.installable() && !offered(&app));
+        let _ = app.web_app_command(WebAppCommand::LauncherAvailable(true));
+        assert!(app.installable() && offered(&app));
+        let _ = app.install_question();
+        let _ = app.web_app_command(WebAppCommand::Name("My notes".into()));
+        let count = app.browser.saved.containers.len();
+        let draft = crate::profiles::Container::create("My notes", count).expect("draft container");
+        app.installed(
+            Box::new(web_apps::tests::app("notes", url, None)),
+            Some(draft),
+            Err(DESKTOP_REFUSED.into()),
+        );
+        assert_eq!(app.browser.saved.containers.len(), count);
+        assert_eq!(
+            app.browser
+                .web_app_install
+                .as_ref()
+                .expect("installation question")
+                .name,
+            "My notes"
+        );
+        let _ = app.web_app_command(WebAppCommand::OpenNormally);
+        assert_eq!(app.new_window, Some((false, Some(url.into()), None)));
     }
 }

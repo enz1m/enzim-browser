@@ -12,6 +12,27 @@ const LAUNCHER: &str = "org.freedesktop.portal.DynamicLauncher";
 const REQUEST: &str = "org.freedesktop.portal.Request";
 const WEB_APP: u32 = 2;
 
+pub(crate) async fn available() -> bool {
+    let Ok(connection) = Connection::session().await else {
+        return false;
+    };
+    let Ok(portal) = Proxy::new(&connection, DESKTOP, PATH, LAUNCHER).await else {
+        return false;
+    };
+    portal
+        .get_property::<u32>("version")
+        .await
+        .is_ok_and(|version| version >= 1)
+        && portal
+            .get_property::<u32>("SupportedLauncherTypes")
+            .await
+            .is_ok_and(|types| types & WEB_APP != 0)
+}
+
+fn trusted_desktop(desktops: &str) -> bool {
+    desktops.split(':').next() == Some("enzimOS")
+}
+
 fn plain(error: &zbus::Error) -> String {
     match error {
         zbus::Error::MethodError(name, ..)
@@ -45,16 +66,21 @@ pub(crate) async fn install(app: &WebApp) -> Result<Option<()>, String> {
         .map_err(|error| plain(&error))?;
     let picture = app.icon_bytes();
     let icon = || Value::from(("bytes", Value::from(picture.clone())));
-    // Granted only by a desktop that trusts this browser's own question.
-    let token: Result<String, _> = portal
-        .call(
-            "RequestInstallToken",
-            &(&app.name, icon(), HashMap::<&str, Value<'_>>::new()),
-        )
-        .await;
+    // A token grant can crash older portal frontends. Only enzimOS ships a known compatible pair.
+    let token = if trusted_desktop(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()) {
+        let token: Result<String, _> = portal
+            .call(
+                "RequestInstallToken",
+                &(&app.name, icon(), HashMap::<&str, Value<'_>>::new()),
+            )
+            .await;
+        token.ok()
+    } else {
+        None
+    };
     let token = match token {
-        Ok(token) => token,
-        Err(_) => match prepare(&connection, &portal, app, icon()).await? {
+        Some(token) => token,
+        None => match prepare(&connection, &portal, app, icon()).await? {
             Some(token) => token,
             None => return Ok(None),
         },
@@ -141,4 +167,15 @@ pub(crate) async fn uninstall(launcher_id: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_enzimos_skips_the_desktop_question() {
+        assert!(super::trusted_desktop("enzimOS:enzUI:Hyprland"));
+        for desktop in ["", "ubuntu:GNOME", "KDE", "GNOME:enzimOS", "enzimOS-test"] {
+            assert!(!super::trusted_desktop(desktop));
+        }
+    }
 }

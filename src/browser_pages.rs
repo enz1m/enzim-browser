@@ -148,21 +148,24 @@ impl App {
     }
     pub(crate) fn refresh_library_menu(&mut self) {
         let enabled = self.browser.library.is_none();
-        let entries = menu_model(&self.browser.saved.containers)
-            .entries()
-            .iter()
-            .cloned()
-            .map(|entry| {
-                if matches!(
-                    entry.id().as_str(),
-                    "find" | "save" | "print" | "screenshot" | "devtools" | "web-app"
-                ) {
-                    entry.enabled(enabled)
-                } else {
-                    entry
-                }
-            })
-            .collect();
+        let entries = menu_model(
+            &self.browser.saved.containers,
+            self.browser.launcher_available,
+        )
+        .entries()
+        .iter()
+        .cloned()
+        .map(|entry| {
+            if matches!(
+                entry.id().as_str(),
+                "find" | "save" | "print" | "screenshot" | "devtools" | "web-app"
+            ) {
+                entry.enabled(enabled)
+            } else {
+                entry
+            }
+        })
+        .collect();
         self.browser.menu_model.reconcile(entries);
         self.browser.chrome_revision = self.browser.chrome_revision.wrapping_add(1);
     }
