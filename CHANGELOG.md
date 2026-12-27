@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.64 — 2026-12-27
+
+- Sign-in pages and extra pages that a web app opens now appear as tabs in its window. When you finish signing in, you return to the page you started from.
+- You can install web apps on other desktops such as GNOME and remove them in Settings under Web apps.
+
 ## 0.1.63 — 2026-12-26
 
 - Install a website as an app from the menu or the address bar. You choose its name and the container it opens in.
