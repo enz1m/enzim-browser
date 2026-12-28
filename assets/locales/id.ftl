@@ -281,5 +281,6 @@ browser-no-folder = Tanpa folder
 browser-new-folder = Folder baru
 browser-rename-folder = Ganti nama folder
 browser-duplicate-folder-name = Folder dengan nama itu sudah ada di sini.
+browser-enter-folder-name = Masukkan nama folder.
 browser-delete-folder = Hapus folder
 browser-add-bookmark = Tambah markah

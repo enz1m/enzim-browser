@@ -281,5 +281,6 @@ browser-no-folder = フォルダなし
 browser-new-folder = 新規フォルダ
 browser-rename-folder = フォルダ名を変更
 browser-duplicate-folder-name = 同じ名前のフォルダーがすでにあります。
+browser-enter-folder-name = フォルダー名を入力してください。
 browser-delete-folder = フォルダを削除
 browser-add-bookmark = ブックマークを追加

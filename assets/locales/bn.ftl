@@ -281,5 +281,6 @@ browser-no-folder = কোনো ফোল্ডার নেই
 browser-new-folder = নতুন ফোল্ডার
 browser-rename-folder = ফোল্ডারের নাম বদলান
 browser-duplicate-folder-name = এই নামে একটি ফোল্ডার এখানে ইতিমধ্যেই আছে।
+browser-enter-folder-name = ফোল্ডারের নাম দিন।
 browser-delete-folder = ফোল্ডার মুছুন
 browser-add-bookmark = বুকমার্ক যোগ করুন

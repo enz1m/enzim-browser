@@ -281,5 +281,6 @@ browser-no-folder = No folder
 browser-new-folder = New folder
 browser-rename-folder = Rename folder
 browser-duplicate-folder-name = A folder with that name already exists here.
+browser-enter-folder-name = Enter a folder name.
 browser-delete-folder = Delete folder
 browser-add-bookmark = Add bookmark

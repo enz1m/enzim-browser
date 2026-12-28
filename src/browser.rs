@@ -697,7 +697,7 @@ pub(crate) struct Browser {
     pub(crate) query: String,
     pub(crate) bookmark_query: String,
     pub(crate) bookmark_section: Option<Vec<String>>,
-    pub(crate) folder_editor: Option<(bool, String, bool)>,
+    pub(crate) folder_editor: Option<(bool, String, Option<&'static str>)>,
     pub(crate) bookmarks_limit: usize,
     pub(crate) tabs_open: bool,
     /// The immersive bars: whether each is out and where the pointer is.

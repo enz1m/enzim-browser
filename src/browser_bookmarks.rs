@@ -221,13 +221,13 @@ impl App {
                 } else {
                     String::new()
                 };
-                self.browser.folder_editor = Some((rename, name, false));
+                self.browser.folder_editor = Some((rename, name, None));
                 return focus("folder-name");
             }
             FolderName(name) => {
-                if let Some((_, value, duplicate)) = &mut self.browser.folder_editor {
+                if let Some((_, value, error)) = &mut self.browser.folder_editor {
                     *value = name.chars().take(80).collect();
-                    *duplicate = false;
+                    *error = None;
                 }
             }
             CancelFolder => self.browser.folder_editor = None,
@@ -241,16 +241,21 @@ impl App {
                         path.pop();
                         saved.change_folder(&old, &path);
                     }
-                } else if let Some((rename, name, duplicate)) = &mut self.browser.folder_editor {
+                } else if let Some((rename, name, error)) = &mut self.browser.folder_editor {
                     if *rename {
                         path.pop();
                     }
-                    path.push(name.trim().to_owned());
-                    if name.trim().is_empty() || path.len() > 64 {
+                    let name = name.trim();
+                    if name.is_empty() {
+                        *error = Some("browser-enter-folder-name");
+                        return Task::none();
+                    }
+                    path.push(name.to_owned());
+                    if path.len() > 64 {
                         return Task::none();
                     }
                     if (!*rename || path != old) && saved.bookmark_paths().contains(&path) {
-                        *duplicate = true;
+                        *error = Some("browser-duplicate-folder-name");
                         return Task::none();
                     }
                     if *rename && !old.is_empty() {
@@ -428,7 +433,7 @@ impl App {
             .into_element();
             side = side.push(target);
         }
-        if let Some((_, name, duplicate)) = &self.browser.folder_editor {
+        if let Some((_, name, error)) = &self.browser.folder_editor {
             let mut field = enzui_widgets::text_field::enz_text_field(
                 "",
                 tr("browser-folder"),
@@ -437,8 +442,8 @@ impl App {
             )
             .id("folder-name".into())
             .on_submit(c(Command::Bookmarks(FinishFolder)));
-            if *duplicate {
-                field = field.error(tr("browser-duplicate-folder-name"));
+            if let Some(error) = error {
+                field = field.error(tr(error));
             }
             side = side.push(field.into_element()).push(row![
                 button(tr("browser-save"), "check", FinishFolder),

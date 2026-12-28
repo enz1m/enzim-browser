@@ -281,5 +281,6 @@ browser-no-folder = 无文件夹
 browser-new-folder = 新建文件夹
 browser-rename-folder = 重命名文件夹
 browser-duplicate-folder-name = 此处已有同名文件夹。
+browser-enter-folder-name = 请输入文件夹名称。
 browser-delete-folder = 删除文件夹
 browser-add-bookmark = 添加书签

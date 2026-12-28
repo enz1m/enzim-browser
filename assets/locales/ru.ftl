@@ -281,5 +281,6 @@ browser-no-folder = Без папки
 browser-new-folder = Новая папка
 browser-rename-folder = Переименовать папку
 browser-duplicate-folder-name = Папка с таким именем уже существует в этом месте.
+browser-enter-folder-name = Введите имя папки.
 browser-delete-folder = Удалить папку
 browser-add-bookmark = Добавить закладку
