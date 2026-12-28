@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.67 — 2026-12-28
+
+- The printing tip now disappears when you open a page you can print.
+
 ## 0.1.66 — 2026-12-28
 
 - Browser asks for a name when you save a bookmark folder.
