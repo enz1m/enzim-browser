@@ -326,6 +326,14 @@ pub(crate) enum NativeWorkerError {
     },
 }
 
+/// What an error leaves behind it when loading the address again would not
+/// repeat the request that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Behind {
+    /// The page whose link or form was refused before anything was sent.
+    Page,
+}
+
 /// Why the destination policy refused a page's address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -570,6 +578,8 @@ pub(crate) struct NativeUpdate {
     // Native WPE focus sampled after this update's work.
     pub(crate) view_focused: Option<bool>,
     pub(crate) error: Option<NativeWorkerError>,
+    /// What is behind `error`.
+    pub(crate) behind: Option<Behind>,
 }
 
 pub(crate) struct SelectionText {
@@ -3814,6 +3824,7 @@ mod real {
                         gpu_frame: None,
                         tab_reply,
                         view_focused: None,
+                        behind: None,
                         error: Some(NativeWorkerError::Bootstrap {
                             stage: "software rendering",
                             detail,
@@ -4059,6 +4070,13 @@ mod real {
                     true
                 }
             });
+            // A window opened for an address shows nothing else until it loads;
+            // only a person's gesture opens one.
+            let blank = metadata
+                .committed_location
+                .as_deref()
+                .is_none_or(|page| page.is_empty() || page == "about:blank");
+            let mut refused = false;
             // A refused certificate ends its load without a word to the
             // page's events: the engine's ledger is where it is told. The
             // address changes as the load is dropped, so that is when to look.
@@ -4099,6 +4117,20 @@ mod real {
                         error.get_or_insert_with(|| NativeWorkerError::LocalRefused {
                             url: url.as_str().to_owned(),
                         });
+                    }
+                    enzui_webkit::page::PageEvent::NavigationRefused {
+                        url,
+                        user_initiated,
+                    } if url.as_str().starts_with("http") && (*user_initiated || blank) => {
+                        if error.is_none()
+                            && let Some(why) = self.policy_refused(url.as_str())
+                        {
+                            error = Some(NativeWorkerError::DestinationRefused {
+                                url: url.as_str().to_owned(),
+                                why,
+                            });
+                            refused = true;
+                        }
                     }
                     // The policy refuses a local destination no grant covers by
                     // cancelling its load, which would otherwise leave an empty
@@ -4159,6 +4191,14 @@ mod real {
                     _ => {}
                 }
             }
+            let sends_form = self.session.navigation_sends_form();
+            let behind = match &error {
+                Some(NativeWorkerError::LocalRefused { .. }) if sends_form => {
+                    Some(super::Behind::Page)
+                }
+                Some(_) if refused => Some(super::Behind::Page),
+                _ => None,
+            };
             let gpu_frame = self.compositor_frame();
             let frame = if with_frame && !self.gpu_enabled && self.visible {
                 self.snapshot()
@@ -4175,6 +4215,7 @@ mod real {
                 tab_reply,
                 view_focused: Some(self.session.view_has_focus()),
                 error,
+                behind,
                 clipboard: copied
                     .as_ref()
                     .and_then(|result| result.as_ref().err())
@@ -4985,6 +5026,7 @@ mod real {
                             gpu_frame: None,
                             tab_reply: None,
                             view_focused: None,
+                            behind: None,
                             error: Some(NativeWorkerError::Bootstrap {
                                 stage: "display/session/load",
                                 detail: error,
@@ -5122,6 +5164,7 @@ mod real {
                                     gpu_frame: None,
                                     tab_reply: None,
                                     view_focused: None,
+                                    behind: None,
                                     error: None,
                                     clipboard: None,
                                     selection: None,
@@ -5676,6 +5719,7 @@ mod real {
                             gpu_frame: None,
                             tab_reply: None,
                             view_focused: None,
+                            behind: None,
                             error: Some(NativeWorkerError::Command {
                                 operation: "recreate",
                                 detail: error,

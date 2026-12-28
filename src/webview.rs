@@ -200,6 +200,8 @@ pub(crate) struct WebViewService {
     // Most recent worker failure, typed: rendered as `native_error`, while gates
     // inspect this — timeouts never read as missing updates.
     pub(crate) native_worker_error: Option<crate::webview_native::NativeWorkerError>,
+    // What that error left behind it; read through `behind()`.
+    pub(crate) behind: Option<crate::webview_native::Behind>,
     // Cached sandbox verdict, never attested inside `view`; explicit refreshes,
     // timestamped so stale verdicts read as stale.
     pub(crate) sandbox_status: String,
@@ -328,6 +330,20 @@ impl WebViewService {
             self.native_worker_error = None;
             self.native_error = None;
         }
+    }
+
+    /// Takes the error off the page that is still whole behind it.
+    pub(crate) fn uncover_page(&mut self) {
+        self.native_error = None;
+        self.native_worker_error = None;
+        self.behind = None;
+        self.loading = false;
+    }
+
+    /// What the error on show leaves behind it.
+    pub(crate) fn behind(&self) -> Option<crate::webview_native::Behind> {
+        self.behind
+            .filter(|_| self.native_error.is_some() && self.native_worker_error.is_some())
     }
 
     /// A back or forward step the destination policy refused, and why. The
@@ -496,6 +512,7 @@ impl WebViewService {
             native_error: None,
             native_open_error: None,
             native_worker_error: None,
+            behind: None,
             sandbox_status: NEVER_CHECKED.to_owned(),
             sandbox_checks: 0,
             dom_report: None,
@@ -1098,6 +1115,7 @@ impl WebViewService {
             && self.native_worker_error.is_none()
             && self.native_error.is_none()
         {
+            self.behind = None;
             self.native_error = Some(detail.clone());
             self.native_worker_error = Some(crate::webview_native::NativeWorkerError::Command {
                 operation: "snapshot",
@@ -1146,6 +1164,7 @@ impl WebViewService {
                 self.loading = false;
                 self.native_error = Some(error.to_string());
                 self.native_worker_error = Some(error.clone());
+                self.behind = update.behind;
                 self.log.push(format!("native worker failed: {error}"));
                 crate::credentials::credential_trace(format_args!("page failed: {error}"));
             }

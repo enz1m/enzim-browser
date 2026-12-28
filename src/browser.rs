@@ -157,6 +157,8 @@ pub(crate) enum Command {
     DroppedFilesPrepared(DroppedFilesBatch),
     /// Continue to the page whose certificate failed validation.
     TrustCertificate,
+    /// Leaves an error for the page behind it, with what was typed there.
+    ReturnToPage,
     /// F11: the window takes the screen, or gives it back.
     Fullscreen,
     Credential(CredentialCommand),
@@ -1293,6 +1295,7 @@ impl App {
                     return Task::done(Message::BrowserGo);
                 }
             }
+            ReturnToPage => return self.return_to_page(),
             Appearance(command) => return self.appearance_command(command),
             Permission(command) => return self.permission_command(command),
             Notifications(command) => return self.notification_command(command),

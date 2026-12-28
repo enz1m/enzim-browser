@@ -119,6 +119,7 @@ impl OpeningWorkerLoop {
                 gpu_frame: None,
                 tab_reply: None,
                 view_focused: None,
+                behind: None,
                 error: Some(NativeWorkerError::Bootstrap {
                     stage: "asynchronous display/session/load",
                     detail: error,

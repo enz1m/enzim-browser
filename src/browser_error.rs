@@ -44,6 +44,16 @@ impl App {
             }
             _ => None,
         };
+        let cleartext = matches!(
+            &self.webview.borrow().native_worker_error,
+            Some(
+                crate::webview_native::NativeWorkerError::DestinationRefused {
+                    why: crate::webview_native::Refusal::Cleartext,
+                    ..
+                }
+            )
+        );
+        let behind = self.webview.borrow().behind();
         let history = self.webview.borrow().history_refusal();
         let local_target = self
             .refused_local_address()
@@ -140,7 +150,9 @@ impl App {
         }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
-        let retry = if history.is_some() {
+        let retry = if behind.is_some() {
+            return_button()
+        } else if history.is_some() {
             enzui_widgets::button::enz_button(
                 crate::i18n::tr("browser-return-to-page"),
                 Message::BrowserReload,
@@ -192,7 +204,7 @@ impl App {
             body = body.push(open);
         } else if status.is_none()
             && history.is_none()
-            && (error.contains("Cleartext") || error.contains("cleartext"))
+            && (cleartext || error.contains("Cleartext") || error.contains("cleartext"))
         {
             body = body.push(
                 text(crate::i18n::tr(
@@ -203,6 +215,30 @@ impl App {
             );
         }
         self.error_page(body.into())
+    }
+    /// Leaves the error for the page behind it: the page a refused link or
+    /// form came from, as the person left it.
+    pub(crate) fn return_to_page(&mut self) -> Task<Message> {
+        if self.webview.borrow().behind().is_none() {
+            return Task::none();
+        }
+        let page = self.webview.borrow().location.clone();
+        let tab = &self.browser.saved.tabs[self.browser.saved.active];
+        let page = page.filter(|page| !page.is_empty() && page != "about:blank");
+        // A tab or window opened for the request alone has no page of its own.
+        if page.is_none()
+            && (self.popup_window || self.browser.popup_openers.contains_key(&tab.key))
+        {
+            return self.popup_close_requested(tab.key);
+        }
+        self.webview.borrow_mut().uncover_page();
+        if let Some(page) = page {
+            let page = self.local_files.display_uri(&page).unwrap_or(page);
+            self.address.clone_from(&page);
+            self.address_dirty = false;
+            self.browser.saved.tabs[self.browser.saved.active].url = page;
+        }
+        Task::none()
     }
     /// The site's certificate failed validation. Continuing is offered for
     /// this host alone and said to be unsafe: it is what a person needs for
@@ -302,6 +338,15 @@ impl App {
             container(body).padding(24).center(Length::Fill).into()
         }
     }
+}
+
+// Back to the page behind the error.
+fn return_button() -> enzui_widgets::button::EnzButton<'static, Message> {
+    enzui_widgets::button::enz_button(
+        crate::i18n::tr("browser-return-to-page"),
+        c(Command::ReturnToPage),
+    )
+    .icon("arrow-left")
 }
 
 fn host_of(url: &str) -> String {
