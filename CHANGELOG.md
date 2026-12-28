@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.65 — 2026-12-28
+
+- Print pages to PDF and see what changes when you turn on ad blocking.
+
 ## 0.1.64 — 2026-12-27
 
 - Sign-in pages and extra pages that a web app opens now appear as tabs in its window. When you finish signing in, you return to the page you started from.

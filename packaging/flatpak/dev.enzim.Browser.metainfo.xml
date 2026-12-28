@@ -33,6 +33,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.65" date="2026-12-28">
+      <description><p>Print pages to PDF and see what changes when you turn on ad blocking.</p></description>
+    </release>
     <release version="0.1.64" date="2026-12-27">
       <description><p>Sign-in pages and extra pages that a web app opens now appear as tabs in its window. When you finish signing in, you return to the page you started from. You can install web apps on other desktops such as GNOME and remove them in Settings under Web apps.</p></description>
     </release>
