@@ -4,11 +4,12 @@
 //! themselves. Every toast has a close button.
 
 use enzui_widgets::toast::ToastTone;
-use enzui_widgets::toast_host::{ToastEvent, ToastExpirySchedule, ToastHost, ToastSpec};
+use enzui_widgets::toast_host::{ToastEvent, ToastExpirySchedule, ToastHost, ToastId, ToastSpec};
 
 #[derive(Debug)]
 pub(crate) struct Toasts {
     host: ToastHost,
+    print_hint: Option<ToastId>,
     schedule: ToastExpirySchedule,
     /// Bumped on every change, so an update that only changed toasts still
     /// redraws.
@@ -23,6 +24,7 @@ impl Default for Toasts {
             host: ToastHost::new().id_prefix("browser-toast"),
             schedule: ToastExpirySchedule::default(),
             revision: 0,
+            print_hint: None,
             #[cfg(test)]
             log: Vec::new(),
         }
@@ -38,6 +40,16 @@ impl Toasts {
                 .tone(ToastTone::Error)
                 .coalesce_key(key),
         );
+    }
+
+    pub(crate) fn print_hint(&mut self) {
+        let id = self.host.push(
+            ToastSpec::new("Could not print: Open a web page first.")
+                .tone(ToastTone::Error)
+                .coalesce_key("print-hint"),
+        );
+        self.print_hint = Some(id);
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// A finished operation; it dismisses itself.
@@ -85,7 +97,11 @@ impl Toasts {
     }
 
     /// Re-arm the expiry wake after an update.
-    pub(crate) fn sync(&mut self) {
+    pub(crate) fn sync(&mut self, can_print: bool) {
+        if can_print && let Some(id) = self.print_hint.take() {
+            self.host.dismiss(id);
+            self.revision = self.revision.wrapping_add(1);
+        }
         let _ = self
             .host
             .sync_expiry(&mut self.schedule, std::time::Instant::now());

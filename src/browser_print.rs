@@ -34,6 +34,10 @@ fn submit(
 }
 
 impl App {
+    pub(crate) fn can_print_page(&self) -> bool {
+        self.browser.pdf.is_some() || self.webview.borrow().native.is_some()
+    }
+
     pub(super) fn print_command(&mut self, command: PrintCommand) -> Task<Message> {
         use PrintCommand::*;
         match command {
@@ -42,6 +46,10 @@ impl App {
                     return Task::none();
                 }
                 self.browser.panel = Panel::None;
+                if !self.can_print_page() {
+                    self.browser.toasts.print_hint();
+                    return Task::none();
+                }
                 self.browser.print_pending = true;
                 let tab = &self.browser.saved.tabs[self.browser.saved.active];
                 let key = document_key(tab);

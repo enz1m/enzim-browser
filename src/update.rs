@@ -199,7 +199,7 @@ impl App {
             }
         }
         task = Task::batch(std::iter::once(task).chain(std::mem::take(&mut self.pending_tasks)));
-        self.browser.toasts.sync();
+        self.browser.toasts.sync(self.can_print_page());
         if self.allow_quiet
             && quiet_candidate
             && self.browser.chrome_revision == previous_chrome
