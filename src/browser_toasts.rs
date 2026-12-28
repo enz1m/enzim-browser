@@ -45,6 +45,10 @@ impl Toasts {
         self.push(ToastSpec::new(text).tone(ToastTone::Success));
     }
 
+    pub(crate) fn done_for(&mut self, key: &str, text: impl Into<String>) {
+        self.push(ToastSpec::new(text).tone(ToastTone::Success).coalesce_key(key));
+    }
+
     /// A status line with the given tone; it dismisses itself.
     pub(crate) fn info(&mut self, tone: ToastTone, text: impl Into<String>) {
         self.push(ToastSpec::new(text).tone(tone));
