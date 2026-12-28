@@ -52,7 +52,7 @@
       ],
       "sources": [
         {"type": "dir", "path": ".", "skip": [".git", ".flatpak-builder", "target", "work"]},
-        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.63/enzim-browser-offline-inputs-0.1.63.tar.xz", "sha256": "a58b0cdf193c85b05eb626300374c13d76172fb9020738030acb8751b1f77725", "strip-components": 0},
+        {"type": "archive", "url": "https://github.com/enz1m/enzim-browser/releases/download/v0.1.65/enzim-browser-offline-inputs-0.1.65.tar.xz", "sha256": "0f0cffb4cea152c757cb2fdb5b6dccf8e3f66fb4f4792ab4686657fd3e5d245b", "strip-components": 0},
         {
           "type": "file",
           "url": "https://raw.githubusercontent.com/enz1m/enzim-winit/405e1caca89357f6da20eafe7ed8abc686567092/wayland-protocols/xdg-session-management-v1.xml",
