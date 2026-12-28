@@ -141,7 +141,7 @@ impl App {
             (
                 "Block ads",
                 "megaphone",
-                "Allow advertisements without changing tracker or cookie protection.",
+                "Block advertisements without changing tracker or cookie protection.",
                 "ads",
                 p.value("ads"),
             ),
