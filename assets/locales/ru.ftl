@@ -1,3 +1,4 @@
+browser-print-completed = Запрос на печать выполнен
 browser-a-chat-beside-the-page-that-can-read-and-use-you = Чат рядом со страницей, который может читать и использовать ваши вкладки. Выключено, не требует памяти и соединения.
 browser-a-space-for-every-part-of-your-day = Пространство для каждой части вашего дня
 browser-ad-and-tracker-blocking = Блокировка рекламы и трекеров

@@ -1,3 +1,4 @@
+browser-print-completed = মুদ্রণের অনুরোধ সম্পন্ন হয়েছে
 browser-a-chat-beside-the-page-that-can-read-and-use-you = পৃষ্ঠার পাশে একটি চ্যাট যা আপনার ট্যাবগুলি পড়তে এবং ব্যবহার করতে পারে৷ বন্ধ, এটি কোন মেমরি বা সংযোগ লাগে.
 browser-a-space-for-every-part-of-your-day = আপনার দিনের প্রতিটি অংশের জন্য একটি স্থান
 browser-ad-and-tracker-blocking = বিজ্ঞাপন এবং ট্র্যাকার ব্লকিং

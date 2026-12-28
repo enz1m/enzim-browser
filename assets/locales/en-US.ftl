@@ -1,3 +1,4 @@
+browser-print-completed = Print request completed
 browser-a-chat-beside-the-page-that-can-read-and-use-you = A chat beside the page that can read and use your tabs. Off, it takes no memory or connection.
 browser-a-space-for-every-part-of-your-day = A space for every part of your day
 browser-ad-and-tracker-blocking = Ad and tracker blocking

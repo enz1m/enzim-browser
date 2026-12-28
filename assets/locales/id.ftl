@@ -1,3 +1,4 @@
+browser-print-completed = Permintaan pencetakan selesai
 browser-a-chat-beside-the-page-that-can-read-and-use-you = Obrolan di samping halaman yang dapat membaca dan menggunakan tab Anda. Mati, tidak memerlukan memori atau koneksi.
 browser-a-space-for-every-part-of-your-day = Sebuah ruang untuk setiap bagian dari hari Anda
 browser-ad-and-tracker-blocking = Pemblokiran iklan dan pelacak

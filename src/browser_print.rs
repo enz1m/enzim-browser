@@ -8,11 +8,16 @@ pub(crate) mod portal;
 #[derive(Debug, Clone)]
 pub(crate) enum PrintCommand {
     Open,
-    Exported(String, Result<Arc<Vec<u8>>, String>),
-    Sent(Result<bool, portal::Failure>),
+    Exported(String, String, Result<Arc<Vec<u8>>, String>),
+    Sent(String, Result<bool, portal::Failure>),
+}
+
+pub(super) fn document_key(tab: &TabInfo) -> String {
+    format!("print:{}:{}", tab.key, tab.url)
 }
 
 fn submit(
+    key: String,
     title: String,
     document: impl FnOnce() -> std::io::Result<File> + Send + 'static,
 ) -> Task<Message> {
@@ -24,7 +29,7 @@ fn submit(
                 .map_err(|error| portal::Failure::Failed(error.to_string()))?;
             portal::print(&title, &file).await
         },
-        |result| c(Command::PrintJob(PrintCommand::Sent(result))),
+        move |result| c(Command::PrintJob(PrintCommand::Sent(key, result))),
     )
 }
 
@@ -38,9 +43,9 @@ impl App {
                 }
                 self.browser.panel = Panel::None;
                 self.browser.print_pending = true;
-                let title = self.browser.saved.tabs[self.browser.saved.active]
-                    .title
-                    .clone();
+                let tab = &self.browser.saved.tabs[self.browser.saved.active];
+                let key = document_key(tab);
+                let title = tab.title.clone();
                 let title = if title.trim().is_empty() {
                     "Print".into()
                 } else {
@@ -48,7 +53,7 @@ impl App {
                 };
                 if let Some(pdf) = &self.browser.pdf {
                     let path = pdf.path.clone();
-                    return submit(title, move || File::open(path));
+                    return submit(key, title, move || File::open(path));
                 }
                 let (job, receiver) = crate::native_jobs::Job::new();
                 self.submit_browser_action(BrowserAction::ExportPdf {
@@ -62,30 +67,32 @@ impl App {
                         }
                         _ => Err("The page could not be prepared for printing.".into()),
                     });
-                    c(Command::PrintJob(Exported(title, document)))
+                    c(Command::PrintJob(Exported(key, title, document)))
                 });
             }
-            Exported(title, Ok(bytes)) => return submit(title, move || portal::pdf_file(&bytes)),
-            Exported(_, Err(error)) | Sent(Err(portal::Failure::Failed(error))) => {
+            Exported(key, title, Ok(bytes)) => {
+                return submit(key, title, move || portal::pdf_file(&bytes));
+            }
+            Exported(key, _, Err(error)) | Sent(key, Err(portal::Failure::Failed(error))) => {
                 self.browser.print_pending = false;
                 self.browser
                     .toasts
-                    .error("print", format!("Could not print: {error}"));
+                    .error(&key, format!("Could not print: {error}"));
             }
-            Sent(Err(portal::Failure::Refused(reason))) => {
+            Sent(key, Err(portal::Failure::Refused(reason))) => {
                 self.browser.print_pending = false;
                 self.browser.toasts.error(
-                    "print",
+                    &key,
                     reason.map_or_else(
                         || "Could not print. Check the printer in Settings.".to_owned(),
                         |reason| format!("Could not print: {reason}"),
                     ),
                 );
             }
-            Sent(Err(portal::Failure::Unavailable)) => {
+            Sent(key, Err(portal::Failure::Unavailable)) => {
                 self.browser.print_pending = false;
                 self.browser.toasts.error(
-                    "print",
+                    &key,
                     if self.browser.pdf.is_some() {
                         "Printing is not available on this desktop."
                     } else {
@@ -93,10 +100,12 @@ impl App {
                     },
                 );
             }
-            Sent(Ok(printed)) => {
+            Sent(key, Ok(printed)) => {
                 self.browser.print_pending = false;
                 if printed {
-                    self.browser.toasts.done("Sent to the printer".to_owned());
+                    self.browser
+                        .toasts
+                        .done_for(&key, crate::i18n::tr("browser-print-completed"));
                 }
             }
         }

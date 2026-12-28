@@ -30,6 +30,7 @@ pub(crate) struct ExportState {
     pending: BTreeMap<u64, Arc<Vec<u8>>>,
     format: usize,
     title: String,
+    print_key: String,
 }
 impl App {
     pub(super) fn export_command(&mut self, command: ExportCommand) -> Task<Message> {
@@ -75,6 +76,8 @@ impl App {
                 self.browser.export.title = self.browser.saved.tabs[self.browser.saved.active]
                     .title
                     .clone();
+                self.browser.export.print_key =
+                    super::print::document_key(&self.browser.saved.tabs[self.browser.saved.active]);
                 let format = self.browser.export.format;
                 let (job, receiver) = crate::native_jobs::Job::new();
                 let id = job.id;
@@ -188,9 +191,14 @@ impl App {
                         self.browser
                             .downloads
                             .completed(path.clone(), size, "Saved page".into());
-                        self.browser
-                            .toasts
-                            .done(format!("Saved {}", path.display()));
+                        let text = format!("Saved {}", path.display());
+                        if self.browser.export.format == 0 {
+                            self.browser
+                                .toasts
+                                .done_for(&self.browser.export.print_key, text);
+                        } else {
+                            self.browser.toasts.done(text);
+                        }
                     }
                     Err(error) => {
                         // Back to the export options, to try again.

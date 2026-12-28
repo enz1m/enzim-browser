@@ -1,3 +1,4 @@
+browser-print-completed = 印刷リクエストが完了しました
 browser-a-chat-beside-the-page-that-can-read-and-use-you = ページの横にあるチャットで、タブを読んだり使用したりできます。オフの場合、メモリも接続も必要ありません。
 browser-a-space-for-every-part-of-your-day = 一日のあらゆる部分に適したスペース
 browser-ad-and-tracker-blocking = 広告とトラッカーのブロック

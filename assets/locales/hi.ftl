@@ -1,3 +1,4 @@
+browser-print-completed = प्रिंट अनुरोध पूरा हुआ
 browser-a-chat-beside-the-page-that-can-read-and-use-you = पृष्ठ के बगल में एक चैट जो आपके टैब को पढ़ और उपयोग कर सकती है। बंद, इसमें कोई मेमोरी या कनेक्शन नहीं लगता।
 browser-a-space-for-every-part-of-your-day = आपके दिन के हर हिस्से के लिए एक जगह
 browser-ad-and-tracker-blocking = विज्ञापन और ट्रैकर अवरुद्ध करना

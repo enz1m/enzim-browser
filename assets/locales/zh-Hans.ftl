@@ -1,3 +1,4 @@
+browser-print-completed = 打印请求已完成
 browser-a-chat-beside-the-page-that-can-read-and-use-you = 页面旁的聊天，可读取和使用你的标签页。关闭时不占用内存或网络连接。
 browser-a-space-for-every-part-of-your-day = 为你一天的每个部分提供空间
 browser-ad-and-tracker-blocking = 广告和跟踪器拦截
