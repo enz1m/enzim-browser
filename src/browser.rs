@@ -4108,6 +4108,7 @@ impl App {
         match panel {
             Panel::Security => {
                 let service = self.webview.borrow();
+                let failure = service.navigation_error();
                 let unverified = service.tls.is_some()
                     && !crate::webview_native::certificate_verified(service.tls.as_deref());
                 let mixed = service.mixed_content;
@@ -4115,16 +4116,20 @@ impl App {
                     && service.tls.is_some()
                     && !unverified
                     && !mixed
-                    && service.native_error.is_none();
+                    && failure.is_none();
                 body = body.push(heading(
-                    if secure {
+                    if failure.is_some() {
+                        "shield-alert"
+                    } else if secure {
                         "shield-check"
                     } else if unverified {
                         "shield-alert"
                     } else {
                         "info"
                     },
-                    if secure {
+                    if failure.is_some() {
+                        "Connection unavailable"
+                    } else if secure {
                         "Connection secured"
                     } else if unverified {
                         "Site not verified"
@@ -4133,26 +4138,26 @@ impl App {
                     } else {
                         "Site information"
                     },
-                    site_name(&self.browser.saved.tabs[self.browser.saved.active].url),
+                    if failure.is_some() {
+                        String::new()
+                    } else {
+                        site_name(&self.browser.saved.tabs[self.browser.saved.active].url)
+                    },
                 ));
-                if self.popup_window {
+                if self.popup_window && failure.is_none() {
                     body = body.push(
                         text(self.popup_site_address())
                             .size(ui_px(13.0))
                             .wrapping(iced::widget::text::Wrapping::Glyph),
                     );
                 }
-                if service.loading {
+                if let Some(error) = failure {
+                    body = body.push(text(error.to_owned()).size(ui_px(13.0)));
+                } else if service.loading {
                     body = body.push(popup_info(
                         "Connecting",
                         "loader",
                         "Certificate details appear after this connection is established.",
-                    ));
-                } else if let Some(error) = service.navigation_error() {
-                    body = body.push(popup_info(
-                        "Connection unavailable",
-                        "shield-alert",
-                        error.to_owned(),
                     ));
                 } else if let Some(tls) = &service.tls {
                     body = body.push(
