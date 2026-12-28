@@ -2,9 +2,10 @@
 //! them all that other browsers read.
 
 use super::*;
+use crate::i18n::tr;
 use enzui_theme::text_scale::ui_px;
 use iced::widget::{Space, column, row, text};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The chooser's tag for the file bookmarks are exported to.
 pub(super) const EXPORT_TAG: u64 = u64::MAX - 7;
@@ -14,7 +15,14 @@ pub(crate) enum BookmarkCommand {
     /// Open the editor on the bookmark of this address.
     Edit(String),
     Title(String),
-    Folder(String),
+    Folder(Vec<String>),
+    Select(Option<Vec<String>>),
+    Move(String, Vec<String>),
+    StartFolder(bool),
+    FolderName(String),
+    FinishFolder,
+    CancelFolder,
+    DeleteFolder,
     Save,
     /// Ask where to write the bookmarks file.
     Export,
@@ -34,20 +42,51 @@ pub(crate) enum BookmarkCommand {
 pub(crate) struct BookmarkEdit {
     url: String,
     title: String,
-    folder: String,
+    folder: Vec<String>,
+    new: bool,
 }
 
-/// The folder a person typed, as a path: the names between slashes. At most
-/// eight deep and eighty characters a name, which is more than a list of
-/// bookmarks is read with.
-pub(crate) fn folder_path(typed: &str) -> Vec<String> {
-    typed
-        .split('/')
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .take(8)
-        .map(|name| name.chars().take(80).collect())
-        .collect()
+impl Saved {
+    pub(super) fn bookmark_paths(&self) -> BTreeSet<Vec<String>> {
+        let mut paths = BTreeSet::new();
+        for path in self.folders.iter().chain(self.bookmark_folders.values()) {
+            for depth in (1..=path.len()).rev() {
+                if !paths.insert(path[..depth].to_vec()) {
+                    break;
+                }
+            }
+        }
+        paths
+    }
+
+    pub(super) fn file_bookmark(&mut self, url: String, folder: Vec<String>) {
+        if let Some(previous) = self.bookmark_folders.remove(&url) {
+            self.folders.insert(previous);
+        }
+        if !folder.is_empty() {
+            self.bookmark_folders.insert(url, folder);
+        }
+    }
+
+    fn change_folder(&mut self, from: &[String], to: &[String]) {
+        let change = |path: &mut Vec<String>| {
+            if path.starts_with(from) {
+                path.splice(..from.len(), to.iter().cloned());
+            }
+        };
+        self.folders = self
+            .bookmark_paths()
+            .into_iter()
+            .filter_map(|mut path| {
+                change(&mut path);
+                (!path.is_empty()).then_some(path)
+            })
+            .collect();
+        self.bookmark_folders.retain(|_, path| {
+            change(path);
+            !path.is_empty()
+        });
+    }
 }
 
 fn escaped(text: &str) -> String {
@@ -65,9 +104,9 @@ struct Shelf<'a> {
 }
 
 impl<'a> Shelf<'a> {
-    fn place(&mut self, path: &[String], bookmark: &'a TabInfo) {
+    fn place(&mut self, path: &[String], bookmark: Option<&'a TabInfo>) {
         let Some((name, rest)) = path.split_first() else {
-            self.bookmarks.push(bookmark);
+            self.bookmarks.extend(bookmark);
             return;
         };
         let index = match self.folders.iter().position(|(folder, _)| folder == name) {
@@ -109,11 +148,15 @@ impl<'a> Shelf<'a> {
 pub(crate) fn bookmarks_html(
     bookmarks: &[TabInfo],
     folders: &BTreeMap<String, Vec<String>>,
+    paths: &BTreeSet<Vec<String>>,
 ) -> String {
     let mut shelf = Shelf::default();
     for bookmark in bookmarks {
         let path = folders.get(&bookmark.url).map_or(&[][..], Vec::as_slice);
-        shelf.place(path, bookmark);
+        shelf.place(path, Some(bookmark));
+    }
+    for path in paths {
+        shelf.place(path, None);
     }
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n",
@@ -128,19 +171,25 @@ impl App {
         use BookmarkCommand::*;
         match command {
             Edit(url) => {
-                let Some(bookmark) = self.browser.saved.bookmarks.iter().find(|b| b.url == url)
+                let saved = &self.browser.saved;
+                let existing = saved.bookmarks.iter().find(|b| b.url == url);
+                let Some(bookmark) =
+                    existing.or_else(|| saved.tabs.get(saved.active).filter(|tab| tab.url == url))
                 else {
                     return Task::none();
                 };
                 self.browser.bookmark_edit = Some(BookmarkEdit {
                     title: bookmark.title.clone(),
-                    folder: self
-                        .browser
-                        .saved
-                        .bookmark_folders
-                        .get(&url)
-                        .map(|path| path.join(" / "))
-                        .unwrap_or_default(),
+                    folder: if existing.is_some() {
+                        saved
+                            .bookmark_folders
+                            .get(&url)
+                            .cloned()
+                            .unwrap_or_default()
+                    } else {
+                        self.browser.bookmark_section.clone().unwrap_or_default()
+                    },
+                    new: existing.is_none(),
                     url,
                 });
                 self.browser.panel = Panel::BookmarkEdit;
@@ -156,11 +205,93 @@ impl App {
                     edit.folder = folder;
                 }
             }
+            Select(path) => {
+                self.browser.bookmark_section = path;
+                self.browser.folder_editor = None;
+                self.browser.bookmark_query.clear();
+            }
+            StartFolder(rename) => {
+                let name = if rename {
+                    self.browser
+                        .bookmark_section
+                        .as_ref()
+                        .and_then(|path| path.last())
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                self.browser.folder_editor = Some((rename, name, false));
+                return focus("folder-name");
+            }
+            FolderName(name) => {
+                if let Some((_, value, duplicate)) = &mut self.browser.folder_editor {
+                    *value = name.chars().take(80).collect();
+                    *duplicate = false;
+                }
+            }
+            CancelFolder => self.browser.folder_editor = None,
+            FinishFolder | DeleteFolder => {
+                let deleting = matches!(command, DeleteFolder);
+                let old = self.browser.bookmark_section.clone().unwrap_or_default();
+                let mut path = old.clone();
+                let saved = &mut self.browser.saved;
+                if deleting {
+                    if !path.is_empty() {
+                        path.pop();
+                        saved.change_folder(&old, &path);
+                    }
+                } else if let Some((rename, name, duplicate)) = &mut self.browser.folder_editor {
+                    if *rename {
+                        path.pop();
+                    }
+                    path.push(name.trim().to_owned());
+                    if name.trim().is_empty() || path.len() > 64 {
+                        return Task::none();
+                    }
+                    if (!*rename || path != old) && saved.bookmark_paths().contains(&path) {
+                        *duplicate = true;
+                        return Task::none();
+                    }
+                    if *rename && !old.is_empty() {
+                        saved.change_folder(&old, &path);
+                    }
+                    saved.folders.insert(path.clone());
+                }
+                self.browser.folder_editor = None;
+                self.browser.bookmark_section = Some(path);
+                self.browser.bookmark_query.clear();
+                self.browser.save();
+            }
+            Move(url, folder) => {
+                let saved = &mut self.browser.saved;
+                if saved.bookmarks.iter().any(|b| b.url == url) {
+                    saved.file_bookmark(url, folder);
+                    self.browser.save();
+                }
+            }
             Save => {
                 let Some(edit) = self.browser.bookmark_edit.take() else {
                     return Task::none();
                 };
                 self.browser.panel = Panel::None;
+                if edit.new
+                    && let Some(tab) = self
+                        .browser
+                        .saved
+                        .tabs
+                        .iter()
+                        .find(|t| t.url == edit.url)
+                        .cloned()
+                    && !self
+                        .browser
+                        .saved
+                        .bookmarks
+                        .iter()
+                        .any(|b| b.url == edit.url)
+                {
+                    self.browser.saved.bookmarks.push(tab);
+                }
                 let Some(bookmark) = self
                     .browser
                     .saved
@@ -174,12 +305,7 @@ impl App {
                 if !title.is_empty() {
                     bookmark.title = title.chars().take(300).collect();
                 }
-                let path = folder_path(&edit.folder);
-                if path.is_empty() {
-                    self.browser.saved.bookmark_folders.remove(&edit.url);
-                } else {
-                    self.browser.saved.bookmark_folders.insert(edit.url, path);
-                }
+                self.browser.saved.file_bookmark(edit.url, edit.folder);
                 if !cfg!(test) {
                     self.browser.save();
                 }
@@ -228,6 +354,7 @@ impl App {
         let html = bookmarks_html(
             &self.browser.saved.bookmarks,
             &self.browser.saved.bookmark_folders,
+            &self.browser.saved.folders,
         );
         Task::perform(
             async move {
@@ -239,37 +366,186 @@ impl App {
         )
     }
 
+    pub(super) fn bookmark_layout<'a>(
+        &'a self,
+        channel: enzui_widgets::drag_drop_host::DragHostChannel,
+        body: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        use BookmarkCommand::*;
+        use enzui_core::drag::{CollectionId, DragOperation, ItemId};
+        use enzui_widgets::drag_item_surface::{DragSurfaceItem, enz_drag_item_surface};
+        let selected = self.browser.bookmark_section.as_ref();
+        let button = |label: &str, icon: &str, command: BookmarkCommand| {
+            action(label, icon, Command::Bookmarks(command))
+        };
+        let mut side = column![if selected.is_none() {
+            primary(
+                tr("browser-all-bookmarks"),
+                "bookmark",
+                Command::Bookmarks(Select(None)),
+            )
+        } else {
+            button(tr("browser-all-bookmarks"), "bookmark", Select(None))
+        }]
+        .spacing(4);
+        let paths: Vec<_> = std::iter::once(Vec::new())
+            .chain(self.browser.saved.bookmark_paths())
+            .collect();
+        for (i, path) in paths.iter().enumerate() {
+            let name = path
+                .last()
+                .map_or_else(|| tr("browser-no-folder").to_owned(), Clone::clone);
+            let select = Select(Some(path.clone()));
+            let entry = if selected == Some(path) {
+                primary(&name, "folder-open", Command::Bookmarks(select))
+            } else {
+                button(&name, "folder", select)
+            };
+            let target = enz_drag_item_surface(
+                &channel,
+                row![
+                    Space::new().width((path.len().saturating_sub(1).min(5) * 12) as f32),
+                    entry
+                ]
+                .width(Length::Fill),
+                CollectionId::new(i.to_string()),
+                vec![],
+            )
+            .items_from_size(move |size| {
+                vec![
+                    DragSurfaceItem::new(
+                        ItemId::new(i.to_string()),
+                        iced::Rectangle::with_size(size),
+                        name.clone(),
+                    )
+                    .drag_source(false)
+                    .drop_target(true),
+                ]
+            })
+            .accepts_background(false)
+            .destination_operations(vec![DragOperation::Move])
+            .drop_target_highlight(self.look().palette.accent.scale_alpha(0.16))
+            .into_element();
+            side = side.push(target);
+        }
+        if let Some((_, name, duplicate)) = &self.browser.folder_editor {
+            let mut field = enzui_widgets::text_field::enz_text_field(
+                "",
+                tr("browser-folder"),
+                name,
+                |value| c(Command::Bookmarks(FolderName(value))),
+            )
+            .id("folder-name".into())
+            .on_submit(c(Command::Bookmarks(FinishFolder)));
+            if *duplicate {
+                field = field.error(tr("browser-duplicate-folder-name"));
+            }
+            side = side.push(field.into_element()).push(row![
+                button(tr("browser-save"), "check", FinishFolder),
+                button(tr("browser-cancel"), "x", CancelFolder),
+            ]);
+        } else {
+            side = side.push(button(
+                tr("browser-new-folder"),
+                "folder-plus",
+                StartFolder(false),
+            ));
+            if selected.is_some_and(|p| !p.is_empty()) {
+                side = side
+                    .push(button(
+                        tr("browser-rename-folder"),
+                        "pencil",
+                        StartFolder(true),
+                    ))
+                    .push(button(tr("browser-delete-folder"), "trash-2", DeleteFolder));
+            }
+        }
+        let content: Element<'_, Message> = if self.content_width() < 560.0 {
+            column![side, body].spacing(16).into()
+        } else {
+            row![side.width(204), body].spacing(16).into()
+        };
+        enzui_widgets::drag_drop_host::enz_drag_drop_host(&channel, content)
+            .on_item_drop(move |drop| {
+                let request = drop.request;
+                let path = request
+                    .destination
+                    .0
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| paths.get(i));
+                match (request.items.first(), path) {
+                    (Some(item), Some(path)) => {
+                        c(Command::Bookmarks(Move(item.0.clone(), path.clone())))
+                    }
+                    _ => c(Command::Dismiss),
+                }
+            })
+            .into_element()
+    }
+
     pub(super) fn bookmark_edit_view(&self) -> Option<Element<'_, Message>> {
         let edit = self.browser.bookmark_edit.as_ref()?;
         let command = |command| c(Command::Bookmarks(command));
+        let paths: Vec<_> = std::iter::once(Vec::new())
+            .chain(self.browser.saved.bookmark_paths())
+            .collect();
+        let index = paths.iter().position(|p| p == &edit.folder).unwrap_or(0);
+        let labels: Vec<String> = paths
+            .iter()
+            .map(|p| {
+                if p.is_empty() {
+                    tr("browser-no-folder").into()
+                } else {
+                    p.join(" / ")
+                }
+            })
+            .collect();
         Some(
             column![
-                heading("bookmark", "Edit bookmark", site_name(&edit.url)),
+                heading(
+                    "bookmark",
+                    if edit.new {
+                        tr("browser-add-bookmark")
+                    } else {
+                        "Edit bookmark"
+                    },
+                    site_name(&edit.url)
+                ),
                 text(crate::i18n::tr("browser-name")).size(ui_px(12.0)),
                 field(
-                    "Name",
+                    tr("browser-name"),
                     &edit.title,
                     move |title| command(BookmarkCommand::Title(title)),
                     "bookmark-title",
                 ),
                 text(crate::i18n::tr("browser-folder")).size(ui_px(12.0)),
-                field(
-                    "None; for one inside another: Work / Reading",
-                    &edit.folder,
-                    move |folder| command(BookmarkCommand::Folder(folder)),
-                    "bookmark-folder",
-                ),
-                row![
-                    action(
-                        "Remove",
+                enzui_widgets::combo_box::enz_combo_box(
+                    "",
+                    labels.clone(),
+                    Some(labels[index].clone()),
+                    |_| c(Command::Dismiss)
+                )
+                .aria_label(tr("browser-folder"))
+                .id_prefix("bookmark-folder")
+                .selected_index(Some(index))
+                .on_select_index(move |i| command(BookmarkCommand::Folder(paths[i].clone())))
+                .width(Length::Fill)
+                .into_element(),
+                row![]
+                    .extend((!edit.new).then(|| action(
+                        tr("browser-remove"),
                         "trash-2",
                         Command::Bookmarks(BookmarkCommand::Remove)
-                    ),
-                    Space::new().width(Length::Fill),
-                    action("Cancel", "x", Command::Dismiss),
-                    primary("Save", "check", Command::Bookmarks(BookmarkCommand::Save)),
-                ]
-                .spacing(8),
+                    )))
+                    .push(Space::new().width(Length::Fill))
+                    .push(action(tr("browser-cancel"), "x", Command::Dismiss))
+                    .push(primary(
+                        tr("browser-save"),
+                        "check",
+                        Command::Bookmarks(BookmarkCommand::Save)
+                    ))
+                    .spacing(8),
             ]
             .spacing(8)
             .into(),
@@ -314,7 +590,7 @@ mod tests {
                 vec!["Work".to_owned()],
             ),
         ]);
-        let html = bookmarks_html(&bookmarks, &folders);
+        let html = bookmarks_html(&bookmarks, &folders, &BTreeSet::new());
         assert!(html.starts_with("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"));
         let body = html.split_once("<DL><p>\n").expect("list").1;
         assert_eq!(

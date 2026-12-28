@@ -378,8 +378,9 @@ fn firefox_engines(profile: &Profile) -> Result<Vec<Engine>, String> {
 }
 pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
     let Some(family) = source.family else {
-        let bookmarks = super::file::read(&source.path)?;
-        let notes = if bookmarks.is_empty() {
+        let mut folders = Vec::new();
+        let bookmarks = super::file::read(&source.path, &mut folders)?;
+        let notes = if bookmarks.is_empty() && folders.is_empty() {
             vec!["No bookmarks were found in this file.".into()]
         } else {
             Vec::new()
@@ -387,6 +388,7 @@ pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
         return Ok(Preview {
             source,
             bookmarks,
+            folders,
             history: Vec::new(),
             engines: Vec::new(),
             notes,
@@ -396,6 +398,7 @@ pub(crate) fn prepare(source: Source, cache: &Path) -> Result<Preview, String> {
     let mut preview = Preview {
         source,
         bookmarks: Vec::new(),
+        folders: Vec::new(),
         history: Vec::new(),
         engines: Vec::new(),
         notes: Vec::new(),

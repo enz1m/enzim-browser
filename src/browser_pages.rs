@@ -782,13 +782,26 @@ impl App {
             .placeholder(crate::i18n::tr("browser-search-bookmarks"))
             .responsive(false)
             .into_element();
+        let channel = enzui_widgets::drag_drop_host::DragHostChannel::new();
         let mut body = column![search].spacing(12).width(Length::Fill);
+        let selected = self.browser.bookmark_section.as_deref();
         let entries: Vec<_> = self
             .browser
             .saved
             .bookmarks
             .iter()
             .filter(|t| {
+                if let Some(selected) = selected
+                    && self
+                        .browser
+                        .saved
+                        .bookmark_folders
+                        .get(&t.url)
+                        .map_or(&[][..], Vec::as_slice)
+                        != selected
+                {
+                    return false;
+                }
                 format!(
                     "{} {} {}",
                     t.title,
@@ -854,7 +867,7 @@ impl App {
                 .get(&tab.url)
                 .cloned()
                 .unwrap_or_default();
-            if folder != last_folder && !folder.is_empty() {
+            if selected.is_none() && folder != last_folder && !folder.is_empty() {
                 body = body.push(
                     row![
                         glyph("folder", 14.),
@@ -887,10 +900,26 @@ impl App {
             )
             .width(Length::Fill)
             .padding(12);
+            let source = enzui_widgets::drag_item_surface::enz_drag_item_surface(
+                &channel,
+                open,
+                enzui_core::drag::CollectionId::new(format!("bookmark:{}", tab.url)),
+                vec![],
+            )
+            .items_from_size(move |size| {
+                vec![enzui_widgets::drag_item_surface::DragSurfaceItem::new(
+                    enzui_core::drag::ItemId::new(tab.url.clone()),
+                    iced::Rectangle::with_size(size),
+                    tab.title.clone(),
+                )]
+            })
+            .allows_captured_press(true)
+            .accepts_background(false)
+            .into_element();
             body = body.push(
                 enzui_widgets::hover_group::enz_hover_group(
                     row![
-                        open,
+                        source,
                         ink_icon(
                             "pencil",
                             "Edit bookmark",
@@ -931,14 +960,15 @@ impl App {
                     "pages"
                 }
             ),
-            body.into(),
-            (!self.browser.saved.bookmarks.is_empty()).then(|| {
-                action(
-                    "Export…",
-                    "file-down",
-                    Command::Bookmarks(BookmarkCommand::Export),
-                )
-            }),
+            self.bookmark_layout(channel, body.into()),
+            (!self.browser.saved.bookmarks.is_empty() || !self.browser.saved.folders.is_empty())
+                .then(|| {
+                    action(
+                        "Export…",
+                        "file-down",
+                        Command::Bookmarks(BookmarkCommand::Export),
+                    )
+                }),
         )
     }
     pub(super) fn group_editor(&self, index: usize) -> Element<'_, Message> {

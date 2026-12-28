@@ -494,6 +494,8 @@ pub(crate) struct Saved {
     pub(crate) bookmarks: Vec<TabInfo>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) bookmark_folders: std::collections::BTreeMap<String, Vec<String>>,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) folders: std::collections::BTreeSet<Vec<String>>,
     #[serde(skip_serializing)]
     pub(crate) history: Vec<crate::history::Visit>,
     pub(crate) groups: Vec<Group>,
@@ -555,6 +557,7 @@ impl Default for Saved {
             right: false,
             bookmarks: Vec::new(),
             bookmark_folders: Default::default(),
+            folders: Default::default(),
             history: Vec::new(),
             groups: Vec::new(),
             tab_order: Vec::new(),
@@ -693,6 +696,8 @@ pub(crate) struct Browser {
     pub(crate) library: Option<InternalPage>,
     pub(crate) query: String,
     pub(crate) bookmark_query: String,
+    pub(crate) bookmark_section: Option<Vec<String>>,
+    pub(crate) folder_editor: Option<(bool, String, bool)>,
     pub(crate) bookmarks_limit: usize,
     pub(crate) tabs_open: bool,
     /// The immersive bars: whether each is out and where the pointer is.
@@ -953,6 +958,8 @@ impl Browser {
             library,
             query: String::new(),
             bookmark_query: String::new(),
+            bookmark_section: None,
+            folder_editor: None,
             bookmarks_limit: 200,
             tabs_open: false,
             immersive: immersive::ImmersiveState::default(),
@@ -1050,6 +1057,7 @@ impl Browser {
             right: source.right,
             bookmarks: source.bookmarks.clone(),
             bookmark_folders: source.bookmark_folders.clone(),
+            folders: source.folders.clone(),
             history: Vec::new(),
             groups: source.groups.clone(),
             tab_order: source.tab_order.clone(),
@@ -1598,7 +1606,7 @@ impl App {
             }
             RemoveBookmark(url) => {
                 self.browser.saved.bookmarks.retain(|t| t.url != url);
-                self.browser.saved.bookmark_folders.remove(&url);
+                self.browser.saved.file_bookmark(url, Vec::new());
             }
             Navigate(url) => {
                 self.browser.address_suggestions_open = false;
@@ -2015,17 +2023,8 @@ impl App {
             }
             Bookmark => {
                 let tab = self.browser.saved.tabs[self.browser.saved.active].clone();
-                if let Some(i) = self
-                    .browser
-                    .saved
-                    .bookmarks
-                    .iter()
-                    .position(|t| t.url == tab.url)
-                {
-                    self.browser.saved.bookmarks.remove(i);
-                    self.browser.saved.bookmark_folders.remove(&tab.url);
-                } else if !tab.url.is_empty() {
-                    self.browser.saved.bookmarks.push(tab);
+                if !tab.url.is_empty() {
+                    return self.bookmark_command(BookmarkCommand::Edit(tab.url));
                 }
             }
             NewWindow | NewPrivateWindow => {
@@ -4856,12 +4855,12 @@ impl App {
                 c(Command::Bookmark),
             )
             .aria_label(if bookmark {
-                "Remove bookmark"
+                "Edit bookmark"
             } else {
                 "Bookmark page"
             })
             .tooltip(if bookmark {
-                "Remove bookmark"
+                "Edit bookmark"
             } else {
                 "Bookmark page"
             })

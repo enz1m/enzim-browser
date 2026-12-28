@@ -287,7 +287,7 @@ impl App {
                 self.browser.importing.applying = false;
                 match result {
                     Ok(history) => {
-                        let (bookmarks, engines, duplicates) =
+                        let (bookmarks, folders, engines, duplicates) =
                             merge(&mut self.browser.saved, &data, options);
                         self.browser.saved.history =
                             self.browser.history_store.query("", 0).unwrap_or_default();
@@ -298,8 +298,9 @@ impl App {
                                 0
                             };
                         self.browser.toasts.done(format!(
-                            "Imported {}, {} and {}. Skipped {}.",
+                            "Imported {}, {}, {} and {}. Skipped {}.",
                             count_label(bookmarks, "bookmark", "bookmarks"),
+                            count_label(folders, "folder", "folders"),
                             count_label(history, "visit", "visits"),
                             count_label(engines, "search engine", "search engines"),
                             count_label(skipped, "duplicate", "duplicates")
@@ -413,12 +414,14 @@ impl App {
                     "Bookmarks",
                     "bookmark",
                     format!(
-                        "{} · folder paths are preserved",
-                        count_label(data.bookmarks.len(), "bookmark", "bookmarks")
+                        "{}, {} · folder paths are preserved",
+                        count_label(data.bookmarks.len(), "bookmark", "bookmarks"),
+                        count_label(data.folders.len(), "folder", "folders")
                     ),
                     Part::Bookmarks,
-                    state.options.bookmarks && !data.bookmarks.is_empty(),
-                    !data.bookmarks.is_empty() && !state.completed
+                    state.options.bookmarks
+                        && (!data.bookmarks.is_empty() || !data.folders.is_empty()),
+                    (!data.bookmarks.is_empty() || !data.folders.is_empty()) && !state.completed
                 ),
                 import_option(
                     "Browsing history",
@@ -559,14 +562,19 @@ fn import_option(
         .enabled(enabled)
         .into_element()
 }
-fn merge(saved: &mut Saved, data: &Preview, options: Options) -> (usize, usize, usize) {
-    let (mut bookmarks, mut engines, mut duplicates) = (0, 0, 0);
+fn merge(saved: &mut Saved, data: &Preview, options: Options) -> (usize, usize, usize, usize) {
+    let (mut bookmarks, mut folders_added, mut engines, mut duplicates) = (0, 0, 0, 0);
     if options.bookmarks {
         let mut existing = saved
             .bookmarks
             .iter()
             .filter_map(|b| crate::imports::web_url(&b.url))
             .collect::<std::collections::BTreeSet<_>>();
+        for path in &data.folders {
+            let mut folders = vec![format!("Imported from {}", data.source.label())];
+            folders.extend_from_slice(path);
+            folders_added += usize::from(saved.folders.insert(folders));
+        }
         for bookmark in &data.bookmarks {
             if !existing.insert(bookmark.url.clone()) {
                 duplicates += 1;
@@ -611,7 +619,7 @@ fn merge(saved: &mut Saved, data: &Preview, options: Options) -> (usize, usize, 
         }
         saved.search.selected = selected_search;
     }
-    (bookmarks, engines, duplicates)
+    (bookmarks, folders_added, engines, duplicates)
 }
 
 #[cfg(test)]
@@ -619,6 +627,7 @@ mod tests {
     use super::*;
     fn data() -> Arc<Preview> {
         Arc::new(Preview {
+            folders: Vec::new(),
             source: Source {
                 browser: "Firefox".into(),
                 name: "Work".into(),

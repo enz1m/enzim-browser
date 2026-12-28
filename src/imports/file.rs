@@ -20,7 +20,7 @@ pub(crate) fn from_file(path: &Path) -> Vec<Source> {
     }]
 }
 
-pub(super) fn read(path: &Path) -> Result<Vec<Bookmark>, String> {
+pub(super) fn read(path: &Path, folders: &mut Vec<Vec<String>>) -> Result<Vec<Bookmark>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.take(MAX_TEXT_BYTES as u64 + 1)
@@ -29,12 +29,12 @@ pub(super) fn read(path: &Path) -> Result<Vec<Bookmark>, String> {
     if bytes.len() > MAX_TEXT_BYTES {
         return Err("The file is larger than the 64 MiB import limit.".into());
     }
-    parse(&String::from_utf8_lossy(&bytes))
+    parse(&String::from_utf8_lossy(&bytes), folders)
 }
 
 /// `<H3>` names the folder whose contents the next `<DL>` holds; the outermost list has
 /// no name.
-fn parse(html: &str) -> Result<Vec<Bookmark>, String> {
+fn parse(html: &str, paths: &mut Vec<Vec<String>>) -> Result<Vec<Bookmark>, String> {
     let mut out = Vec::new();
     let mut bytes = 0;
     let mut lists: Vec<Option<String>> = Vec::new();
@@ -59,6 +59,22 @@ fn parse(html: &str) -> Result<Vec<Bookmark>, String> {
                     return Err("The bookmark tree exceeds the import limit.".into());
                 }
                 lists.push(named.take());
+                if lists
+                    .last()
+                    .is_some_and(|name| name.as_ref().is_some_and(|n| !n.is_empty()))
+                {
+                    let path: Vec<_> = lists
+                        .iter()
+                        .flatten()
+                        .filter(|n| !n.is_empty())
+                        .cloned()
+                        .collect();
+                    bytes += path.iter().map(String::len).sum::<usize>();
+                    if paths.len() >= MAX_ROWS || bytes > MAX_TEXT_BYTES {
+                        return Err("The bookmark tree exceeds the import limit.".into());
+                    }
+                    paths.push(path);
+                }
             }
             "/dl" => {
                 lists.pop();

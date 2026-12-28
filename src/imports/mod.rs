@@ -36,6 +36,7 @@ pub(crate) struct Bookmark {
 pub(crate) struct Preview {
     pub(crate) source: Source,
     pub(crate) bookmarks: Vec<Bookmark>,
+    pub(crate) folders: Vec<Vec<String>>,
     pub(crate) history: Vec<Visit>,
     pub(crate) engines: Vec<Engine>,
     pub(crate) notes: Vec<String>,
@@ -63,7 +64,7 @@ impl Default for Options {
 }
 impl Options {
     pub(crate) fn any(self, data: &Preview) -> bool {
-        (self.bookmarks && !data.bookmarks.is_empty())
+        (self.bookmarks && (!data.bookmarks.is_empty() || !data.folders.is_empty()))
             || (self.history && !data.history.is_empty())
             || (self.search && !data.engines.is_empty())
     }
