@@ -54,6 +54,7 @@ impl App {
             )
         );
         let behind = self.webview.borrow().behind();
+        let form_failed = self.webview.borrow().form_failed();
         let history = self.webview.borrow().history_refusal();
         let local_target = self
             .refused_local_address()
@@ -148,6 +149,9 @@ impl App {
                     .color(p.text_muted),
             );
         }
+        if form_failed {
+            body = body.push(form_note(p.text_muted));
+        }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
         let retry = if behind.is_some() {
@@ -216,17 +220,26 @@ impl App {
         }
         self.error_page(body.into())
     }
-    /// Leaves the error for the page behind it: the page a refused link or
-    /// form came from, as the person left it.
+    /// Leaves the error for the page behind it: the page a refused link or a
+    /// failed form came from, as the person left it. Nothing is sent again.
     pub(crate) fn return_to_page(&mut self) -> Task<Message> {
-        if self.webview.borrow().behind().is_none() {
+        use crate::webview_native::{Behind, BrowserAction};
+        let (behind, page, can_go_back) = {
+            let webview = self.webview.borrow();
+            let page = webview.location.clone();
+            (webview.behind(), page, webview.can_go_back)
+        };
+        let Some(behind) = behind else {
+            return Task::none();
+        };
+        if behind == Behind::FormAnswer && can_go_back {
+            self.submit_browser_action(BrowserAction::Back);
             return Task::none();
         }
-        let page = self.webview.borrow().location.clone();
         let tab = &self.browser.saved.tabs[self.browser.saved.active];
         let page = page.filter(|page| !page.is_empty() && page != "about:blank");
         // A tab or window opened for the request alone has no page of its own.
-        if page.is_none()
+        if (behind == Behind::FormAnswer || page.is_none())
             && (self.popup_window || self.browser.popup_openers.contains_key(&tab.key))
         {
             return self.popup_close_requested(tab.key);
@@ -245,6 +258,7 @@ impl App {
     /// a device on their own network, and what an attacker hopes for.
     fn certificate_view(&self, host: String) -> Element<'_, Message> {
         let p = &self.look().palette;
+        let form_failed = self.webview.borrow().form_failed();
         let body = column![
             glyph("shield-alert", 38.),
             text(crate::i18n::tr("browser-this-connection-is-not-private")).size(ui_px(28.0)).font(
@@ -258,9 +272,17 @@ impl App {
             ))
             .size(ui_px(14.0))
             .color(p.text_muted),
+            form_failed.then(|| form_note(p.text_muted)),
             row![
-                enzui_widgets::button::enz_button(crate::i18n::tr("browser-try-again"), Message::BrowserGo)
+                if form_failed {
+                    return_button()
+                } else {
+                    enzui_widgets::button::enz_button(
+                        crate::i18n::tr("browser-try-again"),
+                        Message::BrowserGo,
+                    )
                     .icon("rotate-cw")
+                }
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
                 self.browser.web_app.is_none().then(|| action("Details", "info", Command::Panel(Panel::Security))),
@@ -349,6 +371,14 @@ fn return_button() -> enzui_widgets::button::EnzButton<'static, Message> {
     .icon("arrow-left")
 }
 
+// What a person does about a form whose answer did not load.
+fn form_note<'a>(color: iced::Color) -> Element<'a, Message> {
+    text(crate::i18n::tr("browser-form-is-not-sent-again"))
+        .size(ui_px(14.0))
+        .color(color)
+        .into()
+}
+
 fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -381,5 +411,36 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
             format!("{host} sent this tab to other addresses too many times in a row.")
         }
         Refusal::Other => format!("Browser did not open {host}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::webview_native::{Behind, NativeWorkerError};
+
+    #[test]
+    fn leaving_a_failed_form_uncovers_its_page_and_sends_nothing() {
+        for leave in [
+            Message::BrowserReload,
+            c(Command::ReturnToPage),
+            c(Command::TrustCertificate),
+        ] {
+            let mut app = browser_tests::app();
+            app.address = "https://shop.example/order".into();
+            {
+                let mut webview = app.webview.borrow_mut();
+                webview.location = Some("https://shop.example/basket".into());
+                webview.native_error = Some("failed".into());
+                webview.native_worker_error = Some(NativeWorkerError::Certificate {
+                    host: "shop.example".into(),
+                });
+                webview.behind = Some(Behind::Form);
+            }
+            let _ = app.update(leave);
+            assert!(app.webview.borrow().native_error.is_none());
+            assert_eq!(app.address, "https://shop.example/basket");
+            assert!(app.pending_navigation.is_none());
+        }
     }
 }

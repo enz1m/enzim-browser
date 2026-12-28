@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = 有効な拡張機能を検索
 browser-find-in-page = ページ内で検索
 browser-finish-signing-in-on-the-page-that-opened = 開いたページでサインインを完了してください。
 browser-folder = フォルダー
+browser-form-is-not-sent-again = このページにはフォームのデータが必要ですが、ブラウザが自動的に再送信することはありません。ページに戻ってフォームを確認し、もう一度送信してください。
 browser-forget-all = すべて忘れてください
 browser-forget-this-note = このメモは忘れてください
 browser-history-time-range = 履歴の時間範囲

@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = 查找已启用的扩展
 browser-find-in-page = 在页面中查找
 browser-finish-signing-in-on-the-page-that-opened = 请在打开的页面中完成登录。
 browser-folder = 文件夹
+browser-form-is-not-sent-again = 此页面需要表单中的数据，而浏览器不会自行重新发送。请返回页面检查表单，然后再次发送。
 browser-forget-all = 全部忘记
 browser-forget-this-note = 忘记此笔记
 browser-history-time-range = 历史记录时间范围

@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = Temukan ekstensi yang diaktifkan
 browser-find-in-page = Temukan di halaman
 browser-finish-signing-in-on-the-page-that-opened = Selesaikan login pada halaman yang dibuka.
 browser-folder = Folder
+browser-form-is-not-sent-again = Halaman ini memerlukan data dari formulir, dan Browser tidak mengirimkannya lagi dengan sendirinya. Kembali ke halaman untuk memeriksa formulir dan mengirimkannya lagi.
 browser-forget-all = Lupakan semua
 browser-forget-this-note = Lupakan catatan ini
 browser-history-time-range = Rentang waktu sejarah

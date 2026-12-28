@@ -346,6 +346,12 @@ impl WebViewService {
             .filter(|_| self.native_error.is_some() && self.native_worker_error.is_some())
     }
 
+    /// Whether a posted form's request failed behind the error on show.
+    pub(crate) fn form_failed(&self) -> bool {
+        use crate::webview_native::Behind;
+        matches!(self.behind(), Some(Behind::Form | Behind::FormAnswer))
+    }
+
     /// A back or forward step the destination policy refused, and why. The
     /// refusal does not name the entry, and the address bar still shows the
     /// page the tab was leaving.

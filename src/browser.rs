@@ -1292,6 +1292,10 @@ impl App {
                 };
                 if let Some(host) = host {
                     self.submit_browser_action(BrowserAction::TrustCertificate(host));
+                    // The address alone would load without the form's data.
+                    if self.webview.borrow().form_failed() {
+                        return self.return_to_page();
+                    }
                     return Task::done(Message::BrowserGo);
                 }
             }

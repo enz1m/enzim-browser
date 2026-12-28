@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = एक सक्षम एक्सटें
 browser-find-in-page = पेज में खोजें
 browser-finish-signing-in-on-the-page-that-opened = खुलने वाले पृष्ठ पर साइन इन करना समाप्त करें।
 browser-folder = फ़ोल्डर
+browser-form-is-not-sent-again = इस पृष्ठ को एक फ़ॉर्म के डेटा की ज़रूरत है और ब्राउज़र उसे अपने आप दोबारा नहीं भेजता। फ़ॉर्म जाँचकर दोबारा भेजने के लिए पृष्ठ पर लौटें।
 browser-forget-all = सब भूल जाएं
 browser-forget-this-note = इस नोट को भूल जाओ
 browser-history-time-range = इतिहास की समय सीमा

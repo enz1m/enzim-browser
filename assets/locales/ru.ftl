@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = Найдите включенное расш
 browser-find-in-page = Найти на странице
 browser-finish-signing-in-on-the-page-that-opened = Завершите вход на открывшейся странице.
 browser-folder = Папка
+browser-form-is-not-sent-again = Этой странице нужны данные формы, а браузер не отправляет их повторно сам. Вернитесь на страницу, проверьте форму и отправьте её ещё раз.
 browser-forget-all = Забудьте все
 browser-forget-this-note = Забудь эту заметку
 browser-history-time-range = Временной диапазон истории

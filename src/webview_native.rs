@@ -332,6 +332,10 @@ pub(crate) enum NativeWorkerError {
 pub(crate) enum Behind {
     /// The page whose link or form was refused before anything was sent.
     Page,
+    /// The page of the form that was sent, still in the tab.
+    Form,
+    /// The form's answer had begun to replace its page, which is one step back.
+    FormAnswer,
 }
 
 /// Why the destination policy refused a page's address.
@@ -2049,6 +2053,8 @@ mod real {
         // key press may still have started a navigation worth looking for.
         policy_seen: u64,
         policy_watch: Option<std::time::Instant>,
+        /// Whether the latest main-frame load has replaced the page.
+        load_committed: bool,
         credential_private: bool,
         defer_prepared_scripts: bool,
         credential_active: bool,
@@ -3597,6 +3603,7 @@ mod real {
                 certificate_refusals: 0,
                 policy_seen: 0,
                 policy_watch: None,
+                load_committed: false,
                 snapshot_ack: None,
                 open_dialog: false,
                 gpu_last: None,
@@ -4076,7 +4083,8 @@ mod real {
                 .committed_location
                 .as_deref()
                 .is_none_or(|page| page.is_empty() || page == "about:blank");
-            let mut refused = false;
+            // Whether the error ended a load, or refused one before it began.
+            let (mut failed, mut refused) = (false, false);
             // A refused certificate ends its load without a word to the
             // page's events: the engine's ledger is where it is told. The
             // address changes as the load is dropped, so that is when to look.
@@ -4091,6 +4099,8 @@ mod real {
                     event.action != enzui_webkit::ffi::policy::CertificateAction::ContinuedForHost
                 }) {
                     error.get_or_insert(NativeWorkerError::Certificate { host: refused.key });
+                    self.load_committed = false;
+                    failed = true;
                 }
             }
             if let Some(url) = self.refused_local_navigation() {
@@ -4117,6 +4127,7 @@ mod real {
                         error.get_or_insert_with(|| NativeWorkerError::LocalRefused {
                             url: url.as_str().to_owned(),
                         });
+                        refused |= !blank;
                     }
                     enzui_webkit::page::PageEvent::NavigationRefused {
                         url,
@@ -4169,6 +4180,9 @@ mod real {
                             }
                         });
                     }
+                    enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
+                        self.load_committed = false;
+                    }
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Committed,
                     ) if self.gpu_retry_on_load && self.gpu_process => {
@@ -4190,10 +4204,24 @@ mod real {
                     }
                     _ => {}
                 }
+                match event {
+                    enzui_webkit::page::PageEvent::Load(
+                        enzui_webkit::page::LoadStage::Committed,
+                    ) => self.load_committed = true,
+                    enzui_webkit::page::PageEvent::LoadFailed { .. } => {
+                        failed |= error.is_some();
+                    }
+                    _ => {}
+                }
             }
             let sends_form = self.session.navigation_sends_form();
             let behind = match &error {
-                Some(NativeWorkerError::LocalRefused { .. }) if sends_form => {
+                Some(_) if failed && sends_form => Some(if self.load_committed {
+                    super::Behind::FormAnswer
+                } else {
+                    super::Behind::Form
+                }),
+                Some(NativeWorkerError::LocalRefused { .. }) if !failed && sends_form => {
                     Some(super::Behind::Page)
                 }
                 Some(_) if refused => Some(super::Behind::Page),
@@ -5429,7 +5457,11 @@ mod real {
                                 Ok(())
                             }
                             super::BrowserAction::TrustCertificate(host) => {
-                                worker.trusted_hosts.borrow_mut().insert(host);
+                                if worker.session.navigation_sends_form() {
+                                    let _ = worker.session.accept_refused_certificate(&host);
+                                } else {
+                                    worker.trusted_hosts.borrow_mut().insert(host);
+                                }
                                 Ok(())
                             }
                             super::BrowserAction::Authentication(id, answer) => {

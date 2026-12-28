@@ -687,6 +687,17 @@ impl App {
             }
             return;
         }
+        // A reload would send a failed form again without asking.
+        if matches!(
+            action,
+            crate::webview_native::BrowserAction::Reload
+                | crate::webview_native::BrowserAction::ReloadFresh
+        ) && self.webview.borrow().form_failed()
+        {
+            let task = self.return_to_page();
+            self.pending_tasks.push(task);
+            return;
+        }
         if matches!(action, crate::webview_native::BrowserAction::Navigate(_)) {
             self.adopt_blank_prepared_tab();
         }

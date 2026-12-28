@@ -72,6 +72,7 @@ browser-find-an-enabled-extension = Find an enabled extension
 browser-find-in-page = Find in page
 browser-finish-signing-in-on-the-page-that-opened = Finish signing in on the page that opened.
 browser-folder = Folder
+browser-form-is-not-sent-again = This page needs the data from a form, and Browser does not send it again by itself. Return to the page to check the form and send it again.
 browser-forget-all = Forget all
 browser-forget-this-note = Forget this note
 browser-history-time-range = History time range
