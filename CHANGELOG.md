@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.66 — 2026-12-28
+
+- Browser asks for a name when you save a bookmark folder.
+
 ## 0.1.65 — 2026-12-28
 
 - Print pages to PDF and see what changes when you turn on ad blocking.
