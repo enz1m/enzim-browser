@@ -285,3 +285,4 @@ browser-duplicate-folder-name = Папка с таким именем уже с�
 browser-enter-folder-name = Введите имя папки.
 browser-delete-folder = Удалить папку
 browser-add-bookmark = Добавить закладку
+browser-password-sharing = Новые пароли сайтов, сохранённые в системной связке ключей вне контейнеров, могут появиться в Passwords. Существующие логины останутся на месте. Блокировка Passwords не блокирует Browser.

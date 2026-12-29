@@ -285,3 +285,4 @@ browser-duplicate-folder-name = এই নামে একটি ফোল্ড
 browser-enter-folder-name = ফোল্ডারের নাম দিন।
 browser-delete-folder = ফোল্ডার মুছুন
 browser-add-bookmark = বুকমার্ক যোগ করুন
+browser-password-sharing = কন্টেইনারের বাইরে সিস্টেম কীরিংয়ে সংরক্ষিত নতুন ওয়েবসাইট পাসওয়ার্ড Passwords-এ দেখা যেতে পারে। আগের লগইনগুলি যেখানে আছে সেখানেই থাকবে। Passwords লক করলে Browser লক হয় না।

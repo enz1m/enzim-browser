@@ -2471,9 +2471,16 @@ impl App {
                 || state.settings.storage == credentials::accounts::Storage::System)
                 && (state.settings.web_logins || credentials::shared::supported())
             {
-                settings=settings.push(enzui_widgets::preferences_row::enz_preferences_row("Share website logins with Passwords")
-                .subtitle("New, plain System keyring logins in the default session only. Existing items are not moved. The app PIN does not lock this browser.")
-                .switch(state.settings.web_logins,|v|message(CredentialCommand::Setting("web-logins",v))).into_element());
+                settings = settings.push(
+                    enzui_widgets::preferences_row::enz_preferences_row(
+                        "Share website logins with Passwords",
+                    )
+                    .subtitle(crate::i18n::tr("browser-password-sharing"))
+                    .switch(state.settings.web_logins, |v| {
+                        message(CredentialCommand::Setting("web-logins", v))
+                    })
+                    .into_element(),
+                );
             }
             for (title, detail, key, enabled) in [
                 (

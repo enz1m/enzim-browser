@@ -285,3 +285,4 @@ browser-duplicate-folder-name = 此处已有同名文件夹。
 browser-enter-folder-name = 请输入文件夹名称。
 browser-delete-folder = 删除文件夹
 browser-add-bookmark = 添加书签
+browser-password-sharing = 在容器外保存到系统密钥环的新网站密码可以显示在“密码”中。已有的登录信息保留在原处。锁定“密码”不会锁定浏览器。

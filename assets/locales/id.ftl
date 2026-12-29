@@ -285,3 +285,4 @@ browser-duplicate-folder-name = Folder dengan nama itu sudah ada di sini.
 browser-enter-folder-name = Masukkan nama folder.
 browser-delete-folder = Hapus folder
 browser-add-bookmark = Tambah markah
+browser-password-sharing = Kata sandi situs baru yang disimpan di gantungan kunci sistem di luar kontainer dapat muncul di Passwords. Login yang ada tetap di tempatnya. Mengunci Passwords tidak mengunci Browser.

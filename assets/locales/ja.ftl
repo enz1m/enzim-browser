@@ -285,3 +285,4 @@ browser-duplicate-folder-name = 同じ名前のフォルダーがすでにあり
 browser-enter-folder-name = フォルダー名を入力してください。
 browser-delete-folder = フォルダを削除
 browser-add-bookmark = ブックマークを追加
+browser-password-sharing = コンテナ外でシステムキーリングに保存した新しいサイトのパスワードは、Passwords に表示されることがあります。既存のログイン情報は移動しません。Passwords をロックしても Browser はロックされません。

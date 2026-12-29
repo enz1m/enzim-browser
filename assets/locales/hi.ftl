@@ -285,3 +285,4 @@ browser-duplicate-folder-name = इस नाम का फ़ोल्डर �
 browser-enter-folder-name = फ़ोल्डर का नाम डालें।
 browser-delete-folder = फ़ोल्डर हटाएँ
 browser-add-bookmark = बुकमार्क जोड़ें
+browser-password-sharing = कंटेनर के बाहर सिस्टम कीरिंग में सहेजे गए नए वेबसाइट पासवर्ड Passwords में दिख सकते हैं। मौजूदा लॉगिन वहीं रहेंगे। Passwords लॉक करने से Browser लॉक नहीं होता।
