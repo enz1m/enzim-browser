@@ -288,3 +288,6 @@ browser-add-bookmark = बुकमार्क जोड़ें
 browser-password-sharing = कंटेनर के बाहर सिस्टम कीरिंग में सहेजे गए नए वेबसाइट पासवर्ड Passwords में दिख सकते हैं। मौजूदा लॉगिन वहीं रहेंगे। Passwords लॉक करने से Browser लॉक नहीं होता।
 browser-no-profiles = इस कंप्यूटर पर कोई ब्राउज़र प्रोफ़ाइल नहीं मिली।
 browser-import-manually = ब्राउज़र का डेटा फ़ोल्डर या सहेजी गई बुकमार्क फ़ाइल चुनें।
+browser-new-space = नया कंटेनर
+browser-space-summary = अपने लॉगिन और कुकी के लिए अलग जगह।
+browser-create-space = बनाएँ

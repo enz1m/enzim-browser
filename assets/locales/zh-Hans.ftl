@@ -288,3 +288,6 @@ browser-add-bookmark = 添加书签
 browser-password-sharing = 在容器外保存到系统密钥环的新网站密码可以显示在“密码”中。已有的登录信息保留在原处。锁定“密码”不会锁定浏览器。
 browser-no-profiles = 在此电脑上未找到浏览器配置文件。
 browser-import-manually = 请选择浏览器数据文件夹或已保存的书签文件。
+browser-new-space = 新建容器
+browser-space-summary = 拥有独立登录信息和 Cookie 的空间。
+browser-create-space = 创建

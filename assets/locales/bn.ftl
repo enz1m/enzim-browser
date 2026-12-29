@@ -288,3 +288,6 @@ browser-add-bookmark = বুকমার্ক যোগ করুন
 browser-password-sharing = কন্টেইনারের বাইরে সিস্টেম কীরিংয়ে সংরক্ষিত নতুন ওয়েবসাইট পাসওয়ার্ড Passwords-এ দেখা যেতে পারে। আগের লগইনগুলি যেখানে আছে সেখানেই থাকবে। Passwords লক করলে Browser লক হয় না।
 browser-no-profiles = এই কম্পিউটারে কোনো ব্রাউজার প্রোফাইল পাওয়া যায়নি।
 browser-import-manually = ব্রাউজারের ডেটা ফোল্ডার বা সংরক্ষিত বুকমার্ক ফাইল বেছে নিন।
+browser-new-space = নতুন কন্টেইনার
+browser-space-summary = নিজস্ব লগইন ও কুকি সহ আলাদা জায়গা।
+browser-create-space = তৈরি করুন

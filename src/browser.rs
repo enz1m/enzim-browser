@@ -1702,6 +1702,12 @@ impl App {
                 if self.browser.library.is_some()
                     && self.browser.panel == crate::browser::Panel::None
                 {
+                    if self.browser.library == Some(InternalPage::Containers)
+                        && self.browser.container_editor_open
+                        && self.browser.container_edit.is_none()
+                    {
+                        return self.container_command(ContainerCommand::Back);
+                    }
                     self.close_library();
                     self.resume_selected_document();
                     return Task::none();

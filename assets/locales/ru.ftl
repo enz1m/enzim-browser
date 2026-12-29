@@ -288,3 +288,6 @@ browser-add-bookmark = Добавить закладку
 browser-password-sharing = Новые пароли сайтов, сохранённые в системной связке ключей вне контейнеров, могут появиться в Passwords. Существующие логины останутся на месте. Блокировка Passwords не блокирует Browser.
 browser-no-profiles = На этом компьютере не найдены профили браузеров.
 browser-import-manually = Выберите папку данных браузера или сохранённый файл закладок.
+browser-new-space = Новый контейнер
+browser-space-summary = Отдельное пространство со своими логинами и файлами cookie.
+browser-create-space = Создать

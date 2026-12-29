@@ -600,13 +600,9 @@ impl App {
     }
 
     pub(super) fn containers_page(&self) -> Element<'_, Message> {
-        if self.browser.container_editor_open {
+        if self.browser.container_editor_open && self.browser.container_edit.is_some() {
             return self.page_document(
-                if self.browser.container_edit.is_some() {
-                    "Container settings"
-                } else {
-                    "New container"
-                },
+                "Container settings",
                 "container",
                 "Changes apply to this container; its open pages reload when saved.",
                 self.container_editor(false),
@@ -697,7 +693,7 @@ impl App {
                 .padding([2, 0]),
             );
         }
-        self.page_document_with_action(
+        let page = self.page_document_with_action(
             "Containers",
             "container",
             if self.browser.private {
@@ -711,7 +707,109 @@ impl App {
                 "plus",
                 Command::Container(ContainerCommand::Edit(None)),
             )),
-        )
+        );
+        if self.browser.container_editor_open {
+            return iced::widget::stack![
+                page,
+                iced::widget::opaque(
+                    container(self.container_window())
+                        .center(Length::Fill)
+                        .style(|_| container::Style {
+                            background: Some(iced::Color::from_rgba8(0, 0, 0, 0.35).into()),
+                            ..Default::default()
+                        })
+                )
+            ]
+            .into();
+        }
+        page
+    }
+
+    fn container_window(&self) -> Element<'_, Message> {
+        let mut body = column![
+            text(crate::i18n::tr("browser-new-space")).size(ui_px(18.0)),
+            text(crate::i18n::tr("browser-space-summary")).size(ui_px(13.0)),
+            field(
+                crate::i18n::tr("browser-name"),
+                &self.browser.container_name,
+                |name| c(Command::Container(ContainerCommand::Name(name))),
+                "container-name"
+            ),
+            self.container_colors(),
+            self.container_icon_picker(),
+        ]
+        .spacing(16);
+        if !self.browser.container_notice.is_empty() {
+            body = body.push(text(self.browser.container_notice.clone()).size(ui_px(13.0)));
+        }
+        let body = body.push(
+            row![
+                Space::new().width(Length::Fill),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-cancel"),
+                    c(Command::Container(ContainerCommand::Back))
+                )
+                .kind(enzui_widgets::button::ButtonKind::Secondary)
+                .into_element(),
+                enzui_widgets::button::enz_button(
+                    crate::i18n::tr("browser-create-space"),
+                    c(Command::Container(ContainerCommand::Save))
+                )
+                .enabled(!self.browser.container_name.trim().is_empty())
+                .kind(enzui_widgets::button::ButtonKind::Accent)
+                .into_element(),
+            ]
+            .spacing(10),
+        );
+        container(dialog_body(body, 20.0))
+            .width((self.browser.viewport.width - 32.0).min(400.0))
+            .style(|theme| {
+                let p = palette(theme);
+                container::Style {
+                    background: Some(p.surface_elevated.into()),
+                    border: iced::Border {
+                        color: p.border,
+                        width: 1.0,
+                        radius: 14.0.into(),
+                    },
+                    ..Default::default()
+                }
+            })
+            .into()
+    }
+
+    fn container_colors(&self) -> Element<'_, Message> {
+        let mut colors = row![].spacing(6);
+        for i in 0..8 {
+            let color = group_ink(i, self.look().palette.is_dark());
+            let selected = i == self.browser.container_color;
+            let ink = self.look().palette.text;
+            let swatch = container(dot(color, 18.0))
+                .center(Length::Fixed(28.0))
+                .style(move |_| container::Style {
+                    border: iced::Border {
+                        radius: 14.0.into(),
+                        color: if selected {
+                            ink
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                        width: 2.0,
+                    },
+                    ..Default::default()
+                });
+            colors = colors.push(
+                enzui_widgets::focus_button::focus_button(
+                    swatch,
+                    c(Command::Container(ContainerCommand::Color(i))),
+                )
+                .width(30)
+                .height(30)
+                .padding(0)
+                .style_focus(|_, _| iced::widget::button::Style::default()),
+            );
+        }
+        colors.into()
     }
 
     fn container_icon_picker(&self) -> Element<'_, Message> {
@@ -751,36 +849,6 @@ impl App {
                 ].spacing(10)
             ].spacing(20).into()
         } else {
-            let mut colors = row![].spacing(6);
-            for i in 0..8 {
-                let color = group_ink(i, self.look().palette.is_dark());
-                let selected = i == self.browser.container_color;
-                let ink = self.look().palette.text;
-                let swatch = container(dot(color, 18.0))
-                    .center(Length::Fixed(28.0))
-                    .style(move |_| container::Style {
-                        border: iced::Border {
-                            radius: 14.0.into(),
-                            color: if selected {
-                                ink
-                            } else {
-                                iced::Color::TRANSPARENT
-                            },
-                            width: 2.0,
-                        },
-                        ..Default::default()
-                    });
-                colors = colors.push(
-                    enzui_widgets::focus_button::focus_button(
-                        swatch,
-                        c(Command::Container(ContainerCommand::Color(i))),
-                    )
-                    .width(30)
-                    .height(30)
-                    .padding(0)
-                    .style_focus(|_, _| iced::widget::button::Style::default()),
-                );
-            }
             let mut body = column![
                 action(
                     "All containers",
@@ -794,7 +862,7 @@ impl App {
                     |name| c(Command::Container(ContainerCommand::Name(name))),
                     "container-name"
                 ),
-                colors,
+                self.container_colors(),
                 self.container_icon_picker(),
                 self.container_privacy_controls(),
             ]

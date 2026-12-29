@@ -288,3 +288,6 @@ browser-add-bookmark = ブックマークを追加
 browser-password-sharing = コンテナ外でシステムキーリングに保存した新しいサイトのパスワードは、Passwords に表示されることがあります。既存のログイン情報は移動しません。Passwords をロックしても Browser はロックされません。
 browser-no-profiles = このコンピューターにブラウザのプロファイルが見つかりませんでした。
 browser-import-manually = ブラウザのデータフォルダか保存したブックマークファイルを選択してください。
+browser-new-space = 新しいコンテナ
+browser-space-summary = ログイン情報と Cookie を分けて管理するスペースです。
+browser-create-space = 作成

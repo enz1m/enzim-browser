@@ -288,3 +288,6 @@ browser-add-bookmark = Add bookmark
 browser-password-sharing = New website passwords saved to the system keyring outside containers can appear in Passwords. Existing logins stay where they are. Locking Passwords doesn’t lock Browser.
 browser-no-profiles = No browser profiles were found on this computer.
 browser-import-manually = Choose a browser’s data folder or a saved bookmarks file.
+browser-new-space = New container
+browser-space-summary = A separate space with its own sign-ins and cookies.
+browser-create-space = Create
