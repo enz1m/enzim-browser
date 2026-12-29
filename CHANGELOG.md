@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.69
+
+- Save a page as a picture or PDF while History is open. If a local file is missing, Browser shows which file it tried to open.
+
 ## 0.1.68
 
 - Browser explains why it blocked a link or form. Choose Return to page to go back.
