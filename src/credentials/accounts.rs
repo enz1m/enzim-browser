@@ -46,6 +46,8 @@ pub(crate) struct Connection {
     pub(crate) enabled: bool,
 }
 impl Connection {
+    pub(crate) const EMAIL_ERROR: &str = "Enter the account's email address.";
+
     pub(crate) fn new(kind: Kind, name: &str) -> Result<Self> {
         use base64::Engine;
         let result = Self {
@@ -64,6 +66,15 @@ impl Connection {
         result.validate()?;
         Ok(result)
     }
+    // Drafts and previously saved providers can still be opened for editing.
+    pub(crate) fn validate_for_save(&self) -> Result<()> {
+        self.validate()?;
+        if self.account.trim().is_empty() {
+            return Err(Self::EMAIL_ERROR.into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if self
             .lock_minutes
@@ -86,7 +97,7 @@ impl Connection {
         }
         // The account is handed to the connector as an argument.
         if self.account.starts_with('-') {
-            return Err("Enter the account's email address.".into());
+            return Err(Self::EMAIL_ERROR.into());
         }
         for (value, max) in [
             (&self.account, 256),
@@ -198,6 +209,18 @@ pub(crate) struct Authentication {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bitwarden_requires_an_email_only_when_saving() {
+        let mut provider = Connection::new(Kind::Bitwarden, "Personal").unwrap();
+        for email in ["", "   "] {
+            provider.account = email.into();
+            assert!(provider.validate().is_ok());
+            assert!(provider.validate_for_save().unwrap_err().contains("email"));
+        }
+        provider.account = "reader@example.test".into();
+        assert!(provider.validate_for_save().is_ok());
+    }
+
     #[test]
     fn remembered_sessions_are_bound_to_connection_authority_but_not_its_display_label() {
         let initial = Connection::new(Kind::Bitwarden, "Personal").expect("connection");

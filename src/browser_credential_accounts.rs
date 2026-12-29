@@ -239,6 +239,7 @@ impl App {
             }
             ConnectionField(field, value) => {
                 if let Some(editor) = &mut state.connection {
+                    state.notice.clear();
                     match field {
                         "name" => editor.connection.name = value,
                         "account" => editor.connection.account = value,
@@ -269,7 +270,7 @@ impl App {
                 let Some(editor) = &state.connection else {
                     return Task::none();
                 };
-                if let Err(error) = editor.connection.validate() {
+                if let Err(error) = editor.connection.validate_for_save() {
                     state.notice = error;
                     return Task::none();
                 }
@@ -728,6 +729,7 @@ impl App {
             return Space::new().into();
         };
         let connection = &editor.connection;
+        let email_error = state.notice == Connection::EMAIL_ERROR;
         let field = |label: &'static str,
                      placeholder: &'static str,
                      value: String,
@@ -739,6 +741,11 @@ impl App {
                 value,
                 move |value| message(CredentialCommand::ConnectionField(key, value)),
             )
+            .error(if key == "account" && email_error {
+                Connection::EMAIL_ERROR
+            } else {
+                ""
+            })
             .id(iced::advanced::widget::Id::new(id))
             .into_element()
         };
@@ -885,7 +892,7 @@ impl App {
                 .into_element(),
             );
         }
-        if !state.notice.is_empty() {
+        if !state.notice.is_empty() && !email_error {
             body = body.push(text(&state.notice).size(ui_px(13.0)));
         }
         let mut actions = row![primary(
