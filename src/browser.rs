@@ -1156,7 +1156,9 @@ impl App {
             && matches!(
                 &cmd,
                 Print
-                    | Export(_)
+                    | Export(
+                        ExportCommand::Open | ExportCommand::Begin | ExportCommand::Screenshot
+                    )
                     | Dev(_)
                     | Zoom(_)
                     | ZoomTo(_)

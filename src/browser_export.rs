@@ -25,13 +25,20 @@ pub(crate) struct ExportState {
     paper: usize,
     backgrounds: bool,
     landscape: bool,
-    busy: bool,
+    preparing: Option<(u64, iced::task::Handle)>,
+    saving: bool,
     notice: String,
     pending: BTreeMap<u64, Arc<Vec<u8>>>,
     format: usize,
     title: String,
     print_key: String,
 }
+impl ExportState {
+    fn busy(&self) -> bool {
+        self.preparing.is_some() || self.saving
+    }
+}
+
 impl App {
     pub(super) fn export_command(&mut self, command: ExportCommand) -> Task<Message> {
         use ExportCommand::*;
@@ -42,31 +49,35 @@ impl App {
                     return self.pdf_command(crate::browser_pdf::PdfCommand::Save);
                 }
                 self.browser.panel = Panel::Export;
-                self.browser.export.notice.clear();
-            }
-            Format(value) => {
-                if !self.browser.export.busy {
-                    self.browser.export.format = value.min(3);
+                if !self.browser.export.busy() {
                     self.browser.export.notice.clear();
                 }
             }
+            Format(value) => {
+                let state = &mut self.browser.export;
+                if !state.saving && state.format != value.min(3) {
+                    state.preparing = None;
+                    state.format = value.min(3);
+                    state.notice.clear();
+                }
+            }
             Paper(value) => {
-                if !self.browser.export.busy {
+                if !self.browser.export.busy() {
                     self.browser.export.paper = value;
                 }
             }
             Backgrounds => {
-                if !self.browser.export.busy {
+                if !self.browser.export.busy() {
                     self.browser.export.backgrounds = !self.browser.export.backgrounds;
                 }
             }
             Landscape => {
-                if !self.browser.export.busy {
+                if !self.browser.export.busy() {
                     self.browser.export.landscape = !self.browser.export.landscape;
                 }
             }
             Begin | Screenshot => {
-                if self.browser.export.busy {
+                if self.browser.export.busy() {
                     return Task::none();
                 }
                 self.browser.panel = Panel::Export;
@@ -96,7 +107,6 @@ impl App {
                     print_backgrounds: state.backgrounds,
                     ..Default::default()
                 };
-                state.busy = true;
                 state.notice = "Preparing page…".into();
                 self.submit_browser_action(match format {
                     1 => BrowserAction::ExportHtml { job },
@@ -104,11 +114,20 @@ impl App {
                     3 => BrowserAction::ExportScreenshot { job },
                     _ => BrowserAction::ExportPdf { settings, job },
                 });
-                return Task::perform(crate::native_jobs::receive(receiver), move |result| {
-                    c(Command::Export(Ready(id, result)))
-                });
+                let (task, handle) =
+                    Task::perform(crate::native_jobs::receive(receiver), move |result| {
+                        c(Command::Export(Ready(id, result)))
+                    })
+                    .abortable();
+                self.browser.export.preparing = Some((id, handle.abort_on_drop()));
+                return task;
             }
             Ready(id, result) => {
+                if self.browser.export.preparing.as_ref().map(|(job, _)| *job) != Some(id) {
+                    return Task::none();
+                }
+                self.browser.export.preparing = None;
+                self.browser.export.notice.clear();
                 let result = result.and_then(|payload| match payload {
                     crate::native_jobs::Payload::Pdf(doc) => Ok(Arc::new(doc.into_bytes())),
                     crate::native_jobs::Payload::Bytes(bytes) => Ok(bytes),
@@ -145,7 +164,6 @@ impl App {
                                 .join("Downloads")
                         };
                         if let Err(e) = std::fs::create_dir_all(&folder) {
-                            self.browser.export.busy = false;
                             self.browser.toasts.error("export", e.to_string());
                             self.browser.export.pending.remove(&id);
                             return Task::none();
@@ -166,9 +184,8 @@ impl App {
                                     }
                                 )),
                         ) {
-                            Ok(()) => self.browser.export.notice.clear(),
+                            Ok(()) => self.browser.export.saving = true,
                             Err(e) => {
-                                self.browser.export.busy = false;
                                 self.browser.export.pending.remove(&id);
                                 self.browser
                                     .toasts
@@ -177,14 +194,15 @@ impl App {
                         }
                     }
                     Err(error) => {
-                        self.browser.export.busy = false;
-                        self.browser.export.notice.clear();
-                        self.browser.toasts.error("export", error);
+                        self.browser.toasts.error(
+                            "export",
+                            format!("Could not prepare the page for saving. {error}"),
+                        );
                     }
                 }
             }
             Written(result) => {
-                self.browser.export.busy = false;
+                self.browser.export.saving = false;
                 match result {
                     Ok(path) => {
                         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
@@ -218,7 +236,7 @@ impl App {
             return Task::none();
         };
         let Some(path) = paths.into_iter().next() else {
-            self.browser.export.busy = false;
+            self.browser.export.saving = false;
             self.browser.panel = Panel::Export;
             self.browser.export.notice = "Save cancelled.".into();
             return Task::none();
@@ -279,7 +297,7 @@ impl App {
             Command::Export(ExportCommand::Backgrounds),
         );
         let save = enzui_widgets::button::enz_button(
-            if state.busy {
+            if state.preparing.is_some() {
                 "Preparing…"
             } else {
                 "Save…"
@@ -289,7 +307,7 @@ impl App {
         .icon("download")
         .kind(enzui_widgets::button::ButtonKind::Accent)
         .enabled(
-            !state.busy && self.webview.borrow().native.is_some() && self.browser.pdf.is_none(),
+            !state.busy() && self.webview.borrow().native.is_some() && self.browser.pdf.is_none(),
         )
         .into_element();
         let mut body = column![
