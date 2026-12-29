@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "enzim-browser"
-version = "0.1.69"
+version = "0.1.70"
 dependencies = [
  "adblock",
  "argon2",

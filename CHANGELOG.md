@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.70
+
+- When a site cannot be reached, Browser shows Try again even for links to text and HTML files. Back returns to the previous page. Both Save provider buttons now show where to enter a missing Bitwarden email address.
+
 ## 0.1.69
 
 - Save a page as a picture or PDF while History is open. If a local file is missing, Browser shows which file it tried to open.
