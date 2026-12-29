@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.72
+
+- Rename a profile or remove an inactive one. Browser asks before deleting its data.
+
 ## 0.1.71
 
 - Browser keeps the address of the page you are viewing when a download starts. Save page now shows when your PDF or picture is ready and tells you if the file chooser fails.
