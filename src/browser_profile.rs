@@ -188,6 +188,14 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
         return Ok(true);
     };
     let lock = profile_lock(&paths)?;
+    if entry.id != "default"
+        && !Registry::load()?
+            .entries
+            .iter()
+            .any(|item| item.id == entry.id)
+    {
+        return Err(crate::i18n::tr("browser-profile-changed").into());
+    }
     crate::session_save::remove_stale_stages(&paths.config);
     if remember {
         remember_active(&entry);
@@ -319,6 +327,81 @@ impl Registry {
             .find(|entry| entry.id == value || entry.name.to_lowercase() == value.to_lowercase())
             .cloned()
     }
+    fn change(&mut self, expected: &Entry, rename: Option<&str>) -> Result<(), String> {
+        use enzui_security::secure_dir::RetainedDir;
+        let mut current = Self::at(self.path.clone())?;
+        let index = current
+            .entries
+            .iter()
+            .position(|entry| entry == expected && entry.id != "default")
+            .ok_or_else(|| crate::i18n::tr("browser-profile-changed").to_owned())?;
+        let mut roots = Vec::new();
+        let mut lock = None;
+        let id = std::ffi::OsStr::new(&expected.id);
+        if let Some(name) = rename {
+            let name = name.trim();
+            if !valid_name(name)
+                || current.entries.iter().any(|entry| {
+                    entry.id != expected.id
+                        && (entry.name.to_lowercase() == name.to_lowercase() || entry.id == name)
+                })
+            {
+                return Err(crate::i18n::tr("browser-profile-invalid").into());
+            }
+            name.clone_into(&mut current.entries[index].name);
+        } else {
+            let paths = Paths::for_entry(expected)?;
+            lock = Some(profile_lock(&paths)?);
+            for path in [&paths.config, &paths.cache, &paths.data] {
+                let open = || {
+                    let parent = RetainedDir::open(path.parent().expect("profile parent"))?;
+                    let child = parent.open_subroot(id)?;
+                    Ok::<_, std::io::Error>((parent, child))
+                };
+                match open() {
+                    Ok((parent, child)) => {
+                        if !roots
+                            .iter()
+                            .any(|(_, identity)| *identity == child.identity())
+                        {
+                            roots.push((parent, child.identity()));
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound && path != &paths.data => {}
+                    Err(_) => return Err(crate::i18n::tr("browser-profile-unavailable").into()),
+                }
+            }
+            current.entries.remove(index);
+            if current.last_profile.as_deref() == Some(&expected.id) {
+                current.last_profile = None;
+            }
+        }
+        let bytes = serde_json::to_vec(&Document {
+            version: 1,
+            profiles: current.entries.iter().skip(1).cloned().collect(),
+            last_profile: current.last_profile.clone(),
+        })
+        .map_err(|_| "Could not encode browser profiles.".to_owned())?;
+        current
+            .authority
+            .as_mut()
+            .ok_or("Profile metadata is unavailable.")?
+            .publish(&bytes)
+            .map_err(|_| crate::i18n::tr("browser-profile-changed").to_owned())?;
+        *self = current;
+        let mut complete = true;
+        for (parent, identity) in roots {
+            complete &= parent
+                .remove_tree_if_identity(id, identity)
+                .unwrap_or(false);
+        }
+        drop(lock);
+        if !complete {
+            return Err(crate::i18n::tr("browser-profile-incomplete").into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn create(&mut self, name: &str) -> Result<Entry, String> {
         let name = name.trim();
         if !valid_name(name) {
@@ -674,6 +757,11 @@ pub(crate) enum Event {
     Name(String),
     Select(String),
     Create,
+    Menu(String, enzui_widgets::menu_button::MenuButtonEvent),
+    Rename(String),
+    Keep,
+    ApplyRename,
+    ConfirmDelete,
     Theme(Box<enzui_core::theme_file::integration::ThemeEvent>),
     Window(enzui_widgets::title_bar_gesture::WindowCommand),
 }
@@ -682,7 +770,22 @@ pub(crate) struct Chooser {
     pub(crate) theme: enzui_core::theme_file::integration::ThemeIntegration,
     registry: Option<Registry>,
     name: String,
+    menu: enzui_core::menu_model::MenuState,
+    idle: enzui_core::menu_model::MenuState,
+    actions: enzui_core::menu_model::MenuModel,
+    open_for: String,
+    renaming: Option<(Entry, String)>,
+    deleting: Option<Entry>,
     pub(crate) notice: String,
+}
+fn menu_model() -> enzui_core::menu_model::MenuModel {
+    use enzui_core::menu_model::{MenuEntryModel, MenuModel};
+    MenuModel::new(vec![
+        MenuEntryModel::command("rename", crate::i18n::tr("browser-profile-rename-menu"))
+            .icon("pencil"),
+        MenuEntryModel::command("delete", crate::i18n::tr("browser-profile-delete-menu"))
+            .icon("trash-2"),
+    ])
 }
 impl Chooser {
     pub(crate) fn new(window: iced::window::Id) -> (Self, iced::Task<Event>) {
@@ -697,12 +800,26 @@ impl Chooser {
                 theme,
                 registry,
                 name: String::new(),
+                menu: Default::default(),
+                idle: Default::default(),
+                actions: menu_model(),
+                open_for: String::new(),
+                renaming: None,
+                deleting: None,
                 notice,
             },
             task.map(|event| Event::Theme(Box::new(event))),
         )
     }
     pub(crate) fn update(&mut self, event: Event) -> Result<Option<Entry>, String> {
+        if (self.renaming.is_some() || self.deleting.is_some())
+            && matches!(
+                event,
+                Event::Name(_) | Event::Create | Event::Select(_) | Event::Menu(..)
+            )
+        {
+            return Ok(None);
+        }
         match event {
             Event::Name(name) => {
                 if name.chars().count() <= 60 && !name.chars().any(char::is_control) {
@@ -725,6 +842,62 @@ impl Chooser {
                     .create(&self.name)
                     .map(Some);
             }
+            Event::Menu(id, event) => {
+                if self.open_for != id {
+                    self.menu = Default::default();
+                    self.open_for.clone_from(&id);
+                }
+
+                let chosen = enzui_widgets::menu_button::apply_event(
+                    &mut self.actions,
+                    &mut self.menu,
+                    &event,
+                );
+                let entry = self.registry.as_ref().and_then(|registry| {
+                    registry
+                        .entries
+                        .iter()
+                        .find(|entry| entry.id == id)
+                        .cloned()
+                });
+                if let (Some(chosen), Some(entry)) = (chosen, entry)
+                    && entry.id != "default"
+                {
+                    self.notice.clear();
+                    if chosen.as_str() == "rename" {
+                        self.renaming = Some((entry.clone(), entry.name));
+                    } else if chosen.as_str() == "delete" {
+                        self.deleting = Some(entry);
+                    }
+                }
+            }
+            Event::Rename(name) => {
+                if let Some(renaming) = &mut self.renaming {
+                    renaming.1 = name;
+                }
+            }
+            Event::ApplyRename => {
+                if let Some((entry, name)) = &self.renaming
+                    && let Some(registry) = &mut self.registry
+                {
+                    registry.change(entry, Some(name))?;
+                    self.renaming = None;
+                    self.notice.clear();
+                }
+            }
+            Event::ConfirmDelete => {
+                if let Some(entry) = self.deleting.take()
+                    && let Some(registry) = &mut self.registry
+                {
+                    registry.change(&entry, None)?;
+                    self.notice.clear();
+                }
+            }
+            Event::Keep => {
+                self.notice.clear();
+                self.renaming = None;
+                self.deleting = None;
+            }
             Event::Theme(_) | Event::Window(_) => {}
         }
         Ok(None)
@@ -738,14 +911,47 @@ impl Chooser {
         let mut profiles = column![].spacing(4);
         if let Some(registry) = &self.registry {
             for entry in &registry.entries {
+                if entry.id != "default" {
+                    let id = entry.id.clone();
+                    let state = if self.open_for == id {
+                        &self.menu
+                    } else {
+                        &self.idle
+                    };
+                    profiles = profiles.push(
+                        enzui_widgets::preferences_row::enz_preferences_row(entry.name.clone())
+                            .icon("user-round")
+                            .subtitle("Separate tabs, history, passwords and site data")
+                            .control(
+                                iced::widget::row![
+                                    enzui_widgets::button::enz_button(
+                                        "Open",
+                                        Event::Select(entry.id.clone())
+                                    )
+                                    .kind(enzui_widgets::button::ButtonKind::Quiet)
+                                    .into_element(),
+                                    enzui_widgets::menu_button::enz_kebab_menu_button(
+                                        &self.actions,
+                                        state,
+                                        move |event| Event::Menu(id.clone(), event),
+                                    )
+                                    .aria_label(format!(
+                                        "{} · {}",
+                                        crate::i18n::tr("browser-profile-actions"),
+                                        entry.name
+                                    ))
+                                    .into_element(),
+                                ]
+                                .align_y(iced::Alignment::Center),
+                            )
+                            .into_element(),
+                    );
+                    continue;
+                }
                 profiles = profiles.push(
                     enzui_widgets::preferences_row::enz_preferences_row(entry.name.clone())
                         .icon("user-round")
-                        .subtitle(if entry.id == "default" {
-                            "Your original browser profile"
-                        } else {
-                            "Separate tabs, history, passwords and site data"
-                        })
+                        .subtitle("Your original browser profile")
                         .action("Open", Event::Select(entry.id.clone()))
                         .into_element(),
                 );
@@ -847,7 +1053,108 @@ impl Chooser {
             iced::widget::column![
                 enzui_widgets::titlebar_drag_region::titlebar_drag_region(header)
                     .on_gesture(Event::Window),
-                iced::widget::responsive(move |size| self.content(size.width))
+                iced::widget::responsive(move |size| {
+                    let page = self.content(size.width);
+                    if self.deleting.is_none() && self.renaming.is_none() {
+                        return page;
+                    }
+                    use enzui_widgets::{
+                        dialog_actions::dialog_action, task_dialog::enz_task_dialog,
+                    };
+                    let dialog = if let Some(entry) = &self.deleting {
+                        enz_task_dialog(format!(
+                            "{} “{}”?",
+                            crate::i18n::tr("browser-profile-delete"),
+                            entry.name
+                        ))
+                        .width(420.0)
+                        .content(
+                            iced::widget::text(crate::i18n::tr("browser-profile-erase"))
+                                .size(ui_px(14.0)),
+                        )
+                        .action(dialog_action(
+                            crate::i18n::tr("browser-cancel"),
+                            Event::Keep,
+                        ))
+                        .action(
+                            dialog_action(
+                                crate::i18n::tr("browser-profile-confirm"),
+                                Event::ConfirmDelete,
+                            )
+                            .kind(enzui_widgets::button::ButtonKind::Destructive),
+                        )
+                        .into_surface()
+                    } else {
+                        let name = self.renaming.as_ref().map_or("", |(_, name)| name.as_str());
+                        enz_task_dialog(crate::i18n::tr("browser-profile-rename"))
+                            .width(420.0)
+                            .content(
+                                iced::widget::column![
+                                    enzui_widgets::text_field::enz_text_field(
+                                        crate::i18n::tr("browser-name"),
+                                        "",
+                                        name,
+                                        Event::Rename
+                                    )
+                                    .on_submit(Event::ApplyRename)
+                                    .into_element(),
+                                    iced::widget::text(&self.notice).size(ui_px(13.0))
+                                ]
+                                .spacing(4),
+                            )
+                            .action(dialog_action(
+                                crate::i18n::tr("browser-cancel"),
+                                Event::Keep,
+                            ))
+                            .action(
+                                dialog_action(
+                                    crate::i18n::tr("browser-profile-save"),
+                                    Event::ApplyRename,
+                                )
+                                .kind(enzui_widgets::button::ButtonKind::Accent),
+                            )
+                            .into_surface()
+                    };
+                    let layer = iced::widget::stack![
+                        enzui_widgets::keyboard_capture::keyboard_precapture(
+                            page,
+                            |key, _| !matches!(
+                                key,
+                                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                            )
+                        ),
+                        iced::widget::opaque(
+                            iced::widget::container(dialog)
+                                .center(iced::Length::Fill)
+                                .style(|_| iced::widget::container::Style {
+                                    background: Some(iced::Color::from_rgba8(0, 0, 0, 0.35).into()),
+                                    ..Default::default()
+                                })
+                        )
+                    ];
+                    let deleting = self.deleting.is_some();
+                    enzui_widgets::keyboard_capture::keyboard_capture_unscoped(
+                        enzui_widgets::keyboard_capture::keyboard_precapture(
+                            layer,
+                            move |key, _| {
+                                deleting
+                                    && matches!(
+                                        key,
+                                        iced::keyboard::Key::Named(
+                                            iced::keyboard::key::Named::Enter
+                                        )
+                                    )
+                            },
+                        ),
+                        |key, _| {
+                            matches!(
+                                key,
+                                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                            )
+                            .then_some(Event::Keep)
+                        },
+                    )
+                })
             ]
             .height(iced::Length::Fill)
             .into()
@@ -981,6 +1288,24 @@ mod tests {
         }
         assert!(!valid_name("Business\nInjected"));
     }
+    #[test]
+    fn profile_changes_preserve_identity_and_reject_stale_deletion() {
+        let scratch = crate::credentials::tests::Scratch::new();
+        let path = scratch.path().with_file_name("profiles.json");
+        let mut registry = Registry::at(path.clone()).expect("registry");
+        let entry = registry.create("Work").expect("create");
+        registry.change(&entry, Some("Travel")).expect("rename");
+        assert!(registry.change(&entry, None).is_err());
+        assert!(registry.change(&Entry::default(), None).is_err());
+        let renamed = Registry::at(path)
+            .expect("reload")
+            .find("Travel")
+            .expect("renamed");
+        assert_eq!(renamed.id, entry.id);
+        registry.change(&renamed, None).expect("delete");
+        assert!(registry.find(&entry.id).is_none());
+    }
+
     #[test]
     fn browser_profiles_registry_persists_distinct_names_and_refuses_substitution() {
         let scratch = crate::credentials::tests::Scratch::new();
