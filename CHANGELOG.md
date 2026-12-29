@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.68
+
+- Browser explains why it blocked a link or form. Choose Return to page to go back.
+
 ## 0.1.67 — 2026-12-28
 
 - The printing tip now disappears when you open a page you can print.
