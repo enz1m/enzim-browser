@@ -2844,7 +2844,11 @@ impl App {
         let mut qa_answers = Vec::new();
         let mut service = self.webview.borrow_mut();
         let current = &mut self.browser.saved.tabs[self.browser.saved.active];
-        if let Some(url) = service.location.as_ref()
+        let file_failed = service
+            .navigation_error()
+            .is_some_and(|error| error.starts_with(crate::desktop_files::OPEN_FAILED));
+        if !file_failed
+            && let Some(url) = service.location.as_ref()
             && !url.is_empty()
             && !url.starts_with("data:")
         {
@@ -2866,6 +2870,9 @@ impl App {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
+        } else if file_failed {
+            current.title = site_name(&current.url);
+            current.favicon = None;
         } else if let Some(title) = service.refusal_title(&self.address) {
             current.title = title;
         } else if let Some(title) = service.dom_report.as_ref()

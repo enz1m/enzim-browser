@@ -609,7 +609,12 @@ impl App {
                     crate::webview_native::BrowserAction::Navigate(uri)
                 }
                 Err(error) => {
-                    self.webview.borrow_mut().native_error =
+                    self.pending_navigation = None;
+                    self.pending_native_open = false;
+                    let mut view = self.webview.borrow_mut();
+                    view.uncover_page();
+                    view.note_failure();
+                    view.native_error =
                         Some(format!("{}: {error}", crate::desktop_files::OPEN_FAILED));
                     return;
                 }

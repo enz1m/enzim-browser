@@ -59,6 +59,7 @@ impl App {
         let local_target = self
             .refused_local_address()
             .and_then(|url| local::origin(&url).map(|origin| (url, origin)));
+        let file_failed = error.starts_with(crate::desktop_files::OPEN_FAILED);
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -93,7 +94,7 @@ impl App {
                     "This page could not be opened",
                     "Browser no longer opens the page you went to in this tab's history.",
                 ),
-                None if error.starts_with(crate::desktop_files::OPEN_FAILED) => (
+                None if file_failed => (
                     crate::i18n::tr("browser-file-could-not-be-opened"),
                     crate::i18n::tr("browser-file-could-not-be-opened-detail"),
                 ),
@@ -124,6 +125,12 @@ impl App {
                 format!(
                     "{origin} is on your local network. Browser opens it only when you allow it."
                 )
+            } else if file_failed
+                && let Some(path) = crate::desktop_files::file_path(
+                    &self.browser.saved.tabs[self.browser.saved.active].url,
+                )
+            {
+                format!("{}\n{detail}", path.display())
             } else {
                 detail.to_owned()
             })
@@ -174,7 +181,7 @@ impl App {
                 retry
                     .kind(enzui_widgets::button::ButtonKind::Accent)
                     .into_element(),
-                self.browser.web_app.is_none().then(|| action(
+                (!file_failed && self.browser.web_app.is_none()).then(|| action(
                     "Details",
                     "info",
                     Command::Panel(Panel::Security)
