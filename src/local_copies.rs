@@ -135,6 +135,9 @@ pub(crate) fn open_regular_file(path: &Path) -> Result<File> {
     )
     .map_err(Error::from)?;
     let file = File::from(fd);
+    // The kernel's SMB client fills what a file gained since its folder was
+    // listed with zeros, unless its name is looked up after opening it.
+    let _ = std::fs::symlink_metadata(path);
     if !file.metadata()?.is_file() {
         return Err(Error::other("Not a regular file."));
     }
