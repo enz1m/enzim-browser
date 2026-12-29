@@ -161,7 +161,7 @@ impl App {
         }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
-        let retry = if behind.is_some() {
+        let retry = if behind.is_some() && !self.webview.borrow().uncommitted_failure() {
             return_button()
         } else if history.is_some() {
             enzui_widgets::button::enz_button(

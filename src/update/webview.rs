@@ -61,6 +61,7 @@ impl App {
             }
             Message::BrowserBack => {
                 if self.browser.library.is_some() {self.close_library();self.resume_selected_document();return task;}
+                if self.webview.borrow().uncommitted_failure() {return self.return_to_page();}
                 if self.webview.borrow().can_go_back {
                     self.submit_browser_action(crate::webview_native::BrowserAction::Back);
                 }

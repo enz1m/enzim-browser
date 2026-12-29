@@ -577,6 +577,15 @@ impl App {
     }
 
     pub(crate) fn submit_browser_action(&mut self, action: crate::webview_native::BrowserAction) {
+        // WebKit would reload the document it kept when the new load failed.
+        let action = if matches!(action, crate::webview_native::BrowserAction::Reload)
+            && self.webview.borrow().uncommitted_failure()
+            && !self.address_dirty
+        {
+            crate::webview_native::BrowserAction::Navigate(self.address.clone())
+        } else {
+            action
+        };
         let action = if let crate::webview_native::BrowserAction::Navigate(uri) = &action
             && uri.starts_with("file:")
         {

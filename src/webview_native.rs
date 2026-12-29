@@ -326,10 +326,11 @@ pub(crate) enum NativeWorkerError {
     },
 }
 
-/// What an error leaves behind it when loading the address again would not
-/// repeat the request that failed.
+/// What remains in the tab behind an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Behind {
+    /// A failed navigation that left the previous document in place.
+    Uncommitted,
     /// The page whose link or form was refused before anything was sent.
     Page,
     /// The page of the form that was sent, still in the tab.
@@ -379,6 +380,19 @@ impl Refusal {
             DenyReason::SchemeRefused(UrlVerdict::TooManyRedirects { .. }) => Self::Redirects,
             _ => Self::Other,
         }
+    }
+}
+
+// A failed HTTPS tunnel can commit an empty document when WebKit guesses a
+// displayable type from the URL. A site's own error page has a TLS connection.
+#[cfg(any(feature = "wpe", test))]
+fn tunnel_failure(url: &str, tls: bool, status: u32) -> Option<NativeWorkerError> {
+    if !tls && url.starts_with("https://") && (400..600).contains(&status) {
+        Some(NativeWorkerError::Http {
+            status: status as u16,
+        })
+    } else {
+        None
     }
 }
 
@@ -2049,6 +2063,7 @@ mod real {
         trusted_hosts: std::rc::Rc<std::cell::RefCell<std::collections::BTreeSet<String>>>,
         // Certificate failures of this view already reported.
         certificate_refusals: u64,
+        main_responses: u64,
         // Policy observations already looked at, and until when a click or
         // key press may still have started a navigation worth looking for.
         policy_seen: u64,
@@ -3266,8 +3281,34 @@ mod real {
         /// Why `url` did not load when the answer came from this view's own
         /// network guard instead of the site, which the engine reports as an
         /// HTTP error like any other.
-        fn guard_failure(&self, url: &str) -> Option<NativeWorkerError> {
-            super::guard_failure(&self.session.destination_guard_events(), url)
+        fn response_failure(&self, url: &str, failure: NativeWorkerError) -> NativeWorkerError {
+            if matches!(failure, NativeWorkerError::Http { status: 403 }) {
+                super::guard_failure(&self.session.destination_guard_events(), url)
+                    .unwrap_or(failure)
+            } else {
+                failure
+            }
+        }
+
+        fn committed_failure(
+            &mut self,
+            metadata: &super::NativeMetadata,
+        ) -> Option<NativeWorkerError> {
+            let ledger = self.session.native_certificate_ledger()?;
+            let responses = ledger.main_responses();
+            let count = ledger.dropped_main_responses() + responses.len() as u64;
+            // Going back can restore a document without receiving another response.
+            if std::mem::replace(&mut self.main_responses, count) == count {
+                return None;
+            }
+            let response = responses.last()?;
+            let url = metadata.committed_location.as_deref()?;
+            let failure = super::tunnel_failure(url, metadata.tls.is_some(), response.status)?;
+            // The ledger records a bounded prefix of the redacted address.
+            enzui_webkit::web::PolicyUrl::new(url)
+                .redacted()
+                .starts_with(response.url.as_str())
+                .then(|| self.response_failure(url, failure))
         }
 
         /// Whether a grant on this view's network session lets `url` reach
@@ -3601,6 +3642,7 @@ mod real {
                 sign_in_sent: false,
                 trusted_hosts,
                 certificate_refusals: 0,
+                main_responses: 0,
                 policy_seen: 0,
                 policy_watch: None,
                 load_committed: false,
@@ -4172,12 +4214,10 @@ mod real {
                         cancelled: false,
                     } => {
                         error.get_or_insert_with(|| {
-                            match NativeWorkerError::load_failure(message) {
-                                NativeWorkerError::Http { status: 403 } => self
-                                    .guard_failure(url.as_str())
-                                    .unwrap_or(NativeWorkerError::Http { status: 403 }),
-                                failure => failure,
-                            }
+                            self.response_failure(
+                                url.as_str(),
+                                NativeWorkerError::load_failure(message),
+                            )
                         });
                     }
                     enzui_webkit::page::PageEvent::Load(enzui_webkit::page::LoadStage::Started) => {
@@ -4207,7 +4247,13 @@ mod real {
                 match event {
                     enzui_webkit::page::PageEvent::Load(
                         enzui_webkit::page::LoadStage::Committed,
-                    ) => self.load_committed = true,
+                    ) => {
+                        self.load_committed = true;
+                        if let Some(failure) = self.committed_failure(&metadata) {
+                            error.get_or_insert(failure);
+                            failed = true;
+                        }
+                    }
                     enzui_webkit::page::PageEvent::LoadFailed { .. } => {
                         failed |= error.is_some();
                     }
@@ -4225,6 +4271,14 @@ mod real {
                     Some(super::Behind::Page)
                 }
                 Some(_) if refused => Some(super::Behind::Page),
+                Some(
+                    NativeWorkerError::Http { .. }
+                    | NativeWorkerError::DestinationRefused { .. }
+                    | NativeWorkerError::Command {
+                        operation: "load page",
+                        ..
+                    },
+                ) if failed && !self.load_committed && !blank => Some(super::Behind::Uncommitted),
                 _ => None,
             };
             let gpu_frame = self.compositor_frame();
@@ -6466,6 +6520,17 @@ mod guard_failure_tests {
         destination_guard::{GuardEvent, SetupTiming},
         web::{DestinationDenial, PolicyUrl},
     };
+
+    #[test]
+    fn only_failed_tunnels_replace_displayable_documents() {
+        let url = "https://example.test/page.html";
+        for status in [403, 502, 503] {
+            assert!(tunnel_failure(url, false, status).is_some());
+            assert!(tunnel_failure(url, true, status).is_none());
+            assert!(tunnel_failure("http://example.test/", false, status).is_none());
+        }
+        assert!(tunnel_failure(url, false, 200).is_none());
+    }
 
     #[test]
     fn a_refusal_of_the_network_guard_is_not_blamed_on_the_site() {

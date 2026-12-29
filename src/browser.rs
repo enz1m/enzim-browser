@@ -5022,7 +5022,10 @@ impl App {
                 "arrow-left",
                 "Back",
                 Message::BrowserBack,
-                self.browser.library.is_some() || (web && self.webview.borrow().can_go_back)
+                self.browser.library.is_some()
+                    || (web
+                        && (self.webview.borrow().can_go_back
+                            || self.webview.borrow().uncommitted_failure()))
             ),
             navigation_button(
                 "arrow-right",

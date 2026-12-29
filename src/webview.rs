@@ -346,6 +346,10 @@ impl WebViewService {
             .filter(|_| self.native_error.is_some() && self.native_worker_error.is_some())
     }
 
+    pub(crate) fn uncommitted_failure(&self) -> bool {
+        self.behind() == Some(crate::webview_native::Behind::Uncommitted)
+    }
+
     /// Whether a posted form's request failed behind the error on show.
     pub(crate) fn form_failed(&self) -> bool {
         use crate::webview_native::Behind;
