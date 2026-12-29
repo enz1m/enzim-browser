@@ -286,3 +286,5 @@ browser-enter-folder-name = Masukkan nama folder.
 browser-delete-folder = Hapus folder
 browser-add-bookmark = Tambah markah
 browser-password-sharing = Kata sandi situs baru yang disimpan di gantungan kunci sistem di luar kontainer dapat muncul di Passwords. Login yang ada tetap di tempatnya. Mengunci Passwords tidak mengunci Browser.
+browser-no-profiles = Tidak ada profil peramban yang ditemukan di komputer ini.
+browser-import-manually = Pilih folder data peramban atau berkas markah yang disimpan.

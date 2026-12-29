@@ -166,11 +166,7 @@ impl App {
                             .and_then(|path| state.profiles.iter().position(|s| s.path == path));
                         state.review = None;
                         state.completed = false;
-                        state.notice = if state.profiles.is_empty() {
-                            "No browser profiles were detected. Choose a profile folder or a bookmarks file.".into()
-                        } else {
-                            String::new()
-                        };
+                        state.notice.clear();
                     }
                 }
             }
@@ -338,24 +334,39 @@ impl App {
         }
         let state = &self.browser.importing;
         let p = self.look().palette.clone();
-        let profiles = state.profiles.iter().map(Source::label).collect::<Vec<_>>();
-        let selector = enzui_widgets::combo_box::enz_combo_box(
-            "",
-            profiles,
-            state
-                .selected
-                .and_then(|i| state.profiles.get(i))
-                .map(Source::label),
-            |_| c(Command::Import(ImportCommand::Select(0))),
-        )
-        .id_prefix("import-profile")
-        .aria_label(crate::i18n::tr("browser-source-browser-profile"))
-        .selected_index(state.selected)
-        .on_select_index(|i| c(Command::Import(ImportCommand::Select(i))))
-        .enabled(!state.busy)
-        .width(Length::Fill)
-        .into_element();
-        let mut source = column![selector].spacing(10);
+        let mut source = column![].spacing(10);
+        if state.profiles.is_empty() {
+            if !state.busy {
+                source = source.push(
+                    column![
+                        text(crate::i18n::tr("browser-no-profiles")).size(ui_px(14.0)),
+                        text(crate::i18n::tr("browser-import-manually"))
+                            .size(ui_px(13.0))
+                            .color(p.text_muted)
+                    ]
+                    .spacing(4),
+                );
+            }
+        } else {
+            let profiles = state.profiles.iter().map(Source::label).collect::<Vec<_>>();
+            let selector = enzui_widgets::combo_box::enz_combo_box(
+                "",
+                profiles,
+                state
+                    .selected
+                    .and_then(|i| state.profiles.get(i))
+                    .map(Source::label),
+                |_| c(Command::Import(ImportCommand::Select(0))),
+            )
+            .id_prefix("import-profile")
+            .aria_label(crate::i18n::tr("browser-source-browser-profile"))
+            .selected_index(state.selected)
+            .on_select_index(|i| c(Command::Import(ImportCommand::Select(i))))
+            .enabled(!state.busy)
+            .width(Length::Fill)
+            .into_element();
+            source = source.push(selector);
+        }
         if let Some(profile) = state.selected.and_then(|i| state.profiles.get(i)) {
             source = source.push(
                 text(profile.path.display().to_string())
@@ -475,7 +486,7 @@ impl App {
                     state.options.any(data),
                 ));
             }
-        } else {
+        } else if !state.profiles.is_empty() {
             body = body.push(import_button(
                 "Review available data",
                 "arrow-right",
