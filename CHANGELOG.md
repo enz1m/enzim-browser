@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.73
+
+- Documents you open from a server folder are complete, even when the file has just grown. Screen readers say the name of the open page.
+
 ## 0.1.72
 
 - Rename a profile or remove an inactive one. Browser asks before deleting its data.
