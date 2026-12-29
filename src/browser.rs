@@ -1349,6 +1349,9 @@ impl App {
                     .chooser
                     .handle(event, |tag, outcome| c(Command::FilesChosen(tag, outcome)));
             }
+            FilesChosen((export::SAVE_TAG, id), outcome) => {
+                return self.export_file_chosen(id.get(), outcome);
+            }
             FilesChosen((slot, id), outcome) => {
                 let paths = if let enzui_core::portal::PortalOutcome::Completed(result) = outcome {
                     result.local_paths()
@@ -1394,9 +1397,6 @@ impl App {
                 }
                 if slot == save_place::PLACE_TAG {
                     return self.download_place_chosen(id.get(), paths);
-                }
-                if slot == u64::MAX - 1 {
-                    return self.export_file_chosen(id.get(), paths);
                 }
                 if slot == u64::MAX {
                     if let Some(path) = paths.first() {
@@ -5356,6 +5356,8 @@ impl App {
                 Panel::ContainerDelete => Some(self.container_editor(true)),
                 Panel::WebAppInstall => self.web_app_install_dialog(),
                 Panel::WebAppRemove => self.web_app_remove_dialog(),
+                // The in-app chooser is layered underneath this modal.
+                Panel::Export if self.browser.chooser.is_fallback_open() => None,
                 Panel::Script
                 | Panel::StopDownloads
                 | Panel::SignIn

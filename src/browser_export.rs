@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-const SAVE_TAG: u64 = u64::MAX - 1;
+pub(super) const SAVE_TAG: u64 = u64::MAX - 1;
 #[derive(Clone, Debug)]
 pub(crate) enum ExportCommand {
     Open,
@@ -140,7 +140,6 @@ impl App {
                 });
                 match result {
                     Ok(document) => {
-                        self.browser.panel = Panel::None;
                         self.browser.export.pending.insert(id, document);
                         let title = &self.browser.export.title;
                         let mut filename: String = title
@@ -157,17 +156,13 @@ impl App {
                         while filename.len() > 200 {
                             filename.pop();
                         }
+                        // The chooser only needs a hint. A sandbox may have no
+                        // write access to Downloads until the user picks a file.
                         let folder = if std::env::var_os("ENZIM_QA").is_some() {
                             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("work/overnight/exports")
                         } else {
-                            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                                .join("Downloads")
+                            crate::downloads::folder()
                         };
-                        if let Err(e) = std::fs::create_dir_all(&folder) {
-                            self.browser.toasts.error("export", e.to_string());
-                            self.browser.export.pending.remove(&id);
-                            return Task::none();
-                        }
                         let extension = ["pdf", "html", "mhtml", "png"][self.browser.export.format];
                         match self.browser.chooser.start(
                             (SAVE_TAG, enzui_webkit::page::PageRequestId::new(id)),
@@ -184,7 +179,12 @@ impl App {
                                     }
                                 )),
                         ) {
-                            Ok(()) => self.browser.export.saving = true,
+                            Ok(()) => {
+                                self.browser.export.saving = true;
+                                self.browser.export.notice =
+                                    "Page ready. Choose where to save it in the file chooser."
+                                        .into();
+                            }
                             Err(e) => {
                                 self.browser.export.pending.remove(&id);
                                 self.browser
@@ -231,16 +231,38 @@ impl App {
         }
         Task::none()
     }
-    pub(super) fn export_file_chosen(&mut self, id: u64, paths: Vec<PathBuf>) -> Task<Message> {
+    pub(super) fn export_file_chosen(
+        &mut self,
+        id: u64,
+        outcome: enzui_core::portal::PortalOutcome<enzui_core::portal::op::FileResult>,
+    ) -> Task<Message> {
+        use enzui_core::portal::PortalOutcome;
         let Some(bytes) = self.browser.export.pending.remove(&id) else {
             return Task::none();
         };
-        let Some(path) = paths.into_iter().next() else {
-            self.browser.export.saving = false;
-            self.browser.panel = Panel::Export;
-            self.browser.export.notice = "Save cancelled.".into();
-            return Task::none();
+        let destination = match outcome {
+            PortalOutcome::Completed(result) => result
+                .local_paths()
+                .into_iter()
+                .next()
+                .ok_or("Choose a local file to save the page."),
+            PortalOutcome::Cancelled(_) => Err("Save cancelled."),
+            PortalOutcome::Denied => Err("Permission to save the page was denied."),
+            _ => Err("The file chooser could not select a destination. Try again."),
         };
+        let path = match destination {
+            Ok(path) => path,
+            Err(message) => {
+                self.browser.export.saving = false;
+                self.browser.panel = Panel::Export;
+                self.browser.export.notice = message.into();
+                return Task::none();
+            }
+        };
+        self.browser.export.notice.clear();
+        if self.browser.panel == Panel::Export {
+            self.browser.panel = Panel::None;
+        }
         Task::perform(
             async move { write_atomic(&path, &bytes, id).map(|()| path) },
             |result| c(Command::Export(ExportCommand::Written(result))),
@@ -362,4 +384,20 @@ fn write_atomic(path: &Path, bytes: &[u8], id: u64) -> Result<(), String> {
         let _ = std::fs::remove_file(&temporary);
     }
     result.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn export_reports_a_failed_chooser_and_allows_retry() {
+    let mut app = super::browser_tests::app();
+    app.browser.export.pending.insert(42, Arc::new(vec![1]));
+    app.browser.export.saving = true;
+    let _ = app.browser_command(Command::FilesChosen(
+        (SAVE_TAG, enzui_webkit::page::PageRequestId::new(42)),
+        enzui_core::portal::PortalOutcome::Failed,
+    ));
+    assert!(app.browser.panel == Panel::Export);
+    assert!(app.browser.export.notice.contains("file chooser"));
+    assert!(!app.browser.export.busy());
+    assert!(app.browser.export.pending.is_empty());
 }
