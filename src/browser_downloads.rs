@@ -89,14 +89,16 @@ impl App {
         // A temporary sign-in leaves no files.
         let refused = self.browser.temporary_sign_in;
         let downloads = &mut self.browser.downloads;
-        for cell in std::iter::once(&self.webview)
+        let active = self.browser.saved.active;
+        for (index, cell) in std::iter::once((Some(active), &self.webview))
             .chain(
                 self.browser
                     .sleeping
                     .iter()
-                    .filter_map(|t| t.as_ref().map(|t| &t.host)),
+                    .enumerate()
+                    .filter_map(|(i, t)| t.as_ref().map(|t| (Some(i), &t.host))),
             )
-            .chain(self.browser.download_hosts.iter())
+            .chain(self.browser.download_hosts.iter().map(|host| (None, host)))
         {
             let mut host = cell.borrow_mut();
             host.ingest_native();
@@ -106,6 +108,35 @@ impl App {
             let Some(owner) = host.live_view else {
                 continue;
             };
+            // A download never commits a document. The usual location-change
+            // notification therefore cannot undo the submitted address.
+            if let Some(i) = index
+                && let Some(tab) = self.browser.saved.tabs.get_mut(i)
+                && host.page_events.iter().any(|event| {
+                    matches!(
+                        event,
+                        enzui_webkit::page::PageEvent::DownloadRequested { url, .. }
+                            if url.as_str() == tab.url
+                                || (i == active && url.as_str() == self.address)
+                    )
+                })
+            {
+                let page = host
+                    .location
+                    .as_deref()
+                    .filter(|url| !url.is_empty() && *url != "about:blank");
+                tab.url = page.map_or_else(String::new, |url| {
+                    self.local_files
+                        .display_uri(url)
+                        .unwrap_or_else(|| url.to_owned())
+                });
+                if page.is_none() {
+                    tab.title = site_name("");
+                }
+                if i == active && !self.address_dirty && self.browser.library.is_none() {
+                    self.address.clone_from(&tab.url);
+                }
+            }
             host.page_events.retain(|event| {
                 if crate::downloads::is_event(event) {
                     changed = true;

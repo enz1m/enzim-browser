@@ -4185,6 +4185,19 @@ mod real {
                             refused = true;
                         }
                     }
+                    // WebKit cancels the frame load when Downloads takes over.
+                    // A matching handoff is not a local-network refusal.
+                    enzui_webkit::page::PageEvent::LoadFailed {
+                        url,
+                        cancelled: true,
+                        ..
+                    } if page_events.iter().any(|event| {
+                        matches!(
+                            event,
+                            enzui_webkit::page::PageEvent::DownloadRequested { url: download, .. }
+                                if download == url
+                        )
+                    }) => {}
                     // The policy refuses a local destination no grant covers by
                     // cancelling its load, which would otherwise leave an empty
                     // page; a redirect from an allowed address ends this way.

@@ -2849,7 +2849,13 @@ impl App {
         let file_failed = service
             .navigation_error()
             .is_some_and(|error| error.starts_with(crate::desktop_files::OPEN_FAILED));
+        // Keep the submitted local destination until it commits or ends.
+        // Otherwise editing the bar drops its grant and the automatic
+        // loopback retry replaces the edit.
+        let pending_local =
+            service.loading && service.host_navigation && local::names_local_network(&current.url);
         if !file_failed
+            && !pending_local
             && let Some(url) = service.location.as_ref()
             && !url.is_empty()
             && !url.starts_with("data:")
@@ -5578,6 +5584,39 @@ pub(crate) mod browser_tests {
         });
         app.browser.sleeping = vec![None];
         app
+    }
+    #[test]
+    fn download_keeps_the_committed_address_or_an_edit() {
+        use enzui_webkit::page::{PageEvent, PageRequestId};
+        let file = "http://127.0.0.1:8080/report.zip";
+        let page = "https://docs.example/reports";
+        for (committed, edit, expected) in [
+            (Some(page), None, page),
+            (Some(page), Some("next"), "next"),
+            (None, None, ""),
+        ] {
+            let mut a = app();
+            a.browser.private = true;
+            a.browser.saved.tabs[0].url = file.into();
+            a.address = edit.unwrap_or(file).into();
+            a.address_dirty = edit.is_some();
+            a.last_location = committed.map(String::from);
+            a.webview.borrow_mut().location = a.last_location.clone();
+            a.webview.borrow_mut().loading = true;
+            a.sync_browser();
+            assert_eq!(a.browser.saved.tabs[0].url, file);
+            a.webview.borrow_mut().loading = false;
+            a.webview
+                .borrow_mut()
+                .page_events
+                .push(PageEvent::DownloadRequested {
+                    id: PageRequestId::new(1),
+                    url: enzui_webkit::web::policy::PolicyUrl::new(file),
+                });
+            a.sync_browser();
+            assert_eq!(a.address, expected);
+            assert_eq!(a.browser.saved.tabs[0].url, committed.unwrap_or_default());
+        }
     }
     #[test]
     fn browser_tests_downloads_survive_tab_closure_and_release_their_owner_on_completion() {
