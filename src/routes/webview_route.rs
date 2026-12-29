@@ -531,6 +531,11 @@ impl App {
         let live_view = svc
             .live_view
             .unwrap_or_else(|| enzui_webkit::web::view_id::ViewId::new(0));
+        let title = if self.browser_mode {
+            svc.accessible_title()
+        } else {
+            "probe demo surface".to_owned()
+        };
         let page_a11y = svc.published_page();
         let published_ime = svc.published_ime();
         let page_cursor = svc.page_cursor.clone();
@@ -540,11 +545,7 @@ impl App {
                 let handle = svc.sink_handle.handle_for(&frame);
                 let wv = enzui_webview::enz_web_view_owned(live_view, frame, svc.is_visible())
                     .presented(handle)
-                    .title(if self.browser_mode {
-                        "Website"
-                    } else {
-                        "probe demo surface"
-                    })
+                    .title(title)
                     .fill_viewport(self.browser_mode)
                     .scale_factor(svc.scale_factor)
                     .frame_pixel_scale(frame_pixel_scale)
@@ -576,11 +577,7 @@ impl App {
             }
             None => {
                 let wv = enz_web_view(live_view, None, svc.is_visible())
-                    .title(if self.browser_mode {
-                        "Website"
-                    } else {
-                        "probe demo surface"
-                    })
+                    .title(title)
                     .fill_viewport(self.browser_mode)
                     .scale_factor(svc.scale_factor)
                     .page_cursor(page_cursor.as_deref())

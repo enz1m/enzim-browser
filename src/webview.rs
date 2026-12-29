@@ -457,11 +457,6 @@ impl WebViewService {
         let mut session = PolicySession::new(WebPolicy::strict().grant(PermissionKind::Camera));
         session.open_view(view);
 
-        // First page snapshot delivered here — it borrows `router`, so it cannot
-        // live in the struct literal.
-        let mut page_delivery = PageA11yDelivery::new();
-        page_delivery.offer(&router, view, PageA11y::from_source(&demo_page()));
-
         let mut log = crate::diagnostic_log::DiagnosticLog::default();
         log.push("Service created with view in slot 0".to_owned());
         log.push(format!(
@@ -497,7 +492,7 @@ impl WebViewService {
             session,
             last_engine_outcome: None,
             last_engine_command: None,
-            page_delivery,
+            page_delivery: PageA11yDelivery::new(),
             last_page_delivery: None,
             last_page_action: None,
             sink: BoundedFrameSink::new(MediaGeneration::FIRST),
@@ -1524,6 +1519,22 @@ impl WebViewService {
     // The page requested `name` as its cursor (`None` clears it).
     pub(crate) fn set_page_cursor(&mut self, name: Option<&str>) {
         self.page_cursor = name.map(str::to_owned);
+    }
+
+    /// The name assistive technology reads for the page area.
+    #[must_use]
+    pub(crate) fn accessible_title(&self) -> String {
+        let title = self.dom_report.as_deref().map(str::trim);
+        let address = self.location.as_deref().filter(|address| {
+            ["http://", "https://", "file:"]
+                .iter()
+                .any(|scheme| address.starts_with(scheme))
+        });
+        match (title.filter(|title| !title.is_empty()), address) {
+            (Some(title), Some(address)) => format!("{title}, {address}"),
+            (Some(name), None) | (None, Some(name)) => name.to_owned(),
+            (None, None) => "Website".to_owned(),
+        }
     }
 
     // Live page-a11y delivery and routed AT actions: the engine hands results
