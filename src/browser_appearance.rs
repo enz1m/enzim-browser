@@ -173,7 +173,7 @@ pub(crate) fn scheme_swatches<'a>(
             }),
         );
     }
-    swatches.into()
+    swatches.wrap().vertical_spacing(gap).into()
 }
 /// The control of one of [`scheme_swatches`], by its place in the row.
 pub(crate) fn swatch_id(id: &str, index: usize) -> iced::advanced::widget::Id {
@@ -820,7 +820,7 @@ impl App {
             self.look(),
             values.colours,
             None,
-            8.0,
+            4.0,
             "appearance-scheme",
             names,
             |scheme| ac(AppearanceCommand::Scheme(scheme)),
