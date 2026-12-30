@@ -9,6 +9,7 @@ use iced::widget::{column, text};
 #[derive(Clone, Debug)]
 pub(crate) enum PermissionCommand {
     Answer(PageRequestId, bool),
+    LocationDisabled(bool),
     Remember(bool),
     Choice(&'static str, usize),
     /// Turns a saved choice into an allow or a block.
@@ -23,6 +24,29 @@ pub(crate) enum PermissionCommand {
     /// Drops every choice of a site of the list.
     Forget(String),
 }
+async fn location_disabled() -> bool {
+    let read = async {
+        let bus = zbus::Connection::session().await.ok()?;
+        let settings = zbus::Proxy::new(
+            &bus,
+            "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+        )
+        .await
+        .ok()?;
+        let value: zbus::zvariant::OwnedValue = settings
+            .call("ReadOne", &("org.gnome.system.location", "enabled"))
+            .await
+            .ok()?;
+        bool::try_from(value).ok()
+    };
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), read).await,
+        Ok(Some(false))
+    )
+}
+
 /// The list of sites with saved choices, while it is open.
 #[derive(Default)]
 pub(crate) struct SiteList {
@@ -308,6 +332,13 @@ impl App {
     }
     pub(super) fn permission_command(&mut self, command: PermissionCommand) -> Task<Message> {
         match command {
+            PermissionCommand::LocationDisabled(disabled) => {
+                if disabled {
+                    self.browser.toasts.sticky(
+                        "Location is turned off on this computer. Turn it on in Settings › Privacy & Security › Location.",
+                    );
+                }
+            }
             PermissionCommand::Reset(choice) => {
                 self.reset_choice(&choice);
                 if self.browser.panel == Panel::PermissionSettings {
@@ -402,6 +433,13 @@ impl App {
                     }
                     self.apply_container_permissions(container);
                     self.browser.save();
+                }
+                if allow && kind == PermissionKind::Geolocation {
+                    return Task::perform(location_disabled(), |disabled| {
+                        c(Command::Permission(PermissionCommand::LocationDisabled(
+                            disabled,
+                        )))
+                    });
                 }
             }
             PermissionCommand::Choice(kind, index) => {
