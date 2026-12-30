@@ -301,7 +301,9 @@ impl App {
                     (EXTENSION_TAG, enzui_webkit::page::PageRequestId::new(0)),
                     enzui_core::portal::backend::PortalOperation::OpenFile,
                     enzui_core::portal::chooser::ChooserOptions::new()
-                        .title(crate::i18n::tr("browser-review-a-local-extension-package-json"))
+                        .title(crate::i18n::tr(
+                            "browser-review-a-local-extension-package-json",
+                        ))
                         .filter(
                             enzui_core::portal::chooser::FileFilter::new("JSON")
                                 .glob("*.json")
