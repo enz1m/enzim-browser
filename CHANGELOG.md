@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.76
+
+- When you allow a site to use your location while location is turned off on the computer, Browser tells you where to turn it on.
+
 ## 0.1.75
 
 - All color choices fit in the appearance menu. The extension chooser shows JSON files.
