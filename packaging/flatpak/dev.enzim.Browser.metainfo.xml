@@ -33,6 +33,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.75" date="2026-12-30">
+      <description><p>All color choices fit in the appearance menu. The extension chooser shows JSON files.</p></description>
+    </release>
     <release version="0.1.74" date="2026-12-30">
       <description><p>The first window uses your chosen light or dark colors immediately. The app also redraws more reliably with software rendering.</p></description>
     </release>

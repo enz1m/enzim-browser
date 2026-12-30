@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.75
+
+- All color choices fit in the appearance menu. The extension chooser shows JSON files.
+
 ## 0.1.74
 
 - The first window uses your chosen light or dark colors immediately. The app also redraws more reliably with software rendering.
