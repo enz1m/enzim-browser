@@ -223,6 +223,26 @@ for that host on the profile's network session. The set and the exception end
 with the tab and the session; nothing is stored. The page is marked as not
 verified in the address bar and in its site details for as long as it shows.
 
+## Key exchange
+
+Recorded HTTPS traffic can be decrypted later if a quantum computer breaks the
+key exchange. Browser therefore offers sites X25519MLKEM768, a hybrid of X25519
+and ML-KEM. A site that does not support it chooses another group as before.
+
+The offer makes the first message larger. If a site gives no answer to it at all,
+the runtime connects once more without ML-KEM and remembers that host until
+Browser closes. Someone who controls the network can cause this too; the
+connection is then as safe as before the offer.
+
+The Flatpak launcher sets `G_TLS_GNUTLS_PRIORITY` for this. It first asks the
+runtime's GnuTLS to accept the setting, and leaves it out if GnuTLS is older or
+refuses, because every HTTPS page would fail. A value you set yourself is kept,
+so this turns the offer off:
+
+```sh
+flatpak override --user --env=G_TLS_GNUTLS_PRIORITY=NORMAL:%COMPAT dev.enzim.Browser
+```
+
 ## Windows opened by pages, spelling
 
 A window a page opens shares its opener's process, profile and container. It

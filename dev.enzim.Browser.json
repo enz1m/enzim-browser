@@ -45,6 +45,7 @@
         "# Cap concurrent Rust compilers to leave memory for linking on smaller runners.",
         "cargo build --release --locked --offline --bin enzim-browser --message-format=json > cargo-messages.jsonl",
         "python3 packaging/flatpak/install-app.py --cargo-messages cargo-messages.jsonl --target enzim-browser",
+        "cc -O2 -Wall -Werror packaging/flatpak/check-tls-priority.c -o /app/libexec/enzim-browser/check-tls-priority $(pkg-config --cflags --libs gnutls)",
         "install -Dm644 packaging/flatpak/web-fonts.conf /app/etc/enzim-browser/web-fonts.conf",
         "python3 tools/prepare_bitwarden.py --offline --bundle-dir packaging/flatpak/bitwarden --install-prefix /app",
         "sed 's/enzim-browser-launch/enzim-browser/g' resources/dev.enzim.Browser.desktop | install -Dm644 /dev/stdin /app/share/applications/dev.enzim.Browser.desktop",

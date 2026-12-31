@@ -13,6 +13,9 @@ import struct
 import subprocess
 
 GUARD = 'libenzui_credential_guard.so'
+TLS_CHECK = '/app/libexec/enzim-browser/check-tls-priority'
+# GLib's default with the hybrid ML-KEM key exchange offered first.
+TLS_PRIORITY = 'NORMAL:%COMPAT:+GROUP-X25519-MLKEM768'
 
 
 def artifacts(messages, target):
@@ -72,6 +75,9 @@ def launcher(target):
         '    fi',
         'fi',
     ])
+    # Every HTTPS connection fails with a priority string that GnuTLS does not know.
+    lines.append(f'if [ "${{G_TLS_GNUTLS_PRIORITY+x}}" != x ] && {TLS_CHECK} {TLS_PRIORITY} 2>/dev/null; then '
+                 f'export G_TLS_GNUTLS_PRIORITY={TLS_PRIORITY}; fi')
     lines.append('export WEBKIT_FORCE_SANDBOX=1')
     lines.append('export ENZIM_WEBKIT_DEFER_RENDERER_PROBE=1')
     lines.append(f'exec /usr/local/bin/enzim-webkit-run --abi=1 -- {binary} "$@"')

@@ -31,6 +31,23 @@ class FlatpakLauncherTests(unittest.TestCase):
             )
             self.assertEqual(out, '1', f'inherited WEBKIT_FORCE_SANDBOX={inherited!r}')
 
+    def test_key_exchange_is_offered_only_when_the_runtime_accepts_it(self):
+        installer = load_installer()
+        script = '\n'.join(line for line in installer.launcher('enzim-browser').splitlines()
+                           if not line.startswith('exec ')) + '\nprintf "%s" "${G_TLS_GNUTLS_PRIORITY-unset}"\n'
+        self.assertIn(installer.TLS_CHECK, script)
+        chosen = {'G_TLS_GNUTLS_PRIORITY': 'NORMAL:%COMPAT'}
+        for check, inherited, expected in (
+            ('/bin/true', {}, installer.TLS_PRIORITY),
+            ('/bin/false', {}, 'unset'),
+            ('/missing', {}, 'unset'),
+            ('/bin/true', chosen, 'NORMAL:%COMPAT'),
+        ):
+            out = subprocess.check_output(
+                ['/bin/sh', '-c', script.replace(installer.TLS_CHECK, check)],
+                env={'PATH': '/usr/bin:/bin', **inherited}, text=True)
+            self.assertEqual(out, expected, (check, inherited))
+
 
 if __name__ == '__main__':
     unittest.main()
