@@ -1,7 +1,7 @@
 {
   "artifacts_directory": "../../browser-deps",
   "framework": {
-    "revision": "e4eac364c67f5c7074214ce3c3a22a68c1fb2be2",
+    "revision": "f60dd46b520f5e5019fd78bb397391cc04e08dee",
     "repository": "https://github.com/enz1m/enzui.git",
     "branch": "main"
   },
@@ -15,7 +15,7 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "05573ff4324a970b04bf10bda532338c1bb5558c",
+    "revision": "e04b3ef4c9d59b407bcc7ce5fd4c49a3c8290146",
     "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
@@ -30,7 +30,7 @@
     "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "408fd0bf663d8884588a026c3228947d444b6415"
+    "source_commit": "ce64712719be0eac1f7f0d357e476fdf0016d564"
   },
   "bundled_connectors": {
     "bitwarden": {
