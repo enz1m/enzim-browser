@@ -341,10 +341,12 @@ impl App {
         crate::glass::bind(window).map(|backdrop| ac(AppearanceCommand::Backdrop(backdrop)))
     }
     /// Keeps the blur the compositor was asked for under the frame as it is
-    /// now: its size and corners while it is glass, none otherwise.
+    /// now: its size and corners while it is frosted, none otherwise. Clearer
+    /// glass shows what is behind as it is.
     fn appearance_blur(&self) {
         if let crate::glass::Backdrop::Blur(blur) = &self.browser.appearance.backdrop {
-            blur.set(self.glass_paint().map(|_| self.frame_shape()));
+            let frosted = matches!(self.glass_paint(), Some((Glass::Frosted, _)));
+            blur.set(frosted.then(|| self.frame_shape()));
         }
     }
     /// Reads the browser's own values (the glass, the address bar) from the
@@ -864,6 +866,9 @@ impl App {
                 let desktop = match &state.backdrop {
                     crate::glass::Backdrop::Material(_) => {
                         "This desktop paints the glass and its light."
+                    }
+                    crate::glass::Backdrop::Blur(_) if glass != Glass::Frosted => {
+                        "This desktop shows what is behind; the light is painted here."
                     }
                     crate::glass::Backdrop::Blur(_) => {
                         "This desktop blurs what is behind; the light is painted here."
