@@ -180,7 +180,10 @@ fn apply_tab_memory_policy(
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .memory_protected
                     || w.edited
-                    || (!discarded && (w.session.is_loading() || w.session.has_page_events()))
+                    || (!discarded
+                        && (w.session.is_loading()
+                            || w.session.has_page_events()
+                            || w.session.is_capturing_display()))
                     || !w.jobs.is_empty()
                     || w.pdf_job.is_some()
                     || !w.download_requests.is_empty()

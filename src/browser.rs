@@ -30,6 +30,8 @@ mod permissions;
 use permissions::PermissionCommand;
 #[path = "browser_find.rs"]
 mod find_bar;
+#[path = "browser_sharing.rs"]
+mod sharing;
 #[path = "browser_shields.rs"]
 pub(crate) mod shields;
 #[path = "browser_toasts.rs"]
@@ -143,6 +145,10 @@ pub(crate) struct DroppedFilesBatch {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Command {
+    /// Ends the screen sharing of a tab's page.
+    StopSharing(u64),
+    /// The pointer came onto or left the sharing line over a fullscreen page.
+    SharingHovered(bool),
     Appearance(AppearanceCommand),
     Prompt(PromptCommand),
     Action(ActionCommand),
@@ -736,6 +742,7 @@ pub(crate) struct Browser {
     /// The tabs whose pages are sounding, and those the person silenced.
     pub(crate) audible: std::collections::BTreeSet<u64>,
     pub(crate) muted: std::collections::BTreeSet<u64>,
+    pub(crate) sharing: sharing::Sharing,
     /// The tab whose page raised the dialog, list or sign-in on show.
     pub(crate) prompt_tab: Option<u64>,
     /// The script dialog that has been drawn, and when.
@@ -991,6 +998,7 @@ impl Browser {
             date: None,
             sound_beat: 0,
             audible: std::collections::BTreeSet::new(),
+            sharing: sharing::Sharing::default(),
             muted: std::collections::BTreeSet::new(),
             find: String::new(),
             find_case: false,
@@ -1428,6 +1436,7 @@ impl App {
             }
             Pointer(point) => {
                 self.browser.pointer = point;
+                self.sharing_pointer(point);
                 self.assistant_pointer(point);
                 if self.browser.devtools.resizing {
                     self.browser.devtools.height = Some(
@@ -1914,6 +1923,9 @@ impl App {
                     self.browser
                         .desktop_notifications
                         .tab_closed(self.browser.saved.tabs[i].key);
+                    self.browser
+                        .sharing
+                        .tab_closed(self.browser.saved.tabs[i].key);
                     if self
                         .browser
                         .pdf_prefetch
@@ -2068,6 +2080,8 @@ impl App {
                 self.browser.find = q;
                 self.start_find();
             }
+            StopSharing(tab) => self.stop_sharing(tab),
+            SharingHovered(hovered) => self.sharing_hovered(hovered),
             FindCase => {
                 self.browser.find_case = !self.browser.find_case;
                 self.start_find();
@@ -2670,6 +2684,7 @@ impl App {
         let mut history_titles_changed = false;
         let mut notification_relays = Vec::new();
         let mut sounds = Vec::new();
+        let mut captures = Vec::new();
         let mut background_closing = Vec::new();
         let mut ordinary_links = Vec::new();
         for (i, tab) in self.browser.sleeping.iter_mut().enumerate() {
@@ -2786,6 +2801,9 @@ impl App {
                     | PageEvent::OptionMenuClosed { .. } => pending.push(event),
                     PageEvent::PlayingAudio(sounding) => {
                         sounds.push((self.browser.saved.tabs[i].key, sounding));
+                    }
+                    PageEvent::CapturingDisplay(capturing) => {
+                        captures.push((self.browser.saved.tabs[i].key, capturing));
                     }
                     PageEvent::ScriptMessage { handler, json } if handler == "enzimBadge" => {
                         if let Some(window) = &mut self.browser.web_app {
@@ -3016,6 +3034,7 @@ impl App {
                 }
                 PageEvent::Fullscreen(entered) => fullscreen_changes.push(entered),
                 PageEvent::PlayingAudio(sounding) => sounds.push((current.key, sounding)),
+                PageEvent::CapturingDisplay(capturing) => captures.push((current.key, capturing)),
                 PageEvent::ScriptMessage { handler, json } if handler == "enzimDateField" => {
                     date_messages.push((current.key, json));
                 }
@@ -3135,6 +3154,11 @@ impl App {
                             || self.browser.questions.quiet(&denial)
                         {
                             qa_answers.push(BrowserAction::PermissionAnswer(request.id, false));
+                        } else if permissions::left_to_dialog(&request, service.focus.is_focused())
+                            && permissions::vouched_for()
+                        {
+                            self.pending_tasks
+                                .push(self.browser.questions.check_dialog(request));
                         } else {
                             self.browser.questions.push(request);
                         }
@@ -3361,6 +3385,9 @@ impl App {
         }
         for (key, sounding) in sounds {
             self.tab_sounds(key, sounding);
+        }
+        for (key, capturing) in captures {
+            self.tab_captures(key, capturing);
         }
         for json in web_app_offers {
             self.install_offer(&json);
@@ -5213,6 +5240,7 @@ impl App {
         };
         // In fullscreen a website is shown alone, across the window.
         let bare = self.fullscreen_bare();
+        let surface = self.with_sharing_lines(surface, bare);
         let page: Element<'_, Message> = if bare {
             container(surface)
                 .width(Length::Fill)

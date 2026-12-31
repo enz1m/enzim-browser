@@ -119,6 +119,7 @@ pub(crate) enum BrowserAction {
         job: crate::native_jobs::Job,
     },
     PermissionAnswer(enzui_webkit::page::PageRequestId, bool),
+    StopDisplayCapture,
     PermissionChoices(Vec<crate::site_permissions::Choice>),
     NotificationsEnabled(bool),
     NotificationClick(u64),
@@ -5579,6 +5580,10 @@ mod real {
                                 let _ = worker.session.answer_permission(id, allow);
                                 Ok(())
                             }
+                            super::BrowserAction::StopDisplayCapture => {
+                                worker.session.stop_display_capture();
+                                Ok(())
+                            }
                             super::BrowserAction::PermissionChoices(choices) => {
                                 worker.configure_permissions(choices)
                             }
@@ -5741,6 +5746,9 @@ mod real {
                                 // Revocation stops camera and microphone synchronously,
                                 // even before the replacement document commits.
                                 let _ = worker.session.reset_origin_permissions();
+                                // A page can hold up its replacement with a question that
+                                // nobody sees, so its view of the screen ends here too.
+                                worker.session.stop_display_capture();
                                 worker.session.stop_loading();
                                 worker.session.begin_load_html("<!doctype html>", "about:blank")
                             }

@@ -209,7 +209,13 @@ processes keep their sandbox without network. Screen sharing
 (`getDisplayMedia`) asks each time ("Let this site see your screen?", never
 remembered); the desktop's own dialog (the ScreenCast portal, GNOME's "enzim
 Browser wants to share your screen") chooses the screen or window, and
-cancelling it gives the page `NotAllowedError`. A page granted the microphone
+cancelling it gives the page `NotAllowedError`. On enzimOS that dialog names the
+site, so it is the only question for the page in front. The browser still asks
+first for an embedded page of another site, and wherever the running portal does
+not own the bus name `dev.enzim.ScreenShare1`. While a page sees the screen, a
+line above the page names its site and has **Stop**, whichever tab is open. Over
+a fullscreen page it comes when the pointer touches the top edge. A page granted
+the microphone
 lists the speakers and plays to the one it picks (`setSinkId`), also while
 playing. Until a page is granted the camera or
 microphone, its local addresses are announced as mDNS names, which needs Avahi

@@ -1493,6 +1493,7 @@ impl Browser {
         if self.muted.remove(&old) {
             self.muted.insert(new);
         }
+        self.sharing.replace_key(old, new);
         if self.prompt_tab == Some(old) {
             self.prompt_tab = Some(new);
         }

@@ -10,6 +10,8 @@ use iced::widget::{column, text};
 pub(crate) enum PermissionCommand {
     Answer(PageRequestId, bool),
     LocationDisabled(bool),
+    /// Whether the desktop's dialog names the site of this request.
+    DialogNames(PageRequestId, bool),
     Remember(bool),
     Choice(&'static str, usize),
     /// Turns a saved choice into an allow or a block.
@@ -44,6 +46,35 @@ async fn location_disabled() -> bool {
     matches!(
         tokio::time::timeout(std::time::Duration::from_secs(2), read).await,
         Ok(Some(false))
+    )
+}
+/// Whether the desktop's dialog is the only question `request` needs: the page
+/// in front asks to see the screen, and the engine names its site to the dialog.
+pub(super) fn left_to_dialog(request: &SitePermissionRequest, focused: bool) -> bool {
+    let permission = &request.permission;
+    focused
+        && permission.kind == PermissionKind::ScreenCapture
+        && permission.requesting_origin == permission.top_origin
+        && request.display_site.is_some()
+}
+/// The dialog names a site only for the Browser's own sandbox.
+pub(super) fn vouched_for() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some_and(|id| id == "dev.enzim.Browser")
+}
+/// The portal that is running owns this name when its dialog names sites.
+async fn dialog_names_sites() -> bool {
+    let read = async {
+        let bus = zbus::Connection::session().await.ok()?;
+        zbus::fdo::DBusProxy::new(&bus)
+            .await
+            .ok()?
+            .name_has_owner("dev.enzim.ScreenShare1".try_into().ok()?)
+            .await
+            .ok()
+    };
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), read).await,
+        Ok(Some(true))
     )
 }
 
@@ -87,6 +118,8 @@ const PUT_OFF_LIMIT: usize = 2;
 pub(crate) struct Questions {
     /// The first one is asked; the others follow it.
     waiting: Vec<SitePermissionRequest>,
+    /// Requests that need no question if the desktop's dialog names their site.
+    checking: Vec<SitePermissionRequest>,
     /// The question asked now, and since when.
     asked: Option<(PageRequestId, std::time::Instant)>,
     remember: bool,
@@ -98,12 +131,23 @@ impl Questions {
     pub(super) fn push(&mut self, request: SitePermissionRequest) {
         self.waiting.push(request);
     }
+    pub(super) fn check_dialog(&mut self, request: SitePermissionRequest) -> Task<Message> {
+        let id = request.id;
+        self.checking.push(request);
+        Task::perform(dialog_names_sites(), move |names| {
+            c(Command::Permission(PermissionCommand::DialogNames(
+                id, names,
+            )))
+        })
+    }
     pub(super) fn cancel(&mut self, id: PageRequestId) {
         self.waiting.retain(|request| request.id != id);
+        self.checking.retain(|request| request.id != id);
     }
     /// Takes every waiting question away, unanswered.
     pub(super) fn drain(&mut self) -> Vec<SitePermissionRequest> {
         self.put_off.clear();
+        self.waiting.append(&mut self.checking);
         std::mem::take(&mut self.waiting)
     }
     /// Whether the page was told "not now" too often to ask again.
@@ -271,9 +315,17 @@ impl App {
         self.browser.questions.waiting = others;
         self.browser.questions.asked = None;
         for request in same {
-            self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, allow));
+            self.answer_request(&request, allow);
         }
         Some(first)
+    }
+    fn answer_request(&mut self, request: &SitePermissionRequest, allow: bool) {
+        if allow && request.permission.kind == PermissionKind::ScreenCapture {
+            let tab = self.browser.saved.tabs[self.browser.saved.active].key;
+            let site = site_label(&request.permission.requesting_origin);
+            self.browser.sharing.allowed(tab, site);
+        }
+        self.submit_browser_action(BrowserAction::PermissionAnswer(request.id, allow));
     }
     /// Closes the question without an answer: the page is told no for now, and
     /// nothing is kept.
@@ -337,6 +389,19 @@ impl App {
                     self.browser.toasts.sticky(
                         "Location is turned off on this computer. Turn it on in Settings › Privacy & Security › Location.",
                     );
+                }
+            }
+            PermissionCommand::DialogNames(id, names) => {
+                let checking = &mut self.browser.questions.checking;
+                let Some(index) = checking.iter().position(|request| request.id == id) else {
+                    return Task::none();
+                };
+                let request = checking.remove(index);
+                let focused = self.webview.borrow().focus.is_focused();
+                if names && left_to_dialog(&request, focused) {
+                    self.answer_request(&request, true);
+                } else {
+                    self.browser.questions.push(request);
                 }
             }
             PermissionCommand::Reset(choice) => {
@@ -921,6 +986,45 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn only_a_dialog_that_names_the_site_replaces_the_question() {
+        let mut app = crate::browser::browser_tests::app();
+        app.webview.borrow_mut().focus_gained();
+        let top = PermissionOrigin::parse("https://meet.example").expect("origin");
+        let request = |id, site: Option<&str>| SitePermissionRequest {
+            id: PageRequestId::new(id),
+            permission: enzui_webkit::site_permissions::SitePermission {
+                requesting_origin: top.clone(),
+                top_origin: top.clone(),
+                kind: PermissionKind::ScreenCapture,
+            },
+            display_site: site.map(str::to_owned),
+        };
+        assert!(left_to_dialog(&request(1, Some("meet.example")), true));
+        assert!(!left_to_dialog(&request(1, Some("meet.example")), false));
+        assert!(!left_to_dialog(&request(1, None), true));
+        let mut embedded = request(1, Some("meet.example"));
+        embedded.permission.top_origin =
+            PermissionOrigin::parse("https://outer.example").expect("origin");
+        assert!(!left_to_dialog(&embedded, true));
+
+        let mut asked_after = |id, cancelled, names| {
+            let task = app
+                .browser
+                .questions
+                .check_dialog(request(id, Some("meet.example")));
+            drop(task);
+            if cancelled {
+                app.browser.questions.cancel(PageRequestId::new(id));
+            }
+            let command = PermissionCommand::DialogNames(PageRequestId::new(id), names);
+            let _ = app.permission_command(command);
+            app.browser.questions.drain().len()
+        };
+        assert_eq!(asked_after(2, false, false), 1, "the portal names nobody");
+        assert_eq!(asked_after(3, false, true), 0);
+        assert_eq!(asked_after(4, true, false), 0, "the page gave up");
+    }
+    #[test]
     fn a_refused_request_is_not_asked_again_until_the_sites_choices_change() {
         let mut app = crate::browser::browser_tests::app();
         let active = app.browser.saved.active;
@@ -932,6 +1036,7 @@ mod tests {
                 top_origin: PermissionOrigin::parse("https://example.test").expect("origin"),
                 kind,
             },
+            display_site: None,
         };
         let ask = |app: &mut App, request: &SitePermissionRequest| {
             app.browser.questions.push(request.clone());

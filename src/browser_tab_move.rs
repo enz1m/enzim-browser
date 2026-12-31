@@ -13,6 +13,7 @@ pub(crate) struct MovedTab {
     pdf: Option<crate::pdf::Page>,
     muted: bool,
     audible: bool,
+    sharing: Option<(enzui_webkit::web::ViewId, String)>,
 }
 
 impl App {
@@ -79,6 +80,7 @@ impl App {
         Some(MovedTab {
             muted: self.browser.muted.remove(&tab.key),
             audible: self.browser.audible.remove(&tab.key),
+            sharing: self.browser.sharing.end(tab.key),
             tab,
             host,
             pdf,
@@ -93,12 +95,16 @@ impl App {
             pdf,
             muted,
             audible,
+            sharing,
         } = moved;
         if muted {
             self.browser.muted.insert(tab.key);
         }
         if audible {
             self.browser.audible.insert(tab.key);
+        }
+        if let Some(page) = sharing {
+            self.browser.sharing.start(tab.key, page);
         }
         let index = self.browser.saved.tabs.len();
         self.browser.saved.tabs.push(tab);
