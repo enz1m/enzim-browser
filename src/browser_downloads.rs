@@ -2,6 +2,9 @@ use super::*;
 use enzui_core::download::Phase;
 use enzui_theme::text_scale::ui_px;
 use iced::widget::{column, container, row, text};
+const MISSING_DOWNLOAD: &str =
+    "This file is no longer in its folder. It may have been moved or deleted.";
+
 #[derive(Debug, Clone)]
 pub(crate) enum DownloadCommand {
     Cancel(u64),
@@ -398,7 +401,11 @@ impl App {
                     entry.error = result.as_ref().err().cloned().unwrap_or_default();
                 }
                 if let Err(error) = result {
-                    self.browser.toasts.error("downloads", error);
+                    // A missing file is already explained on its row. A sticky
+                    // toast would outlive the error after a successful retry.
+                    if error != MISSING_DOWNLOAD {
+                        self.browser.toasts.error("downloads", error);
+                    }
                     self.browser.panel = Panel::Downloads;
                 }
             }
@@ -467,7 +474,7 @@ impl App {
                     .browser
                     .downloads
                     .entries
-                    .iter()
+                    .iter_mut()
                     .find(|e| e.model.id.0 == id && e.model.phase == Phase::Complete)
                 else {
                     return Task::none();
@@ -480,15 +487,13 @@ impl App {
                 self.browser.panel = Panel::None;
                 if !folder && !matches!(command, DownloadCommand::OpenExternal(_)) && entry.is_pdf()
                 {
-                    if let Some(entry) = self
-                        .browser
-                        .downloads
-                        .entries
-                        .iter_mut()
-                        .find(|e| e.model.id.0 == id)
-                    {
-                        entry.shown = entry.viewed;
+                    if matches!(path.try_exists(), Ok(false)) {
+                        entry.error = MISSING_DOWNLOAD.into();
+                        self.browser.panel = Panel::Downloads;
+                        return Task::none();
                     }
+                    entry.error.clear();
+                    entry.shown = entry.viewed;
                     let active = &self.browser.saved.tabs[self.browser.saved.active];
                     // A tab sent to the PDF's own address, as a restored one
                     // is, shows it in place.
@@ -953,7 +958,7 @@ pub(crate) fn open_download(path: std::path::PathBuf, folder: bool) -> Result<()
     };
     let missing = |error: std::io::Error| {
         if error.kind() == std::io::ErrorKind::NotFound {
-            "This file is no longer in its folder. It may have been moved or deleted.".to_owned()
+            MISSING_DOWNLOAD.to_owned()
         } else {
             format!("Could not open download: {error}")
         }
