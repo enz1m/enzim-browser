@@ -226,6 +226,8 @@ pub(crate) struct Entry {
     pub(crate) pending: bool,
     pub(crate) open_when_finished: bool,
     auto_opened: bool,
+    /// It came with the saved list, which the other windows loaded too.
+    listed: bool,
     pub(crate) control: u64,
     pub(crate) retrying: bool,
     pub(crate) partial: Option<enzui_webkit::page::PartialDownload>,
@@ -275,6 +277,15 @@ pub(crate) fn validator(
         })
 }
 impl Entry {
+    /// Whether its whole file waits in the `incoming` folder for a place.
+    fn unsaved_in(&self, incoming: &std::path::Path) -> bool {
+        self.model.phase == Phase::Complete
+            && !self.viewed
+            && self
+                .path
+                .as_deref()
+                .is_some_and(|path| path.parent() == Some(incoming) && path.is_file())
+    }
     pub(crate) fn can_run_code(&self) -> bool {
         self.runnable_name() || self.runnable_file()
     }
@@ -360,22 +371,44 @@ impl Store {
             .collect()
     }
     pub(crate) fn from_archive(archive: &[Archive]) -> Self {
+        Self::from_archive_with(archive, &incoming())
+    }
+    fn from_archive_with(archive: &[Archive], incoming: &std::path::Path) -> Self {
         let mut store = Self::default();
-        for saved in archive.iter().rev().take(100).rev() {
-            store.restore(saved);
+        let old = archive.len().saturating_sub(100);
+        for (index, saved) in archive.iter().enumerate() {
+            // A file that never reached its place is only found through the list.
+            if index >= old
+                || saved.stopped.is_none()
+                    && saved.path.parent() == Some(incoming)
+                    && saved.path.is_file()
+            {
+                store.restore(saved);
+                if let Some(entry) = store.entries.last_mut() {
+                    entry.listed = true;
+                }
+            }
         }
         store
+    }
+    /// Takes over the downloads of a window that closes.
+    pub(crate) fn adopt(&mut self, downloads: &[Archive]) {
+        for saved in downloads {
+            let known = saved.stopped.is_none()
+                && self.entries.iter().any(|entry| {
+                    entry.model.phase == Phase::Complete
+                        && entry.path.as_ref() == Some(&saved.path)
+                });
+            if !known {
+                self.restore(saved);
+            }
+        }
     }
     /// Sends the whole downloads still in the `incoming` folder to the
     /// downloads folder again.
     pub(crate) fn save_unsaved(&mut self, incoming: &std::path::Path) {
         for entry in &mut self.entries {
-            if entry.model.phase == Phase::Complete
-                && entry
-                    .path
-                    .as_deref()
-                    .is_some_and(|path| path.parent() == Some(incoming) && path.is_file())
-            {
+            if entry.unsaved_in(incoming) {
                 entry.place = Place::ToFolder;
             }
         }
@@ -404,9 +437,16 @@ impl Store {
             .count()
     }
     pub(crate) fn archive(&self) -> Vec<Archive> {
+        self.archive_where(|_| true)
+    }
+    /// The downloads only this window has.
+    pub(crate) fn own_archive(&self) -> Vec<Archive> {
+        self.archive_where(|entry| !entry.listed)
+    }
+    fn archive_where(&self, keep: impl Fn(&Entry) -> bool) -> Vec<Archive> {
         self.entries
             .iter()
-            .filter(|e| !e.viewed)
+            .filter(|e| !e.viewed && keep(e))
             .filter_map(|e| {
                 let complete = e.model.phase == Phase::Complete;
                 let stopped = e.active() || e.owner.is_none();
@@ -464,6 +504,7 @@ impl Store {
             pending: false,
             open_when_finished: false,
             auto_opened: false,
+            listed: false,
             control: 0,
             retrying: false,
             partial: None,
@@ -569,7 +610,12 @@ impl Store {
     }
     fn trim(&mut self) {
         while self.entries.len() > 200 {
-            let Some(at) = self.entries.iter().position(|e| !e.active()) else {
+            let incoming = incoming();
+            let Some(at) = self
+                .entries
+                .iter()
+                .position(|e| !e.active() && !e.unsaved_in(&incoming))
+            else {
                 break;
             };
             self.entries.remove(at);
@@ -990,6 +1036,29 @@ pub(crate) fn assemble_download(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_without_a_place_stays_listed_when_its_window_closes() {
+        let incoming = std::env::temp_dir().join(format!("enzim-incoming-{}", std::process::id()));
+        std::fs::create_dir_all(&incoming).expect("incoming folder");
+        let only_copy = incoming.join("only-copy.zip");
+        std::fs::write(&only_copy, b"whole").expect("file");
+        let mut closing = Store::default();
+        closing.completed(only_copy.clone(), 5, "example.com".into());
+        for index in 0..150 {
+            closing.completed(format!("/downloads/{index}").into(), 5, String::new());
+        }
+        let mut open = Store::default();
+        for _ in 0..2 {
+            open.adopt(&closing.own_archive());
+        }
+        assert_eq!(open.entries.len(), 151);
+        let restarted = Store::from_archive_with(&open.archive(), &incoming);
+        assert_eq!(restarted.entries.len(), 101);
+        assert_eq!(restarted.entries[0].path, Some(only_copy));
+        assert!(restarted.own_archive().is_empty());
+        std::fs::remove_dir_all(&incoming).expect("cleanup");
+    }
 
     #[test]
     fn a_download_cut_short_is_listed_again_and_can_be_retried() {

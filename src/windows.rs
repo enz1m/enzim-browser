@@ -510,12 +510,12 @@ impl Windows {
                 None => self.update(Event::Close(id)),
             },
             Event::Close(id) => {
-                let regular = self
+                let saved = self
                     .apps
                     .get(&id)
-                    .is_some_and(|app| !app.browser.private && app.browser.web_app.is_none());
+                    .is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
-                let mut stopped = Vec::new();
+                let mut downloads = Vec::new();
                 if let Some(mut app) = self.apps.remove(&id) {
                     app.welcome_left();
                     for entry in app
@@ -529,26 +529,19 @@ impl Windows {
                             let _ = std::fs::remove_file(path);
                         }
                     }
-                    if app.browser.web_app.is_some() {
-                        let downloads = app.browser.downloads.archive();
-                        if let Some(normal) = self
-                            .normal_window()
-                            .and_then(|normal| self.apps.get_mut(&normal))
-                        {
-                            for download in &downloads {
-                                normal.browser.downloads.restore(download);
-                            }
-                            normal.browser.save();
-                        } else {
-                            crate::browser::web_apps_ui::keep_downloads(downloads);
+                    if !app.browser.private {
+                        downloads = app.browser.downloads.own_archive();
+                        // A window without a tab strip saves the list of the last normal one.
+                        if app.browser.borrows_session && self.normal_window().is_none() {
+                            crate::browser::web_apps_ui::keep_downloads(std::mem::take(
+                                &mut downloads,
+                            ));
                         }
                     }
                     app.browser.save();
                     for tab in &app.browser.saved.tabs {
                         crate::page_ids::forget(tab.key);
                     }
-                    stopped = app.browser.downloads.archive();
-                    stopped.retain(|download| download.stopped.is_some());
                     if let Some(shutdown) = app.browser.desktop_notifications.shutdown() {
                         self.retiring_notifications += 1;
                         retire = shutdown.map(|()| Event::NotificationsRetired);
@@ -578,14 +571,12 @@ impl Windows {
                         crate::webview_native::release_profiles(profiles);
                     }
                 }
-                if regular
+                if saved
                     && let Some(app) = self
                         .normal_window()
                         .and_then(|normal| self.apps.get_mut(&normal))
                 {
-                    for download in &stopped {
-                        app.browser.downloads.restore(download);
-                    }
+                    app.browser.downloads.adopt(&downloads);
                     app.browser.save();
                 }
                 if self.local_claims.remove(&id).is_some() {
