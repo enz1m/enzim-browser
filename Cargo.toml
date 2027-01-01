@@ -139,8 +139,8 @@ format_push_string = "warn"
 redundant_type_annotations = "warn"
 
 [workspace.dependencies]
-enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "634c85dc381b130fbc3fc9ae917f7804aa38e721" }
-enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "634c85dc381b130fbc3fc9ae917f7804aa38e721" }
+enzui-webkit = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "df582b94abef6e286f47c385bef9f00fbf9a6a47" }
+enzui-webview = { git = "https://github.com/enz1m/enzim-webkit-rs.git", rev = "df582b94abef6e286f47c385bef9f00fbf9a6a47" }
 enzui-security = { git = "https://github.com/enz1m/enzui.git", rev = "f60dd46b520f5e5019fd78bb397391cc04e08dee" }
 enzui-activity = { git = "https://github.com/enz1m/enzui.git", rev = "f60dd46b520f5e5019fd78bb397391cc04e08dee", default-features = false }
 enzui-clipboard-runtime = { git = "https://github.com/enz1m/enzui.git", rev = "f60dd46b520f5e5019fd78bb397391cc04e08dee", default-features = false }

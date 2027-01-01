@@ -2097,6 +2097,8 @@ mod real {
         policy_watch: Option<std::time::Instant>,
         /// Whether the latest main-frame load has replaced the page.
         load_committed: bool,
+        // A redirect during the HTTPS attempt must not start another attempt.
+        http_fallback: Option<String>,
         credential_private: bool,
         defer_prepared_scripts: bool,
         credential_active: bool,
@@ -3692,6 +3694,7 @@ mod real {
                 policy_seen: 0,
                 policy_watch: None,
                 load_committed: false,
+                http_fallback: None,
                 snapshot_ack: None,
                 open_dialog: false,
                 gpu_last: None,
@@ -4173,6 +4176,7 @@ mod real {
                 .is_none_or(|page| page.is_empty() || page == "about:blank");
             // Whether the error ended a load, or refused one before it began.
             let (mut failed, mut refused) = (false, false);
+            let mut upgrade = None;
             // A refused certificate ends its load without a word to the
             // page's events: the engine's ledger is where it is told. The
             // address changes as the load is dropped, so that is when to look.
@@ -4220,10 +4224,25 @@ mod real {
                     enzui_webkit::page::PageEvent::NavigationRefused {
                         url,
                         user_initiated,
-                    } if url.as_str().starts_with("http") && (*user_initiated || blank) => {
+                        redirect,
+                        method,
+                        get_only,
+                    } if url.as_str().starts_with("http")
+                        && (*user_initiated || *redirect || blank) =>
+                    {
                         if error.is_none()
                             && let Some(why) = self.policy_refused(url.as_str())
                         {
+                            if why == super::Refusal::Cleartext
+                                && *get_only
+                                && method.as_deref() == Some("GET")
+                                && self.http_fallback.is_none()
+                                && !crate::browser::local::names_local_network(url.as_str())
+                                && !self.local_destination_allowed(url.as_str())
+                            {
+                                upgrade = crate::browser::http_destination(url.as_str())
+                                    .map(|(_, https)| (url.as_str().to_owned(), https));
+                            }
                             error = Some(NativeWorkerError::DestinationRefused {
                                 url: url.as_str().to_owned(),
                                 why,
@@ -4260,6 +4279,10 @@ mod real {
                         cancelled: true,
                         ..
                     } => {
+                        // WebKit can deliver the cancellation after the refusal.
+                        if self.http_fallback.as_deref() == Some(url.as_str()) {
+                            continue;
+                        }
                         if let Some(why) = self.policy_refused(url.as_str()) {
                             error.get_or_insert_with(|| NativeWorkerError::DestinationRefused {
                                 url: url.as_str().to_owned(),
@@ -4308,9 +4331,12 @@ mod real {
                         enzui_webkit::page::LoadStage::Committed,
                     ) => {
                         self.load_committed = true;
+                        upgrade = None;
                         if let Some(failure) = self.committed_failure(&metadata) {
                             error.get_or_insert(failure);
                             failed = true;
+                        } else {
+                            self.http_fallback = None;
                         }
                     }
                     enzui_webkit::page::PageEvent::LoadFailed { .. } => {
@@ -4318,6 +4344,36 @@ mod real {
                     }
                     _ => {}
                 }
+            }
+            if let Some((http, https)) = upgrade {
+                self.privacy
+                    .apply_for_site(&self.session, &https, self.developer_tools);
+                self.refresh_document_scripts(Some(&https));
+                let scheme = super::navigation_color_scheme(&https, self.preferred_dark);
+                if self
+                    .session
+                    .begin_load_uri_with_color_scheme(&https, scheme)
+                    .is_ok()
+                {
+                    self.http_fallback = Some(http);
+                    error = None;
+                }
+            } else if let Some(failure) = &error
+                && let Some(url) = self.http_fallback.take()
+                && matches!(
+                    failure,
+                    NativeWorkerError::Http { .. }
+                        | NativeWorkerError::Certificate { .. }
+                        | NativeWorkerError::Command {
+                            operation: "load page",
+                            ..
+                        }
+                )
+            {
+                error = Some(NativeWorkerError::DestinationRefused {
+                    url,
+                    why: super::Refusal::Cleartext,
+                });
             }
             let sends_form = self.session.navigation_sends_form();
             let behind = match &error {
@@ -5461,6 +5517,17 @@ mod real {
                     let result = if view != worker.view || !worker.router.accepts(view) {
                         Err("view generation is no longer live".to_owned())
                     } else {
+                        if matches!(
+                            action,
+                            super::BrowserAction::Navigate(_)
+                                | super::BrowserAction::Reload
+                                | super::BrowserAction::ReloadFresh
+                                | super::BrowserAction::Back
+                                | super::BrowserAction::Forward
+                                | super::BrowserAction::Stop
+                        ) {
+                            worker.http_fallback = None;
+                        }
                         match action {
                             super::BrowserAction::MemoryProtected(_)=>Ok(()),
                             super::BrowserAction::SystemFont(font)=>{let result=worker.session.set_system_font_name(&font);if result.is_ok(){worker.preferred_system_font=Some(font);}result},

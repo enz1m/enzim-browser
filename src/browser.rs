@@ -42,6 +42,7 @@ pub(crate) mod cookies;
 use cookies::CookieCommand;
 #[path = "browser_error.rs"]
 mod error_page;
+pub(crate) use error_page::http_destination;
 #[path = "browser_history.rs"]
 mod history_page;
 #[path = "browser_pages.rs"]

@@ -416,7 +416,7 @@ fn host_of(url: &str) -> String {
         .unwrap_or_else(|| url.to_owned())
 }
 
-fn http_destination(address: &str) -> Option<(String, String)> {
+pub(crate) fn http_destination(address: &str) -> Option<(String, String)> {
     let mut url = url::Url::parse(address).ok()?;
     if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
         return None;
