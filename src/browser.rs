@@ -650,6 +650,9 @@ pub(crate) struct Browser {
     pub(crate) start_suggestions_open: bool,
     pub(crate) address_suggestion_highlight: Option<usize>,
     pub(crate) local_grants: Vec<(Option<u64>, String)>,
+    /// The folders each tab has shown files from since it last left local
+    /// files, newest last, so Back can return to them.
+    pub(crate) local_folders: std::collections::HashMap<u64, Vec<String>>,
     /// Sign-in answers on this computer that opened without asking: the tab
     /// each opened in, and its grant, which ends once that page has loaded.
     pub(crate) loopback_answers: Vec<(u64, Option<u64>, String)>,
@@ -927,6 +930,7 @@ impl Browser {
             start_suggestions_open: false,
             address_suggestion_highlight: None,
             local_grants: Vec::new(),
+            local_folders: std::collections::HashMap::new(),
             loopback_answers: Vec::new(),
             restored_addresses,
             failure_checked: 0,

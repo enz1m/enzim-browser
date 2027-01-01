@@ -1500,6 +1500,9 @@ impl Browser {
         if self.fullscreen.page == Some(old) {
             self.fullscreen.page = Some(new);
         }
+        if let Some(folders) = self.local_folders.remove(&old) {
+            self.local_folders.insert(new, folders);
+        }
         // A window a page opened stays that page's window, on either side.
         if let Some(opener) = self.popup_openers.remove(&old) {
             self.popup_openers.insert(new, opener);

@@ -132,6 +132,7 @@ impl App {
                 self.last_location.clone_from(&service.location);
             }
         }
+        self.remember_local_folders();
         // A file being opened in a tab that shows another page is named by
         // the address alone until its load commits; its folder's server must
         // outlive that.
@@ -141,6 +142,13 @@ impl App {
                 .tabs
                 .iter()
                 .map(|tab| tab.url.as_str())
+                .chain(
+                    self.browser
+                        .local_folders
+                        .values()
+                        .flatten()
+                        .map(String::as_str),
+                )
                 .chain(std::iter::once(self.address.as_str())),
         );
         for tab in &mut self.browser.saved.tabs {

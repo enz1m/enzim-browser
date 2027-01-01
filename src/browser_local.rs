@@ -284,6 +284,33 @@ impl App {
         }
     }
 
+    /// Notes the folder of every local file on show. A tab that shows anything
+    /// else, or has closed, gives up its folders.
+    pub(crate) fn remember_local_folders(&mut self) {
+        const KEPT: usize = 8;
+        let tabs = &self.browser.saved.tabs;
+        self.browser.local_folders.retain(|key, _| {
+            tabs.iter()
+                .any(|tab| tab.key == *key && tab.url.starts_with("file:"))
+        });
+        for tab in tabs.iter().filter(|tab| tab.url.starts_with("file:")) {
+            let Some(folder) = url::Url::parse(&tab.url)
+                .ok()
+                .and_then(|url| url.join(".").ok())
+            else {
+                continue;
+            };
+            let folders = self.browser.local_folders.entry(tab.key).or_default();
+            if folders.last().map(String::as_str) != Some(folder.as_str()) {
+                folders.retain(|known| known != folder.as_str());
+                folders.push(folder.into());
+                if folders.len() > KEPT {
+                    folders.remove(0);
+                }
+            }
+        }
+    }
+
     /// Drops grants no tab of this window shows any more, then lists what
     /// this window allows: its grants and the origins of its local documents.
     pub(crate) fn local_claims(&mut self) -> Vec<Claim> {
@@ -321,8 +348,11 @@ impl App {
             .map(|(container, origin)| (private, *container, origin.clone()))
             .collect();
         for tab in tabs {
-            for origin in self.local_files.origins_of(&tab.url) {
-                claims.push((private, tab.container, origin));
+            let folders = self.browser.local_folders.get(&tab.key);
+            for shown in folders.into_iter().flatten().chain([&tab.url]) {
+                for origin in self.local_files.origins_of(shown) {
+                    claims.push((private, tab.container, origin));
+                }
             }
         }
         claims.sort();

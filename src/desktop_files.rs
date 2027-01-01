@@ -14,12 +14,15 @@ use std::{
 // Local documents retain opaque origins, including when they load sibling assets.
 const HEADERS: &str = "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads; object-src 'none'\r\nAccept-Ranges: bytes\r\nConnection: close\r\n";
 
+/// Asks the document server for a page that plays a media file.
+const MEDIA_QUERY: &str = "enzim-media";
+
 /// Starts the page error for a file that could not be read.
 pub(crate) const OPEN_FAILED: &str = "Could not open the selected file";
 
 pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
     let parsed = url::Url::parse(uri).ok()?;
-    if parsed.scheme() != "file" || parsed.query().is_some() {
+    if parsed.scheme() != "file" {
         return None;
     }
     parsed.to_file_path().ok()
@@ -122,13 +125,20 @@ impl Sources {
             self.servers.insert(parent.clone(), Server::start(&parent)?);
         }
         let server = &self.servers[&parent];
+        let asked = url::Url::parse(uri).map_err(|error| error.to_string())?;
         let mut target = server.url(&path)?;
+        let mut shown = url::Url::from_file_path(&path).map_err(|()| "Invalid document path.")?;
         if kind.starts_with("audio/") || kind.starts_with("video/") {
-            target.push_str("?enzim-media");
+            target.set_query(Some(MEDIA_QUERY));
+        } else {
+            for address in [&mut target, &mut shown] {
+                address.set_query(asked.query());
+                address.set_fragment(asked.fragment());
+            }
         }
         Ok(Opened::Web {
-            uri: target,
-            file_uri: file_uri(&path).ok_or("Invalid document path.")?,
+            uri: target.into(),
+            file_uri: shown.into(),
         })
     }
     pub(crate) fn display_uri(&self, uri: &str) -> Option<String> {
@@ -235,7 +245,7 @@ impl Server {
     fn origin(&self) -> String {
         format!("http://{}", self.state.address)
     }
-    fn url(&self, path: &Path) -> Result<String, String> {
+    fn url(&self, path: &Path) -> Result<url::Url, String> {
         let relative = path
             .strip_prefix(&self.state.path)
             .map_err(|error| error.to_string())?;
@@ -254,7 +264,7 @@ impl Server {
             );
         }
         drop(parts);
-        Ok(uri.into())
+        Ok(uri)
     }
     fn display_uri(&self, uri: &str) -> Option<String> {
         let parsed = url::Url::parse(uri).ok()?;
@@ -263,6 +273,7 @@ impl Server {
         }
         let relative = request_path(parsed.path(), &self.state.token)?;
         let mut display = url::Url::from_file_path(self.state.path.join(relative)).ok()?;
+        display.set_query(parsed.query().filter(|query| *query != MEDIA_QUERY));
         display.set_fragment(parsed.fragment());
         Some(display.into())
     }
@@ -301,9 +312,10 @@ fn confined_file(state: &State, path: &Path) -> std::io::Result<File> {
     Ok(file)
 }
 fn error_response(stream: &mut TcpStream, code: u16) -> std::io::Result<()> {
+    // WebKit reports an error it cannot display, but shows an untyped one as an empty page.
     write!(
         stream,
-        "HTTP/1.1 {code} Refused\r\n{HEADERS}Content-Length: 0\r\n\r\n"
+        "HTTP/1.1 {code} Refused\r\n{HEADERS}Content-Type: application/octet-stream\r\nContent-Length: 0\r\n\r\n"
     )
 }
 fn byte_range(value: Option<&str>, size: u64) -> Option<(u64, u64)> {
@@ -399,7 +411,9 @@ fn serve(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
     let mime = content_type(&mut file, &path)?;
     // A media document avoids WebKit's preliminary standalone-media load failure.
     // Its element streams the original resource, including normal byte ranges.
-    if target.ends_with("?enzim-media")
+    if target
+        .split_once('?')
+        .is_some_and(|(_, query)| query == MEDIA_QUERY)
         && (mime.starts_with("audio/") || mime.starts_with("video/"))
     {
         let document = media_document(target.split('?').next().unwrap_or_default(), mime);
@@ -605,7 +619,30 @@ mod routing_tests {
             panic!("web document is queued for the native renderer");
         };
         assert!(transport.starts_with("http://127.0.0.1:"));
-        assert_eq!(app.local_files.display_uri(transport), Some(uri));
+        assert_eq!(app.local_files.display_uri(transport), Some(uri.clone()));
+        let asked = format!("{uri}?x=1#end");
+        app.submit_browser_action(crate::webview_native::BrowserAction::Navigate(
+            asked.clone(),
+        ));
+        assert_eq!(app.address, asked, "a query belongs to the page");
+        let other = root.join("other");
+        std::fs::create_dir_all(&other).expect("second directory");
+        std::fs::write(other.join("next.html"), "<title>Next</title>").expect("fixture");
+        app.remember_local_folders();
+        let next = file_uri(&other.join("next.html")).expect("file URI");
+        app.submit_browser_action(crate::webview_native::BrowserAction::Navigate(next));
+        app.remember_local_folders();
+        assert_eq!(
+            app.local_claims().len(),
+            2,
+            "Back may return to the first folder"
+        );
+        app.browser.saved.tabs[0].url = "https://example.test/".into();
+        app.remember_local_folders();
+        assert!(
+            app.local_claims().is_empty(),
+            "a website gets no local folder"
+        );
         let pdf = root.join("selected.pdf");
         std::fs::write(&pdf, b"%PDF-1.4\n").expect("PDF fixture");
         let uri = file_uri(&pdf).expect("PDF URI");
