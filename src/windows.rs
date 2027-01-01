@@ -1137,7 +1137,7 @@ impl Windows {
 }
 
 fn preferences(saved: &crate::browser::Saved) -> serde_json::Value {
-    serde_json::json!({"store_clock":saved.store_clock,"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"folders":saved.folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
+    serde_json::json!({"store_clock":saved.store_clock,"extensions":saved.extensions.revision(),"startup":saved.startup,"startup_page":saved.startup_page,"middle_autoscroll":saved.middle_autoscroll,"external_pdfs":saved.external_pdfs,"layout":saved.layout,"right":saved.right,"bookmarks":saved.bookmarks,"bookmark_folders":saved.bookmark_folders,"folders":saved.folders,"containers":saved.containers,"search":saved.search,"privacy":saved.privacy,"permissions":saved.site_permissions,"notifications":saved.notifications,"local_sites":saved.local_sites,"local_without_asking":saved.local_without_asking,"site_zoom":saved.site_zoom,"download_folder":saved.download_folder,"ask_download_place":saved.ask_download_place,"bookmarks_bar":saved.bookmarks_bar,"immersive":saved.immersive,"immersive_style":saved.immersive_style,"spell_check":saved.spell_check,"spell_languages":saved.spell_languages,"assistant":saved.assistant,"memory_mode":saved.memory_mode})
 }
 fn copy_preferences(source: &crate::browser::Saved, target: &mut crate::browser::Saved) {
     target.extensions.clone_from(&source.extensions);
@@ -1145,6 +1145,7 @@ fn copy_preferences(source: &crate::browser::Saved, target: &mut crate::browser:
     target.local_sites.clone_from(&source.local_sites);
     target.local_without_asking = source.local_without_asking;
     target.middle_autoscroll = source.middle_autoscroll;
+    target.external_pdfs = source.external_pdfs;
     target.notifications = source.notifications;
     target.startup = source.startup;
     target.startup_page.clone_from(&source.startup_page);
@@ -1228,6 +1229,20 @@ mod tests {
             b,
         )
     }
+    #[test]
+    fn the_pdf_preview_choice_reaches_every_window() {
+        let (mut windows, a, b) = windows();
+        windows
+            .apps
+            .get_mut(&a)
+            .expect("app")
+            .browser
+            .saved
+            .external_pdfs = true;
+        windows.sync_preferences();
+        assert!(windows.apps[&b].browser.saved.external_pdfs);
+    }
+
     #[test]
     fn closing_the_last_regular_window_does_not_prune_kept_copies() {
         let (mut windows, a, b) = windows();
