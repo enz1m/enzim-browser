@@ -16,7 +16,7 @@
     "--talk-name=com.canonical.Unity",
     "--filesystem=xdg-run/enzimos-web-logins:create",
     "--talk-name=dev.enzim.AI1",
-    "--see-name=dev.enzim.ScreenShare1",
+    "--metadata=Session Bus Policy=dev.enzim.ScreenShare1=see",
     "--filesystem=xdg-run/enzimos-ai-gateway/service.sock:ro",
     "--filesystem=xdg-download:create",
     "--filesystem=xdg-run/enzui-activity:ro"
