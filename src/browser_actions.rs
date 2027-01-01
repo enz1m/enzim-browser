@@ -330,6 +330,10 @@ impl App {
 
     /// A tab's page started or stopped sounding.
     pub(super) fn tab_sounds(&mut self, key: u64, sounding: bool) {
+        // The tab can close in the same batch of events.
+        if !self.browser.saved.tabs.iter().any(|tab| tab.key == key) {
+            return;
+        }
         let changed = if sounding {
             self.browser.audible.insert(key)
         } else {

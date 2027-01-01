@@ -1942,6 +1942,7 @@ impl App {
                         .pdf_requests
                         .remove(&self.browser.saved.tabs[i].key);
                     self.browser.input.anchor = None;
+                    self.browser.forget_sound(self.browser.saved.tabs[i].key);
                     if self.browser.saved.tabs.len() == 1 {
                         if self.browser.saved.tabs[i].page_copy.take().is_none() {
                             self.browser.closed.push(self.browser.saved.tabs[i].clone());
@@ -1967,6 +1968,7 @@ impl App {
                             self.select_tab(if i == 0 { 1 } else { i - 1 });
                         }
                         let tab = self.browser.saved.tabs.remove(i);
+                        crate::page_ids::forget(tab.key);
                         if self.browser.web_app.is_none() && tab.page_copy.is_none() {
                             self.browser.closed.push(tab);
                         }
@@ -5989,6 +5991,23 @@ mod dropped_file_tests {
         assert!(app.browser.toasts.revision() > rev_before);
 
         std::fs::remove_dir_all(&folder).expect("clean up");
+    }
+
+    #[test]
+    fn a_closed_tab_leaves_no_sound_or_mute_behind() {
+        let mut app = browser_tests::app();
+        let mut other = app.browser.saved.tabs[0].clone();
+        other.key = next_tab_key();
+        app.browser.saved.tabs.push(other);
+        app.browser.sleeping.push(None);
+        for left in [1, 0] {
+            let key = app.browser.saved.tabs[left].key;
+            app.tab_sounds(key, true);
+            app.browser.muted.insert(key);
+            drop(app.browser_command(Command::Close(left)));
+            app.tab_sounds(key, true);
+            assert!(app.browser.audible.is_empty() && app.browser.muted.is_empty());
+        }
     }
 
     #[test]

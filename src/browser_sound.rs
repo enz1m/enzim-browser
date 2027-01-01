@@ -52,6 +52,14 @@ pub(crate) fn wave(beat: usize, reduced_motion: bool) -> [f32; 3] {
     }
 }
 
+impl Browser {
+    /// The tab keyed `key` closed: its sound and the choice to mute it go too.
+    pub(super) fn forget_sound(&mut self, key: u64) {
+        self.audible.remove(&key);
+        self.muted.remove(&key);
+    }
+}
+
 impl App {
     pub(crate) fn tab_sound(&self, key: u64) -> Option<Sound> {
         if self.browser.muted.contains(&key) {

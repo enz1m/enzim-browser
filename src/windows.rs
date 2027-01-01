@@ -545,6 +545,9 @@ impl Windows {
                         }
                     }
                     app.browser.save();
+                    for tab in &app.browser.saved.tabs {
+                        crate::page_ids::forget(tab.key);
+                    }
                     stopped = app.browser.downloads.archive();
                     stopped.retain(|download| download.stopped.is_some());
                     if let Some(shutdown) = app.browser.desktop_notifications.shutdown() {

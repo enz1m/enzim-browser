@@ -23,6 +23,17 @@ pub(crate) fn rename(old: u64, new: u64) {
     map.insert(new, page);
 }
 
+/// Drops the name of the tab keyed `key`, which has closed for good.
+pub(crate) fn forget(key: u64) {
+    if let Some(map) = RENAMED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+    {
+        map.remove(&key);
+    }
+}
+
 /// The page id of the tab keyed `key`.
 pub(crate) fn page_of(key: u64) -> u64 {
     RENAMED
