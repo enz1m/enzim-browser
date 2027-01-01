@@ -215,10 +215,15 @@ impl Windows {
                 agent::Agent::start()
             },
         };
+        let others = windows.restore_windows(id);
         windows.prune_local_copies_on_startup();
         (
             windows,
-            Task::batch([opened, task.map(move |message| Event::App(id, message))]),
+            Task::batch([
+                others,
+                opened,
+                task.map(move |message| Event::App(id, message)),
+            ]),
         )
     }
     fn boot_web_app(request: crate::web_apps::Request) -> (Self, Task<Event>) {
@@ -439,12 +444,14 @@ impl Windows {
                             self.preferences = preferences(&app.browser.saved);
                             self.apps.insert(id, app);
                             self.chooser = None;
+                            let others = self.restore_windows(id);
                             self.prune_local_copies_on_startup();
                             #[cfg(feature = "center")]
                             {
                                 self.agent = agent::Agent::start();
                             }
                             return Task::batch([
+                                others,
                                 task.map(move |message| Event::App(id, message)),
                                 window::scale_factor(id)
                                     .map(move |scale| Event::InitialScale(id, scale)),
@@ -510,10 +517,7 @@ impl Windows {
                 None => self.update(Event::Close(id)),
             },
             Event::Close(id) => {
-                let saved = self
-                    .apps
-                    .get(&id)
-                    .is_some_and(|app| !app.browser.private);
+                let saved = self.apps.get(&id).is_some_and(|app| !app.browser.private);
                 let mut retire = Task::none();
                 let mut downloads = Vec::new();
                 if let Some(mut app) = self.apps.remove(&id) {
@@ -539,6 +543,10 @@ impl Windows {
                         }
                     }
                     app.browser.save();
+                    crate::browser::web_apps_ui::window_closed(
+                        app.browser.session_window,
+                        self.normal_window().is_none(),
+                    );
                     for tab in &app.browser.saved.tabs {
                         crate::page_ids::forget(tab.key);
                     }
@@ -850,6 +858,7 @@ impl Windows {
         } else {
             Task::done(Message::BrowserGo)
         };
+        let tab_moved = moved.is_some();
         if let Some(moved) = moved {
             // The tab comes with its page: nothing is loaded for it.
             next.adopt_only_tab(moved);
@@ -892,6 +901,14 @@ impl Windows {
         self.apps.insert(new_id, next);
         for app in self.apps.values_mut() {
             app.allow_quiet = false;
+        }
+        if tab_moved {
+            // The saved session has the tab in one window only.
+            for window in [parent, new_id] {
+                if let Some(app) = self.apps.get_mut(&window) {
+                    app.browser.save();
+                }
+            }
         }
         Task::batch([
             opened,
@@ -1404,7 +1421,7 @@ mod tests {
         // Only a web app is left, and the session still has the tabs.
         let mut last = windows.apps.remove(&id_a).expect("window");
         last.browser.saved.tabs[0].url = "file:///run/flatpak/doc/d5/kept.pdf".into();
-        crate::browser::web_apps_ui::note_tabs(&last.browser.saved);
+        crate::browser::web_apps_ui::note_tabs(1, &last.browser.saved, Vec::new());
         assert!(
             windows
                 .collect_local_copy_urls()

@@ -175,7 +175,7 @@ pub(crate) fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
         .unwrap_or_else(|| folder.join(name))
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Archive {
     pub(crate) path: PathBuf,
     pub(crate) bytes: u64,
@@ -396,8 +396,7 @@ impl Store {
         for saved in downloads {
             let known = saved.stopped.is_none()
                 && self.entries.iter().any(|entry| {
-                    entry.model.phase == Phase::Complete
-                        && entry.path.as_ref() == Some(&saved.path)
+                    entry.model.phase == Phase::Complete && entry.path.as_ref() == Some(&saved.path)
                 });
             if !known {
                 self.restore(saved);

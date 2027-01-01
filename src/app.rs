@@ -149,10 +149,9 @@ impl App {
                 ]),
             );
         }
-        app.start(
-            &std::env::args().collect::<Vec<_>>(),
-            theme_task.map(Message::Theme),
-        )
+        let args = std::env::args().collect::<Vec<_>>();
+        app.claim_session(&args);
+        app.start(&args, theme_task.map(Message::Theme))
     }
 
     /// The saved session, for `args` or on its own.
@@ -166,7 +165,21 @@ impl App {
         app.browser_mode = true;
         app.address
             .clone_from(&app.browser.saved.tabs[app.browser.saved.active].url);
+        app.claim_session(args);
         app.start(args, theme_task.map(Message::Theme))
+    }
+
+    /// Makes this the first window of the saved session, whose tabs it loaded.
+    fn claim_session(&self, args: &[String]) {
+        if self.browser.private {
+            return;
+        }
+        crate::browser::web_apps_ui::claim_window(self.browser.session_window);
+        if self.browser.saved.startup != crate::startup::Mode::Restore
+            || args.iter().any(|arg| arg == "--new-window")
+        {
+            crate::browser::web_apps_ui::forget_waiting_windows();
+        }
     }
 
     fn start(self, args: &[String], theme_task: Task<Message>) -> (Self, Task<Message>) {

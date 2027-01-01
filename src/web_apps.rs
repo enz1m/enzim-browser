@@ -481,7 +481,13 @@ pub(crate) fn agreed(app: &WebApp, scope: &Scope, container: Option<&str>) -> St
 #[serde(default)]
 struct SavedSession {
     tabs: Vec<SavedTab>,
+    windows: Vec<SavedWindow>,
     containers: Vec<SavedContainer>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SavedWindow {
+    tabs: Vec<SavedTab>,
 }
 #[derive(Deserialize)]
 struct SavedTab {
@@ -531,6 +537,7 @@ fn question(id: &str) -> Result<serde_json::Value, String> {
     let tabs = session
         .tabs
         .iter()
+        .chain(session.windows.iter().flat_map(|window| &window.tabs))
         .filter_map(|tab| tab.container)
         .collect();
     let scope = scope(app, &apps, &tabs);

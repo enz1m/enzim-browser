@@ -494,11 +494,25 @@ pub(crate) enum TabStripEntry {
     Tab(u64),
     Group(usize),
 }
+/// The tabs of one normal window.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SavedWindow {
+    pub(crate) tabs: Vec<TabInfo>,
+    pub(crate) active: usize,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) tab_order: Vec<TabStripEntry>,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) delegated_tabs: std::collections::BTreeSet<u64>,
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Saved {
     pub(crate) tabs: Vec<TabInfo>,
     pub(crate) active: usize,
+    /// The normal windows after the first, whose tabs are in the fields here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) windows: Vec<SavedWindow>,
     pub(crate) layout: Layout,
     pub(crate) right: bool,
     pub(crate) bookmarks: Vec<TabInfo>,
@@ -566,6 +580,7 @@ impl Default for Saved {
         Self {
             tabs: Vec::new(),
             active: 0,
+            windows: Vec::new(),
             layout: Layout::default(),
             right: false,
             bookmarks: Vec::new(),
@@ -609,6 +624,8 @@ pub(crate) struct Browser {
     pub(crate) web_app: Option<Box<web_apps_ui::AppWindow>>,
     /// A window without a tab strip: it saves the last normal window's tabs.
     pub(crate) borrows_session: bool,
+    /// Names this window among the normal ones of the session.
+    pub(crate) session_window: u64,
     launcher_available: bool,
     pub(crate) web_app_install: Option<web_apps_ui::Install>,
     pub(crate) web_app_removal: Option<web_apps_ui::Removal>,
@@ -797,7 +814,24 @@ impl Saved {
         }
     }
 }
+fn addresses(tabs: &[TabInfo]) -> std::collections::HashMap<u64, String> {
+    tabs.iter()
+        .filter(|tab| !tab.url.is_empty())
+        .map(|tab| (tab.key, tab.url.clone()))
+        .collect()
+}
 impl Browser {
+    /// Shows the tabs of another window of the saved session.
+    pub(crate) fn restore_window(&mut self, window: SavedWindow) {
+        self.saved.tabs = window.tabs;
+        self.saved.groups = window.groups;
+        self.saved.tab_order = window.tab_order;
+        self.saved.delegated_tabs = window.delegated_tabs;
+        self.saved.active = window.active.min(self.saved.tabs.len().saturating_sub(1));
+        self.library = self.saved.migrate_library_tabs();
+        self.sleeping = self.saved.tabs.iter().map(|_| None).collect();
+        self.restored_addresses = addresses(&self.saved.tabs);
+    }
     pub(crate) fn load() -> Self {
         Self::load_with_privacy(
             crate::sign_in_window::address().is_some()
@@ -822,6 +856,17 @@ impl Browser {
         if !private && !cfg!(test) {
             web_apps_ui::note_first_tabs(&saved);
         }
+        NEXT_TAB_KEY.fetch_max(
+            std::iter::once(&saved.tabs)
+                .chain(saved.windows.iter().map(|window| &window.tabs))
+                .flatten()
+                .map(|tab| tab.key)
+                .max()
+                .unwrap_or(0)
+                + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        saved.windows.clear();
         crate::startup::apply(&mut saved, private);
         saved.assistant.migrate();
         crate::webview_native::set_memory_mode(saved.memory_mode);
@@ -852,10 +897,6 @@ impl Browser {
         }
         saved.active = saved.active.min(saved.tabs.len() - 1);
         let library = saved.migrate_library_tabs();
-        NEXT_TAB_KEY.fetch_max(
-            saved.tabs.iter().map(|t| t.key).max().unwrap_or(0) + 1,
-            std::sync::atomic::Ordering::Relaxed,
-        );
         let sleeping = (0..saved.tabs.len()).map(|_| None).collect();
         let history_path = state_path().with_file_name("history.sqlite");
         let mut history_store = crate::history::Store::open(if private || cfg!(test) {
@@ -882,15 +923,11 @@ impl Browser {
         if first_window {
             downloads.save_unsaved(&crate::downloads::incoming());
         }
-        let restored_addresses = saved
-            .tabs
-            .iter()
-            .filter(|tab| !tab.url.is_empty())
-            .map(|tab| (tab.key, tab.url.clone()))
-            .collect();
+        let restored_addresses = addresses(&saved.tabs);
         Self {
             web_app: None,
             borrows_session: false,
+            session_window: next_tab_key(),
             launcher_available: false,
             web_app_install: None,
             web_app_removal: None,
@@ -1059,10 +1096,8 @@ impl Browser {
         }
         self.save_web_app_permissions();
         let mut snapshot = self.session_snapshot();
-        if self.borrows_session {
-            web_apps_ui::restore_tabs(&mut snapshot);
-        } else {
-            web_apps_ui::note_tabs(&snapshot);
+        if !self.borrows_session {
+            web_apps_ui::note_tabs(self.session_window, &snapshot, self.downloads.own_archive());
             crate::web_apps::share_containers(
                 &snapshot
                     .tabs
@@ -1072,6 +1107,7 @@ impl Browser {
                 None,
             );
         }
+        web_apps_ui::restore_tabs(&mut snapshot);
         if let Err(error) = crate::browser_profile::session().save(&state_path(), snapshot) {
             self.session_save_error(&error.to_string());
         }
@@ -1083,6 +1119,7 @@ impl Browser {
         let mut saved = Saved {
             tabs: source.tabs.clone(),
             active: source.active,
+            windows: Vec::new(),
             layout: source.layout,
             right: source.right,
             bookmarks: source.bookmarks.clone(),

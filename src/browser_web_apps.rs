@@ -76,15 +76,19 @@ pub(crate) struct AppWindow {
     shared_extensions: crate::extensions::Registry,
 }
 
-/// The tabs of the last normal window. Windows without a tab strip save the
-/// session too, and must leave these as they are.
-#[derive(Clone, Default)]
+/// The normal windows of the session. Every window saves the whole session
+/// from here, and those without a tab strip leave these tabs as they are.
+#[derive(Default)]
 struct KeptTabs {
-    tabs: Vec<TabInfo>,
-    active: usize,
-    groups: Vec<Group>,
-    tab_order: Vec<TabStripEntry>,
-    delegated_tabs: std::collections::BTreeSet<u64>,
+    windows: Vec<KeptWindow>,
+    downloads: Vec<crate::downloads::Archive>,
+}
+#[derive(Clone)]
+struct KeptWindow {
+    /// The window that shows the tabs; `None` when they wait to be opened.
+    shown: Option<u64>,
+    saved: SavedWindow,
+    /// What only this window has downloaded.
     downloads: Vec<crate::downloads::Archive>,
 }
 static KEPT: std::sync::Mutex<Option<KeptTabs>> = std::sync::Mutex::new(None);
@@ -94,32 +98,135 @@ fn kept() -> std::sync::MutexGuard<'static, Option<KeptTabs>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Notes the tabs read from disk, unless a normal window already did.
-pub(super) fn note_first_tabs(saved: &Saved) {
-    if kept().is_none() {
-        note_tabs(saved);
-    }
-}
-
-pub(crate) fn note_tabs(saved: &Saved) {
-    *kept() = Some(KeptTabs {
+fn window_of(saved: &Saved) -> SavedWindow {
+    SavedWindow {
         tabs: saved.tabs.clone(),
         active: saved.active,
         groups: saved.groups.clone(),
         tab_order: saved.tab_order.clone(),
         delegated_tabs: saved.delegated_tabs.clone(),
-        downloads: saved.downloads.clone(),
-    });
+    }
+}
+
+/// Leaves out windows with nothing but new tabs, unless there is no other.
+fn worth_keeping(windows: &mut Vec<KeptWindow>) {
+    let blank = |window: &KeptWindow| window.saved.tabs.iter().all(|tab| tab.url.is_empty());
+    if windows.iter().all(blank) {
+        windows.truncate(1);
+    } else {
+        windows.retain(|window| !blank(window));
+    }
+}
+
+impl KeptTabs {
+    fn read(saved: &Saved) -> Self {
+        Self {
+            windows: std::iter::once(window_of(saved))
+                .chain(saved.windows.iter().cloned())
+                .map(|saved| KeptWindow {
+                    shown: None,
+                    saved,
+                    downloads: Vec::new(),
+                })
+                .collect(),
+            downloads: saved.downloads.clone(),
+        }
+    }
+
+    fn note(&mut self, window: u64, saved: &Saved, downloads: Vec<crate::downloads::Archive>) {
+        self.downloads.clone_from(&saved.downloads);
+        let next = KeptWindow {
+            shown: Some(window),
+            saved: window_of(saved),
+            downloads,
+        };
+        match self.windows.iter_mut().find(|w| w.shown == Some(window)) {
+            Some(known) => *known = next,
+            None => self.windows.push(next),
+        }
+    }
+
+    fn write(&self, saved: &mut Saved) {
+        let mut windows = self.windows.clone();
+        worth_keeping(&mut windows);
+        let mut windows = windows.into_iter().map(|window| window.saved);
+        let first = windows.next().unwrap_or_default();
+        saved.windows = windows.collect();
+        saved.tabs = first.tabs;
+        saved.active = first.active;
+        saved.groups = first.groups;
+        saved.tab_order = first.tab_order;
+        saved.delegated_tabs = first.delegated_tabs;
+        saved.downloads.clone_from(&self.downloads);
+        for download in self.windows.iter().flat_map(|window| &window.downloads) {
+            if !saved.downloads.contains(download) {
+                saved.downloads.push(download.clone());
+            }
+        }
+    }
+
+    /// Gives the next tabs that wait to be opened to `window`.
+    fn claim(&mut self, window: u64) -> Option<SavedWindow> {
+        if self.windows.iter().all(|window| window.shown.is_none()) {
+            worth_keeping(&mut self.windows);
+        }
+        let waiting = self.windows.iter_mut().find(|w| w.shown.is_none())?;
+        waiting.shown = Some(window);
+        Some(waiting.saved.clone())
+    }
+
+    /// The last normal window stays, to open again with the browser.
+    fn closed(&mut self, window: u64, last: bool) {
+        if last {
+            for kept in &mut self.windows {
+                if kept.shown == Some(window) {
+                    kept.shown = None;
+                    kept.downloads.clear();
+                }
+            }
+        } else {
+            self.windows.retain(|kept| kept.shown != Some(window));
+        }
+    }
+}
+
+/// Notes the tabs read from disk, unless a normal window already did.
+pub(super) fn note_first_tabs(saved: &Saved) {
+    kept().get_or_insert_with(|| KeptTabs::read(saved));
+}
+
+pub(crate) fn note_tabs(window: u64, saved: &Saved, downloads: Vec<crate::downloads::Archive>) {
+    kept()
+        .get_or_insert_with(KeptTabs::default)
+        .note(window, saved, downloads);
 }
 
 pub(super) fn restore_tabs(saved: &mut Saved) {
-    let tabs = kept().clone().unwrap_or_default();
-    saved.tabs = tabs.tabs;
-    saved.active = tabs.active;
-    saved.groups = tabs.groups;
-    saved.tab_order = tabs.tab_order;
-    saved.delegated_tabs = tabs.delegated_tabs;
-    saved.downloads = tabs.downloads;
+    kept().get_or_insert_with(KeptTabs::default).write(saved);
+}
+
+/// The next window of the saved session that is not open, now shown by `window`.
+pub(crate) fn claim_window(window: u64) -> Option<SavedWindow> {
+    kept().as_mut()?.claim(window)
+}
+
+pub(crate) fn windows_waiting() -> bool {
+    kept()
+        .iter()
+        .any(|kept| kept.windows.iter().any(|window| window.shown.is_none()))
+}
+
+/// Gives up the windows of the saved session that were not opened.
+pub(crate) fn forget_waiting_windows() {
+    if let Some(kept) = kept().as_mut() {
+        kept.windows.retain(|window| window.shown.is_some());
+    }
+}
+
+pub(crate) fn window_closed(window: u64, last: bool) {
+    if let Some(kept) = kept().as_mut() {
+        kept.closed(window, last);
+    }
 }
 
 /// Lists downloads of an app's window with those of the last normal window.
@@ -130,19 +237,21 @@ pub(crate) fn keep_downloads(downloads: Vec<crate::downloads::Archive>) {
         .extend(downloads);
 }
 
-/// The containers the tabs of the last normal window are in.
+/// The containers the tabs of the session are in.
 pub(crate) fn kept_containers() -> std::collections::BTreeSet<u64> {
     kept()
         .iter()
-        .flat_map(|kept| kept.tabs.iter().filter_map(|tab| tab.container))
+        .flat_map(|kept| &kept.windows)
+        .flat_map(|window| window.saved.tabs.iter().filter_map(|tab| tab.container))
         .collect()
 }
 
-/// The local files the tabs of the last normal window may need again.
+/// The local files the tabs of the session may need again.
 pub(crate) fn kept_local_copy_urls() -> Vec<String> {
     kept()
         .iter()
-        .flat_map(|kept| kept.tabs.iter().flat_map(TabInfo::local_copy_urls))
+        .flat_map(|kept| &kept.windows)
+        .flat_map(|window| window.saved.tabs.iter().flat_map(TabInfo::local_copy_urls))
         .cloned()
         .collect()
 }
@@ -1354,6 +1463,33 @@ impl AppWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_normal_window_comes_back_from_one_session_file() {
+        let window = |url: &str| {
+            let mut saved = browser_tests::app().browser.saved;
+            saved.tabs[0].url = url.into();
+            saved
+        };
+        let mut old = serde_json::to_value(window("https://one.example/")).expect("session");
+        old.as_object_mut().expect("object").remove("windows");
+        let mut kept = KeptTabs::read(&serde_json::from_value(old).expect("old session"));
+        assert!(kept.claim(1).is_some() && kept.claim(2).is_none());
+        kept.note(2, &window(""), Vec::new());
+        kept.note(3, &window("https://two.example/"), Vec::new());
+        kept.note(4, &window("https://closed.example/"), Vec::new());
+        kept.closed(4, false);
+
+        let mut saved = window("https://saving.example/");
+        kept.write(&mut saved);
+        let bytes = serde_json::to_vec(&saved).expect("session");
+        let mut kept = KeptTabs::read(&serde_json::from_slice(&bytes).expect("new session"));
+        let urls: Vec<_> = (1..)
+            .map_while(|shown| kept.claim(shown))
+            .map(|window| window.tabs[0].url.clone())
+            .collect();
+        assert_eq!(urls, ["https://one.example/", "https://two.example/"]);
+    }
 
     #[test]
     fn unavailable_launcher_hides_install_and_refusal_keeps_the_question() {
