@@ -136,3 +136,7 @@ and native dependencies have separate [third-party notices](THIRD_PARTY.md).
 ## Passwords integration
 
 See [shared website logins](SHARED-WEBSITE-LOGINS.md) for fresh defaults, existing System keyring copies, privacy, and manual desktop acceptance.
+
+## Community
+
+Questions, ideas or something to show? Join the [enzimOS forum](https://forum.enzim.dev).
