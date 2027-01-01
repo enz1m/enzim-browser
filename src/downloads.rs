@@ -105,6 +105,11 @@ pub(crate) fn lasting(folder: &std::path::Path, confined: bool) -> bool {
 
 /// The private folder the engine writes downloads into. A download leaves it
 /// for the downloads folder once whole; a PDF shown in a tab never does.
+#[cfg(test)]
+pub(crate) fn incoming() -> PathBuf {
+    crate::browser::state_path().with_file_name("incoming-downloads")
+}
+#[cfg(not(test))]
 pub(crate) fn incoming() -> PathBuf {
     crate::browser_profile::paths()
         .cache
@@ -132,11 +137,13 @@ fn unsaved(archive: &[Archive], incoming: &std::path::Path) -> Vec<PathBuf> {
 /// Creates the incoming folder for the owner alone. What an earlier run left
 /// there is removed once: shown PDFs and downloads cut short, which may be a
 /// private window's, are not kept. A listed download that could not be saved
-/// may be the only copy, so it stays.
+/// may be the only copy, so it stays. While the list is unknown, all do.
 pub(crate) fn prepare_incoming(folder: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     static EMPTIED: std::sync::Once = std::sync::Once::new();
-    EMPTIED.call_once(|| empty_incoming(folder, UNSAVED.get().map_or(&[], Vec::as_slice)));
+    if let Some(unsaved) = UNSAVED.get() {
+        EMPTIED.call_once(|| empty_incoming(folder, unsaved));
+    }
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -175,6 +182,11 @@ pub(crate) fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
         .unwrap_or_else(|| folder.join(name))
 }
 
+/// Whether `path` is there, or cannot be checked.
+fn may_exist(path: &std::path::Path) -> bool {
+    path.try_exists().unwrap_or(true)
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Archive {
     pub(crate) path: PathBuf,
@@ -185,6 +197,26 @@ pub(crate) struct Archive {
     /// Where to fetch a download from that was stopped before it was whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stopped: Option<String>,
+    /// The address of the listed stopped download this one is another try of.
+    #[serde(skip)]
+    pub(crate) retries: Option<String>,
+}
+impl Archive {
+    /// Whether this is a later state of `listed`: another try of it, or the
+    /// same file after it was moved.
+    pub(crate) fn supersedes(&self, listed: &Self) -> bool {
+        let retried = self.retries.is_some() && self.retries == listed.stopped;
+        let moved = || {
+            self.stopped.is_none()
+                && listed.stopped.is_none()
+                && self.source == listed.source
+                && self.bytes == listed.bytes
+                && self.path != listed.path
+                && !may_exist(&listed.path)
+                && may_exist(&self.path)
+        };
+        self.date == listed.date && (retried || moved())
+    }
 }
 /// Where a download is kept once it is whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -227,7 +259,8 @@ pub(crate) struct Entry {
     pub(crate) open_when_finished: bool,
     auto_opened: bool,
     /// It came with the saved list, which the other windows loaded too.
-    listed: bool,
+    pub(crate) listed: bool,
+    retries: Option<String>,
     pub(crate) control: u64,
     pub(crate) retrying: bool,
     pub(crate) partial: Option<enzui_webkit::page::PartialDownload>,
@@ -277,6 +310,25 @@ pub(crate) fn validator(
         })
 }
 impl Entry {
+    fn archive(&self) -> Option<Archive> {
+        let complete = self.model.phase == Phase::Complete;
+        let stopped = self.active() || self.owner.is_none();
+        if !(complete || stopped && self.network_source()) {
+            return None;
+        }
+        Some(Archive {
+            path: if complete {
+                self.path.clone()?
+            } else {
+                self.name.clone().into()
+            },
+            bytes: self.model.received,
+            source: self.source.clone(),
+            date: self.date,
+            stopped: (!complete).then(|| self.url.clone()),
+            retries: self.retries.clone(),
+        })
+    }
     /// Whether its whole file waits in the `incoming` folder for a place.
     fn unsaved_in(&self, incoming: &std::path::Path) -> bool {
         self.model.phase == Phase::Complete
@@ -284,7 +336,7 @@ impl Entry {
             && self
                 .path
                 .as_deref()
-                .is_some_and(|path| path.parent() == Some(incoming) && path.is_file())
+                .is_some_and(|path| path.parent() == Some(incoming) && may_exist(path))
     }
     pub(crate) fn can_run_code(&self) -> bool {
         self.runnable_name() || self.runnable_file()
@@ -371,17 +423,15 @@ impl Store {
             .collect()
     }
     pub(crate) fn from_archive(archive: &[Archive]) -> Self {
-        Self::from_archive_with(archive, &incoming())
-    }
-    fn from_archive_with(archive: &[Archive], incoming: &std::path::Path) -> Self {
+        let incoming = incoming();
         let mut store = Self::default();
         let old = archive.len().saturating_sub(100);
         for (index, saved) in archive.iter().enumerate() {
             // A file that never reached its place is only found through the list.
             if index >= old
                 || saved.stopped.is_none()
-                    && saved.path.parent() == Some(incoming)
-                    && saved.path.is_file()
+                    && saved.path.parent() == Some(incoming.as_path())
+                    && may_exist(&saved.path)
             {
                 store.restore(saved);
                 if let Some(entry) = store.entries.last_mut() {
@@ -394,9 +444,18 @@ impl Store {
     /// Takes over the downloads of a window that closes.
     pub(crate) fn adopt(&mut self, downloads: &[Archive]) {
         for saved in downloads {
+            self.entries.retain(|entry| {
+                !(entry.listed
+                    && entry.model.phase == Phase::Cancelled
+                    && saved.retries.as_ref() == Some(&entry.url)
+                    && saved.date == entry.date
+                    || entry.archive().is_some_and(|old| saved.supersedes(&old)))
+            });
             let known = saved.stopped.is_none()
                 && self.entries.iter().any(|entry| {
-                    entry.model.phase == Phase::Complete && entry.path.as_ref() == Some(&saved.path)
+                    entry.model.phase == Phase::Complete
+                        && (entry.path.as_ref() == Some(&saved.path)
+                            || entry.archive().is_some_and(|own| own.supersedes(saved)))
                 });
             if !known {
                 self.restore(saved);
@@ -426,6 +485,7 @@ impl Store {
         }
         if let Some(entry) = self.entries.last_mut() {
             entry.date = saved.date;
+            entry.retries.clone_from(&saved.retries);
         }
     }
     /// The downloads that closing the window would cut short.
@@ -446,24 +506,7 @@ impl Store {
         self.entries
             .iter()
             .filter(|e| !e.viewed && keep(e))
-            .filter_map(|e| {
-                let complete = e.model.phase == Phase::Complete;
-                let stopped = e.active() || e.owner.is_none();
-                if !(complete || stopped && e.network_source()) {
-                    return None;
-                }
-                Some(Archive {
-                    path: if complete {
-                        e.path.clone()?
-                    } else {
-                        e.name.clone().into()
-                    },
-                    bytes: e.model.received,
-                    source: e.source.clone(),
-                    date: e.date,
-                    stopped: (!complete).then(|| e.url.clone()),
-                })
-            })
+            .filter_map(Entry::archive)
             .collect()
     }
     pub(crate) fn completed(&mut self, path: PathBuf, bytes: u64, source: String) {
@@ -504,6 +547,7 @@ impl Store {
             open_when_finished: false,
             auto_opened: false,
             listed: false,
+            retries: None,
             control: 0,
             retrying: false,
             partial: None,
@@ -647,6 +691,10 @@ impl Store {
                     },
                     None => self.fresh(Some(owner), url.as_str().into()),
                 };
+                if std::mem::take(&mut entry.listed) {
+                    // The list the other windows loaded still has it as stopped.
+                    entry.retries = Some(entry.url.clone());
+                }
                 entry.requested |= self.claim_saving(url.as_str());
                 entry.native = Some(*id);
                 entry.model.phase = Phase::Queued;
@@ -1037,26 +1085,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_without_a_place_stays_listed_when_its_window_closes() {
-        let incoming = std::env::temp_dir().join(format!("enzim-incoming-{}", std::process::id()));
+    fn a_file_without_a_place_outlasts_a_full_list() {
+        let incoming = incoming();
         std::fs::create_dir_all(&incoming).expect("incoming folder");
         let only_copy = incoming.join("only-copy.zip");
         std::fs::write(&only_copy, b"whole").expect("file");
         let mut closing = Store::default();
         closing.completed(only_copy.clone(), 5, "example.com".into());
-        for index in 0..150 {
+        for index in 0..250 {
             closing.completed(format!("/downloads/{index}").into(), 5, String::new());
         }
         let mut open = Store::default();
         for _ in 0..2 {
             open.adopt(&closing.own_archive());
         }
-        assert_eq!(open.entries.len(), 151);
-        let restarted = Store::from_archive_with(&open.archive(), &incoming);
+        assert_eq!(open.entries.len(), 200);
+        let restarted = Store::from_archive(&open.archive());
         assert_eq!(restarted.entries.len(), 101);
         assert_eq!(restarted.entries[0].path, Some(only_copy));
-        assert!(restarted.own_archive().is_empty());
         std::fs::remove_dir_all(&incoming).expect("cleanup");
+    }
+
+    #[test]
+    fn a_moved_download_keeps_its_new_place_when_either_window_closes() {
+        let folder = tempfile::tempdir().expect("folder");
+        let (old, new) = (
+            folder.path().join("disc.iso"),
+            folder.path().join("new.iso"),
+        );
+        let mut before = Store::default();
+        before.completed(old, 5, "example.com".into());
+        let mut moved = Store::from_archive(&before.archive());
+        moved.entries[0].path = Some(new.clone());
+        std::fs::write(&new, b"whole").expect("file");
+
+        let mut open = Store::from_archive(&before.archive());
+        open.adopt(&moved.archive());
+        moved.adopt(&before.archive());
+        for store in [open, moved] {
+            let paths: Vec<_> = store.archive().into_iter().map(|d| d.path).collect();
+            assert_eq!(paths, std::slice::from_ref(&new));
+        }
     }
 
     #[test]

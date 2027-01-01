@@ -273,7 +273,9 @@ pub(crate) fn keep_with_budget(
             }
         }
     }
-    if current_total.saturating_add(source_len) > max_total_bytes {
+    if current_total.saturating_add(source_len) > max_total_bytes
+        && !crate::browser_profile::session().held()
+    {
         evictable.sort_by_key(|(_, _, mtime)| *mtime);
         for (evict_path, bytes, _) in evictable {
             if current_total.saturating_add(source_len) <= max_total_bytes {

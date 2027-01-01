@@ -65,11 +65,13 @@ impl Windows {
             .values()
             .filter(|app| !app.browser.private)
             .flat_map(|app| app.browser.local_copy_urls())
-            .chain(crate::browser::web_apps_ui::kept_local_copy_urls())
             .collect()
     }
 
     fn prune_local_copies_on_startup(&mut self) {
+        if crate::browser_profile::session().held() {
+            return;
+        }
         self.local_copy_urls = self.collect_local_copy_urls();
         #[cfg(not(test))]
         if self.apps.values().any(|app| !app.browser.private) {
@@ -81,7 +83,9 @@ impl Windows {
     }
 
     fn sync_local_copies(&mut self) {
-        if !self.apps.values().any(|app| !app.browser.private) {
+        if crate::browser_profile::session().held()
+            || !self.apps.values().any(|app| !app.browser.private)
+        {
             return;
         }
         for app in self.apps.values_mut().filter(|app| !app.browser.private) {
@@ -215,15 +219,11 @@ impl Windows {
                 agent::Agent::start()
             },
         };
-        let others = windows.restore_windows(id);
+        let opened = windows.restore_windows(id, opened);
         windows.prune_local_copies_on_startup();
         (
             windows,
-            Task::batch([
-                others,
-                opened,
-                task.map(move |message| Event::App(id, message)),
-            ]),
+            Task::batch([opened, task.map(move |message| Event::App(id, message))]),
         )
     }
     fn boot_web_app(request: crate::web_apps::Request) -> (Self, Task<Event>) {
@@ -444,7 +444,7 @@ impl Windows {
                             self.preferences = preferences(&app.browser.saved);
                             self.apps.insert(id, app);
                             self.chooser = None;
-                            let others = self.restore_windows(id);
+                            let others = self.restore_windows(id, Task::none());
                             self.prune_local_copies_on_startup();
                             #[cfg(feature = "center")]
                             {
@@ -542,11 +542,14 @@ impl Windows {
                             ));
                         }
                     }
-                    app.browser.save();
-                    crate::browser::web_apps_ui::window_closed(
-                        app.browser.session_window,
-                        self.normal_window().is_none(),
-                    );
+                    let snapshot = app.browser.note_session();
+                    let last = self.normal_window().is_none();
+                    crate::browser::web_apps_ui::window_closed(app.browser.session_window, last);
+                    // Otherwise a remaining normal window saves, once it has
+                    // the downloads of this one.
+                    if last && let Some(snapshot) = snapshot {
+                        app.browser.publish_session(snapshot);
+                    }
                     for tab in &app.browser.saved.tabs {
                         crate::page_ids::forget(tab.key);
                     }
@@ -858,7 +861,6 @@ impl Windows {
         } else {
             Task::done(Message::BrowserGo)
         };
-        let tab_moved = moved.is_some();
         if let Some(moved) = moved {
             // The tab comes with its page: nothing is loaded for it.
             next.adopt_only_tab(moved);
@@ -902,14 +904,26 @@ impl Windows {
         for app in self.apps.values_mut() {
             app.allow_quiet = false;
         }
-        if tab_moved {
-            // The saved session has the tab in one window only.
-            for window in [parent, new_id] {
-                if let Some(app) = self.apps.get_mut(&window) {
-                    app.browser.save();
-                }
+        if let Some(source) = self.apps.get_mut(&parent)
+            && std::mem::take(&mut source.browser.tab_leaving)
+        {
+            source.browser.note_session();
+            if let Some(app) = self.apps.get_mut(&new_id) {
+                app.browser.save();
             }
         }
+        let opened = match self.apps.get(&new_id) {
+            Some(app) if !private && !app.popup_window => {
+                crate::browser::web_apps_ui::forget_closed_window();
+                if app.browser.saved.startup == crate::startup::Mode::Restore {
+                    self.restore_windows(new_id, opened)
+                } else {
+                    crate::browser::web_apps_ui::forget_waiting_windows();
+                    opened
+                }
+            }
+            _ => opened,
+        };
         Task::batch([
             opened,
             theme_task.map(move |event| Event::App(new_id, Message::Theme(event))),
@@ -1365,6 +1379,21 @@ mod tests {
         assert!(windows.apps[&private].browser.saved.bookmarks.is_empty());
         drop(windows);
         std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn an_empty_saved_window_opens_with_a_tab_or_not_at_all() {
+        use crate::browser::web_apps_ui;
+        let (mut windows, private, other) = windows();
+        windows.apps.remove(&other);
+        windows.apps.get_mut(&private).unwrap().browser.private = true;
+        web_apps_ui::add_waiting(&Default::default());
+        let _ = windows.open_window(private, false, None, None, None, None);
+        assert_eq!(windows.apps.len(), 2);
+
+        let mut app = crate::browser::browser_tests::app();
+        app.browser.restore_window(Default::default());
+        assert_eq!(app.browser.saved.tabs.len(), 1);
     }
 
     #[test]

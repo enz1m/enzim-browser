@@ -712,6 +712,14 @@ impl App {
         let mut content = column![]
             .spacing(if compact { 14 } else { 24 })
             .width(width);
+        if self.browser.tabs_left_unloaded() {
+            content = content.push(
+                enzui_widgets::banner::enz_banner("Your tabs are not loaded")
+                    .body("The Browser stopped while it was opening them. Select a tab to load it.")
+                    .dismissible(false)
+                    .into_element(),
+            );
+        }
         if !compact {
             let mark = if self.browser.private {
                 enzui_widgets::icon::enz_icon("venetian-mask")

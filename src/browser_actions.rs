@@ -455,14 +455,15 @@ impl App {
                 if self.browser.saved.tabs.len() < 2 || tab.pinned {
                     return Task::none();
                 }
-                let url = tab.url.clone();
+                let (url, container) = (tab.url.clone(), tab.container);
+                self.browser.tab_leaving = true;
                 // With its page as it is where it has one; otherwise its
                 // address is opened there.
                 if let Some(moved) = self.detach_tab(index) {
                     self.moved_out = Some(moved);
                     return Task::none();
                 }
-                self.new_window = Some((self.browser.private, Some(url), None));
+                self.new_window = Some((self.browser.private, Some(url), container));
                 return self.browser_command(Command::Close(index));
             }
             OpenWindow(url, private) => {

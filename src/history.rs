@@ -205,6 +205,9 @@ impl Store {
     }
     pub(crate) fn migrate(&mut self, legacy: &[Visit]) -> Result<(), String> {
         let db = self.db.as_mut().map_err(|e| e.clone())?;
+        if legacy.is_empty() {
+            return Ok(());
+        }
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;

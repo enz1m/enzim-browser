@@ -85,27 +85,31 @@ impl Windows {
         }
         let (id, opened) = super::open_first(&app);
         self.insert(id, app);
-        let others = self.restore_windows(id);
+        let opened = self.restore_windows(id, opened);
         (
             id,
-            Task::batch([
-                others,
-                opened,
-                task.map(move |message| Event::App(id, message)),
-            ]),
+            Task::batch([opened, task.map(move |message| Event::App(id, message))]),
         )
     }
 
-    /// Opens the other windows of the saved session, next to its first one.
-    pub(super) fn restore_windows(&mut self, first: window::Id) -> Task<Event> {
+    /// Opens the other windows of the saved session, and then, in front of
+    /// them, the `first` one with `opened`.
+    pub(super) fn restore_windows(
+        &mut self,
+        first: window::Id,
+        opened: Task<Event>,
+    ) -> Task<Event> {
         let Some(source) = self.apps.get(&first) else {
-            return Task::none();
+            return opened;
         };
         if source.browser.private || source.welcome.is_some() {
-            return Task::none();
+            return opened;
         }
         let preferences = source.browser.shared_saved().into_owned();
         let routes = source.browser.container_routes.clone();
+        web_apps_ui::forget_blank_windows();
+        let wait = web_apps_ui::windows_waiting() && crate::startup::interrupted();
+        let mut windows = Vec::new();
         let mut tasks = Vec::new();
         while web_apps_ui::windows_waiting() {
             let (theme, theme_task) = enzui_core::theme_file::integration::ThemeIntegration::boot();
@@ -121,17 +125,21 @@ impl Windows {
             copy_preferences(&preferences, &mut app.browser.saved);
             app.browser.container_routes.clone_from(&routes);
             app.browser.restore_window(window);
+            if wait {
+                app.browser.leave_tabs_unloaded();
+            }
             app.address
                 .clone_from(&app.browser.saved.tabs[app.browser.saved.active].url);
             let navigation = app.launch_navigation();
-            let (id, opened) = super::open();
+            let (id, window) = super::open();
             self.insert(id, app);
+            windows.push(window);
             tasks.extend([
-                opened,
                 theme_task.map(move |event| Event::App(id, Message::Theme(event))),
                 navigation.map(move |message| Event::App(id, message)),
             ]);
         }
+        tasks.push(Task::batch(windows).chain(opened));
         Task::batch(tasks)
     }
 

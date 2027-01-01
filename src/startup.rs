@@ -20,6 +20,43 @@ pub(crate) enum Mode {
     Page,
 }
 
+static INTERRUPTED: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+
+fn restore_mark() -> std::path::PathBuf {
+    crate::browser_profile::paths().data.join("restoring-tabs")
+}
+
+/// Marks that the session's tabs are being opened. Returns whether the last
+/// start ended while it did that, which one of the pages may have caused.
+pub(crate) fn interrupted() -> bool {
+    use std::io::ErrorKind::AlreadyExists;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if cfg!(test) {
+        return false;
+    }
+    INTERRUPTED
+        .get_or_init(|| {
+            let interrupted = std::fs::File::create_new(restore_mark())
+                .is_err_and(|error| error.kind() == AlreadyExists);
+            let _ = std::thread::Builder::new()
+                .name("browser-restore-mark".into())
+                .spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    restored();
+                });
+            AtomicBool::new(interrupted)
+        })
+        .load(Ordering::Relaxed)
+}
+
+/// The tabs are open, or the Browser closes in order.
+pub(crate) fn restored() {
+    if let Some(interrupted) = INTERRUPTED.get() {
+        interrupted.store(false, std::sync::atomic::Ordering::Relaxed);
+        let _ = std::fs::remove_file(restore_mark());
+    }
+}
+
 pub(crate) fn apply(saved: &mut Saved, private: bool) {
     if private || saved.startup == Mode::Restore {
         return;

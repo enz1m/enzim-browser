@@ -465,6 +465,19 @@ pub(crate) struct TabInfo {
     pub(crate) local_documents: Vec<String>,
 }
 impl TabInfo {
+    fn blank() -> Self {
+        Self {
+            local_documents: Vec::new(),
+            key: next_tab_key(),
+            favicon: None,
+            page_copy: None,
+            url: String::new(),
+            title: "New tab".into(),
+            pinned: false,
+            group: None,
+            container: None,
+        }
+    }
     fn note_local_document(&mut self) {
         if self.url.starts_with("file:")
             && !self.local_documents.contains(&self.url)
@@ -784,6 +797,11 @@ pub(crate) struct Browser {
     pub(crate) find_index: Option<u32>,
     pub(crate) find_status: String,
     pub(crate) chrome_revision: u64,
+    /// A tab is on its way out to a new window; the session is saved once
+    /// both windows are right.
+    pub(crate) tab_leaving: bool,
+    /// The new tab shown in place of tabs that an interrupted start left unloaded.
+    left_unloaded: Option<u64>,
 }
 #[cfg(test)]
 pub(crate) fn state_path() -> std::path::PathBuf {
@@ -805,6 +823,17 @@ impl Saved {
         saved.first_run(false);
         saved
     }
+    /// Hands visits kept in the session to the database and reads the latest
+    /// from there. Without a database they stay in the session.
+    fn open_history(&mut self, store: &mut crate::history::Store) -> Result<(), String> {
+        self.history.append(&mut self.unmigrated_history);
+        store
+            .migrate(&self.history)
+            .inspect_err(|_| self.unmigrated_history.clone_from(&self.history))?;
+        let _ = store.expire(chrono::Utc::now().timestamp_millis());
+        self.history = store.query("", 0).unwrap_or_default();
+        Ok(())
+    }
     /// Tells a new profile, which gets Welcome and starts without the
     /// Assistant, from one whose settings were saved before Welcome existed.
     pub(crate) fn first_run(&mut self, exists: bool) {
@@ -824,13 +853,37 @@ impl Browser {
     /// Shows the tabs of another window of the saved session.
     pub(crate) fn restore_window(&mut self, window: SavedWindow) {
         self.saved.tabs = window.tabs;
+        if self.saved.tabs.is_empty() {
+            self.saved.tabs.push(TabInfo::blank());
+        }
         self.saved.groups = window.groups;
         self.saved.tab_order = window.tab_order;
         self.saved.delegated_tabs = window.delegated_tabs;
-        self.saved.active = window.active.min(self.saved.tabs.len().saturating_sub(1));
+        self.saved.active = window.active.min(self.saved.tabs.len() - 1);
         self.library = self.saved.migrate_library_tabs();
         self.sleeping = self.saved.tabs.iter().map(|_| None).collect();
         self.restored_addresses = addresses(&self.saved.tabs);
+    }
+    /// Shows a new tab in place of the selected one. The others load when
+    /// they are selected.
+    pub(crate) fn leave_tabs_unloaded(&mut self) {
+        self.library = None;
+        if self
+            .saved
+            .tabs
+            .last()
+            .is_none_or(|tab| !tab.url.is_empty() || tab.group.is_some())
+        {
+            self.saved.tabs.push(TabInfo::blank());
+            self.sleeping.push(None);
+        }
+        self.saved.active = self.saved.tabs.len() - 1;
+        self.left_unloaded = Some(self.saved.tabs[self.saved.active].key);
+    }
+    /// Whether the new tab page still has to say why the tabs are not loaded.
+    pub(crate) fn tabs_left_unloaded(&self) -> bool {
+        self.left_unloaded == Some(self.saved.tabs[self.saved.active].key)
+            && self.sleeping.iter().all(Option::is_none)
     }
     pub(crate) fn load() -> Self {
         Self::load_with_privacy(
@@ -844,15 +897,20 @@ impl Browser {
                 existed: state_path().exists(),
                 ..Default::default()
             }
+        } else if private {
+            crate::browser_profile::session().peek(&state_path())
         } else {
-            crate::browser_profile::session().load(&state_path(), crate::browser_profile::owned())
+            crate::browser_profile::session().load(
+                &state_path(),
+                &[crate::downloads::incoming(), crate::local_copies::root()],
+                crate::browser_profile::owned(),
+            )
         };
         let mut saved = loaded.saved.unwrap_or_default();
-        saved.history.append(&mut saved.unmigrated_history);
         saved.first_run(loaded.existed);
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
-        let first_window = crate::downloads::note_unsaved(&saved.downloads);
+        let first_window = !loaded.unknown && crate::downloads::note_unsaved(&saved.downloads);
         if !private && !cfg!(test) {
             web_apps_ui::note_first_tabs(&saved);
         }
@@ -883,17 +941,7 @@ impl Browser {
             saved.active = 0;
         }
         if saved.tabs.is_empty() {
-            saved.tabs.push(TabInfo {
-                local_documents: Vec::new(),
-                key: next_tab_key(),
-                favicon: None,
-                page_copy: None,
-                url: String::new(),
-                title: "New tab".into(),
-                pinned: false,
-                group: None,
-                container: None,
-            });
+            saved.tabs.push(TabInfo::blank());
         }
         saved.active = saved.active.min(saved.tabs.len() - 1);
         let library = saved.migrate_library_tabs();
@@ -904,20 +952,13 @@ impl Browser {
         } else {
             Some(&history_path)
         });
-        let migration = history_store.migrate(&saved.history);
-        let history_ready = migration.is_ok();
+        let migration = saved.open_history(&mut history_store);
         let mut toasts = toasts::Toasts::default();
         if let Some(notice) = loaded.notice {
             toasts.error("session-unreadable", notice);
         }
         if let Err(e) = migration {
             toasts.error("history", format!("History could not be opened: {e}"));
-        }
-        if history_ready {
-            let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
-            saved.history = history_store.query("", 0).unwrap_or_default();
-        } else {
-            saved.unmigrated_history.clone_from(&saved.history);
         }
         let mut downloads = crate::downloads::Store::from_archive(&saved.downloads);
         if first_window {
@@ -1055,8 +1096,12 @@ impl Browser {
             find_index: None,
             find_status: String::new(),
             chrome_revision: 0,
+            tab_leaving: false,
+            left_unloaded: None,
         }
     }
+    /// The local files that this window, or the tabs of any other normal one,
+    /// may need again.
     pub(crate) fn local_copy_urls(&self) -> Vec<String> {
         if self.private {
             return Vec::new();
@@ -1067,6 +1112,7 @@ impl Browser {
             .chain(self.closed.iter())
             .flat_map(TabInfo::local_copy_urls)
             .cloned()
+            .chain(web_apps_ui::kept_local_copy_urls())
             .collect()
     }
 
@@ -1086,17 +1132,26 @@ impl Browser {
     }
 
     pub(crate) fn save(&mut self) {
-        if cfg!(test) {
-            return;
+        if let Some(snapshot) = self.note_session() {
+            self.publish_session(snapshot);
+        }
+    }
+
+    /// Notes what this window adds to the session, for the next snapshot.
+    pub(crate) fn note_session(&mut self) -> Option<Saved> {
+        if cfg!(test) || self.tab_leaving {
+            return None;
         }
         self.normalize_tab_order();
         self.saved.downloads = self.downloads.archive();
         if self.private {
-            return;
+            return None;
         }
         self.save_web_app_permissions();
-        let mut snapshot = self.session_snapshot();
-        if !self.borrows_session {
+        let snapshot = self.session_snapshot();
+        if self.borrows_session {
+            web_apps_ui::note_borrowed(self.session_window, self.downloads.own_archive());
+        } else {
             web_apps_ui::note_tabs(self.session_window, &snapshot, self.downloads.own_archive());
             crate::web_apps::share_containers(
                 &snapshot
@@ -1107,6 +1162,11 @@ impl Browser {
                 None,
             );
         }
+        Some(snapshot)
+    }
+
+    /// Writes the session with all its windows as last noted.
+    pub(crate) fn publish_session(&mut self, mut snapshot: Saved) {
         web_apps_ui::restore_tabs(&mut snapshot);
         if let Err(error) = crate::browser_profile::session().save(&state_path(), snapshot) {
             self.session_save_error(&error.to_string());
@@ -5779,17 +5839,24 @@ pub(crate) mod browser_tests {
         let root = std::env::temp_dir().join(format!("enzim-no-history-{}", std::process::id()));
         let path = root.join("session.json");
         let mut a = app();
-        a.browser.history_store = crate::history::Store::open(Some(std::path::Path::new("/")));
         a.browser.saved.tabs[0].url = "https://example.org/".into();
-        a.browser.saved.unmigrated_history = vec![crate::history::Visit {
+        a.browser.saved.history = vec![crate::history::Visit {
             url: "https://example.com/".into(),
+            visited_at: chrono::Utc::now().timestamp_millis(),
             ..Default::default()
         }];
+        let mut broken = crate::history::Store::open(Some(std::path::Path::new("/")));
+        assert!(a.browser.saved.open_history(&mut broken).is_err());
         a.browser.save_to(&path);
         let session = crate::session_save::Session::default();
-        let saved = session.load(&path, true).saved.expect("session");
+        let mut saved = session.load(&path, &[], true).saved.expect("session");
         assert_eq!(saved.tabs[0].url, "https://example.org/");
-        assert_eq!(saved.unmigrated_history[0].url, "https://example.com/");
+        let mut database = crate::history::Store::open(None);
+        // A start without old visits leaves room for them to be imported later.
+        database.migrate(&[]).expect("empty import");
+        saved.open_history(&mut database).expect("history");
+        assert_eq!(saved.history[0].url, "https://example.com/");
+        assert!(saved.unmigrated_history.is_empty());
         std::fs::remove_dir_all(root).expect("cleanup");
     }
     #[test]

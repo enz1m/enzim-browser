@@ -170,15 +170,29 @@ impl App {
     }
 
     /// Makes this the first window of the saved session, whose tabs it loaded.
-    fn claim_session(&self, args: &[String]) {
+    /// A new window is one more, next to those of the session.
+    fn claim_session(&mut self, args: &[String]) {
         if self.browser.private {
             return;
         }
+        let restore = self.browser.saved.startup == crate::startup::Mode::Restore;
+        if restore && args.iter().any(|arg| arg == "--new-window") {
+            return;
+        }
         crate::browser::web_apps_ui::claim_window(self.browser.session_window);
-        if self.browser.saved.startup != crate::startup::Mode::Restore
-            || args.iter().any(|arg| arg == "--new-window")
-        {
+        if !restore {
             crate::browser::web_apps_ui::forget_waiting_windows();
+        } else if self
+            .browser
+            .saved
+            .tabs
+            .iter()
+            .any(|tab| !tab.url.is_empty())
+            && crate::startup::interrupted()
+            && crate::browser_profile::launch_urls(args).is_empty()
+        {
+            self.browser.leave_tabs_unloaded();
+            self.address.clear();
         }
     }
 

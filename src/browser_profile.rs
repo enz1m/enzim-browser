@@ -124,6 +124,7 @@ pub(crate) fn owned() -> bool {
 pub(crate) fn finish_session_saves() {
     if let Some(active) = ACTIVE.get() {
         active.session.finish();
+        crate::startup::restored();
     }
 }
 
