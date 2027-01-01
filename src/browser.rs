@@ -508,6 +508,9 @@ pub(crate) struct Saved {
     pub(crate) folders: std::collections::BTreeSet<Vec<String>>,
     #[serde(skip_serializing)]
     pub(crate) history: Vec<crate::history::Visit>,
+    /// Visits of an old session the history database could not take yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unmigrated_history: Vec<crate::history::Visit>,
     pub(crate) groups: Vec<Group>,
     pub(crate) tab_order: Vec<TabStripEntry>,
     pub(crate) downloads: Vec<crate::downloads::Archive>,
@@ -569,6 +572,7 @@ impl Default for Saved {
             bookmark_folders: Default::default(),
             folders: Default::default(),
             history: Vec::new(),
+            unmigrated_history: Vec::new(),
             groups: Vec::new(),
             tab_order: Vec::new(),
             downloads: Vec::new(),
@@ -670,7 +674,6 @@ pub(crate) struct Browser {
     pub(crate) container_notice: String,
     pub(crate) new_tab_container: Option<u64>,
     pub(crate) history_store: crate::history::Store,
-    pub(crate) history_ready: bool,
     pub(crate) history_filter: String,
     pub(crate) history_range: crate::history::Range,
     pub(crate) history_page: usize,
@@ -811,6 +814,7 @@ impl Browser {
             crate::browser_profile::session().load(&state_path(), crate::browser_profile::owned())
         };
         let mut saved = loaded.saved.unwrap_or_default();
+        saved.history.append(&mut saved.unmigrated_history);
         saved.first_run(loaded.existed);
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
@@ -871,6 +875,8 @@ impl Browser {
         if history_ready {
             let _ = history_store.expire(chrono::Utc::now().timestamp_millis());
             saved.history = history_store.query("", 0).unwrap_or_default();
+        } else {
+            saved.unmigrated_history.clone_from(&saved.history);
         }
         let mut downloads = crate::downloads::Store::from_archive(&saved.downloads);
         if first_window {
@@ -915,7 +921,6 @@ impl Browser {
             copy_generation: 0,
             private_scope: std::rc::Rc::new(()),
             temporary_sign_in: crate::sign_in_window::address().is_some(),
-            history_ready,
             maintenance: Vec::new(),
             container_edit: None,
             container_editor_open: false,
@@ -1049,7 +1054,7 @@ impl Browser {
         }
         self.normalize_tab_order();
         self.saved.downloads = self.downloads.archive();
-        if self.private || !self.history_ready {
+        if self.private {
             return;
         }
         self.save_web_app_permissions();
@@ -1084,6 +1089,7 @@ impl Browser {
             bookmark_folders: source.bookmark_folders.clone(),
             folders: source.folders.clone(),
             history: Vec::new(),
+            unmigrated_history: source.unmigrated_history.clone(),
             groups: source.groups.clone(),
             tab_order: source.tab_order.clone(),
             downloads: source.downloads.clone(),
@@ -1144,7 +1150,7 @@ impl Browser {
 
     #[cfg(test)]
     fn save_to(&mut self, path: &std::path::Path) {
-        if !self.private && self.history_ready {
+        if !self.private {
             crate::session_save::publish(path, &self.session_snapshot())
                 .expect("persist test session");
         }
@@ -5732,6 +5738,24 @@ pub(crate) mod browser_tests {
         std::fs::remove_dir_all(root).expect("cleanup");
     }
     #[test]
+    fn a_broken_history_database_keeps_the_session_and_its_old_visits() {
+        let root = std::env::temp_dir().join(format!("enzim-no-history-{}", std::process::id()));
+        let path = root.join("session.json");
+        let mut a = app();
+        a.browser.history_store = crate::history::Store::open(Some(std::path::Path::new("/")));
+        a.browser.saved.tabs[0].url = "https://example.org/".into();
+        a.browser.saved.unmigrated_history = vec![crate::history::Visit {
+            url: "https://example.com/".into(),
+            ..Default::default()
+        }];
+        a.browser.save_to(&path);
+        let session = crate::session_save::Session::default();
+        let saved = session.load(&path, true).saved.expect("session");
+        assert_eq!(saved.tabs[0].url, "https://example.org/");
+        assert_eq!(saved.unmigrated_history[0].url, "https://example.com/");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+    #[test]
     fn browser_tests_private_and_container_profiles_reach_pending_native_open() {
         let mut a = app();
         a.browser_mode = true;
@@ -5806,7 +5830,6 @@ mod profile_isolation_checks {
         app.browser.saved.tabs[0].url = "https://example.org/".into();
         app.address = "https://example.org/".into();
         app.browser.private = false;
-        app.browser.history_ready = true;
         app.browser.saved.tabs[0].url = "https://fixture.example/".into();
         app.browser.save();
         assert_eq!(
