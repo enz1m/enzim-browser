@@ -6489,11 +6489,16 @@ fn permission_update_mode(
     if previous == next {
         return PermissionUpdateMode::NoChange;
     }
-    let devices_changed = previous
+    // A reset stops the camera and microphone, which another allowed site must not do.
+    let only_allows_more = previous
         .iter()
         .filter(|choice| choice.kind != "notifications")
-        .ne(next.iter().filter(|choice| choice.kind != "notifications"));
-    if devices_changed {
+        .all(|choice| next.contains(choice))
+        && next
+            .iter()
+            .filter(|choice| choice.kind != "notifications" && !choice.allowed)
+            .all(|choice| previous.contains(choice));
+    if !only_allows_more {
         return PermissionUpdateMode::ResetAll;
     }
     let notification_removed = previous
@@ -6533,7 +6538,7 @@ fn apply_permission_update<S: PermissionSink>(
     let apply_all = mode == PermissionUpdateMode::ResetAll;
     for choice in choices
         .iter()
-        .filter(|choice| apply_all || choice.kind == "notifications")
+        .filter(|choice| apply_all || choice.kind == "notifications" || !stored.contains(choice))
     {
         if let Some(permission) = choice.native()
             && !sink.set_site_permission(permission, choice.allowed)?
@@ -6543,6 +6548,55 @@ fn apply_permission_update<S: PermissionSink>(
     }
     *stored = choices;
     Ok(())
+}
+
+#[cfg(test)]
+mod permission_update_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Sink {
+        resets: usize,
+        set: usize,
+    }
+
+    impl PermissionSink for Sink {
+        type Error = ();
+        fn reset_origin_permissions(&mut self) -> Result<(), ()> {
+            self.resets += 1;
+            Ok(())
+        }
+        fn reset_notification_permissions(&mut self) {}
+        fn set_site_permission(
+            &mut self,
+            _: enzui_webkit::site_permissions::SitePermission,
+            _: bool,
+        ) -> Result<bool, ()> {
+            self.set += 1;
+            Ok(true)
+        }
+        fn unsupported() {}
+    }
+
+    #[test]
+    fn remembering_an_allowed_site_does_not_stop_running_devices() {
+        let choice = |site: &str, allowed| crate::site_permissions::Choice {
+            container: None,
+            requesting: site.into(),
+            top: site.into(),
+            kind: "camera".into(),
+            allowed,
+        };
+        let (a, b) = ("https://a.test", "https://b.test");
+        let (mut sink, mut stored) = (Sink::default(), vec![choice(a, true)]);
+        let both = vec![choice(a, true), choice(b, true)];
+        apply_permission_update(&mut sink, &mut stored, both).unwrap();
+        assert_eq!((sink.resets, sink.set), (0, 1));
+        apply_permission_update(&mut sink, &mut stored, vec![choice(b, true)]).unwrap();
+        assert_eq!(sink.resets, 1);
+        apply_permission_update(&mut sink, &mut stored, vec![choice(b, false)]).unwrap();
+        assert_eq!(sink.resets, 2);
+    }
 }
 
 #[cfg(test)]
