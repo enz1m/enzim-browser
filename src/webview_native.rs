@@ -2400,10 +2400,18 @@ mod real {
                     enzui_webkit::ffi::runtime::SessionError::OriginPermissionsUnsupported
                 }
             }
+            let page = self
+                .session
+                .committed_uri()
+                .and_then(|uri| url::Url::parse(&uri).ok())
+                .map(|url| url.origin())
+                .filter(url::Origin::is_tuple)
+                .map(|origin| origin.ascii_serialization());
             super::apply_permission_update(
                 &mut SessionSink(&self.session),
                 &mut self.permission_choices,
                 choices,
+                page.as_deref(),
             )
         }
         fn install_scripts(
@@ -6515,23 +6523,38 @@ trait PermissionSink {
     fn unsupported() -> Self::Error;
 }
 
+/// `page` is the origin on show, where it is certain.
 fn permission_update_mode(
     previous: &[crate::site_permissions::Choice],
     next: &[crate::site_permissions::Choice],
+    page: Option<&str>,
 ) -> PermissionUpdateMode {
     if previous == next {
         return PermissionUpdateMode::NoChange;
     }
-    // A reset stops the camera and microphone, which another allowed site must not do.
-    let only_allows_more = previous
+    // A reset stops the camera and microphone, which allowing or blocking
+    // another site must not do.
+    let blocks_elsewhere = |choice: &crate::site_permissions::Choice| {
+        !choice.allowed && page.is_some_and(|page| choice.top != page && choice.requesting != page)
+    };
+    let unaffected = previous
         .iter()
         .filter(|choice| choice.kind != "notifications")
-        .all(|choice| next.contains(choice))
+        .all(|old| {
+            next.contains(old)
+                || next.iter().any(|new| {
+                    blocks_elsewhere(new)
+                        && new.kind == old.kind
+                        && new.container == old.container
+                        && new.requesting == old.requesting
+                        && new.top == old.top
+                })
+        })
         && next
             .iter()
             .filter(|choice| choice.kind != "notifications" && !choice.allowed)
-            .all(|choice| previous.contains(choice));
-    if !only_allows_more {
+            .all(|choice| previous.contains(choice) || blocks_elsewhere(choice));
+    if !unaffected {
         return PermissionUpdateMode::ResetAll;
     }
     let notification_removed = previous
@@ -6556,8 +6579,9 @@ fn apply_permission_update<S: PermissionSink>(
     sink: &mut S,
     stored: &mut Vec<crate::site_permissions::Choice>,
     choices: Vec<crate::site_permissions::Choice>,
+    page: Option<&str>,
 ) -> Result<(), S::Error> {
-    let mode = permission_update_mode(stored, &choices);
+    let mode = permission_update_mode(stored, &choices, page);
     match mode {
         PermissionUpdateMode::NoChange => return Ok(()),
         PermissionUpdateMode::ResetAll => sink.reset_origin_permissions()?,
@@ -6612,7 +6636,7 @@ mod permission_update_tests {
     }
 
     #[test]
-    fn remembering_an_allowed_site_does_not_stop_running_devices() {
+    fn remembering_another_site_does_not_stop_running_devices() {
         let choice = |site: &str, allowed| crate::site_permissions::Choice {
             container: None,
             requesting: site.into(),
@@ -6623,11 +6647,16 @@ mod permission_update_tests {
         let (a, b) = ("https://a.test", "https://b.test");
         let (mut sink, mut stored) = (Sink::default(), vec![choice(a, true)]);
         let both = vec![choice(a, true), choice(b, true)];
-        apply_permission_update(&mut sink, &mut stored, both).unwrap();
+        apply_permission_update(&mut sink, &mut stored, both, Some(a)).unwrap();
         assert_eq!((sink.resets, sink.set), (0, 1));
-        apply_permission_update(&mut sink, &mut stored, vec![choice(b, true)]).unwrap();
+        let blocked = vec![choice(a, true), choice(b, false)];
+        apply_permission_update(&mut sink, &mut stored, blocked.clone(), Some(a)).unwrap();
+        assert_eq!((sink.resets, sink.set), (0, 2));
+        stored[1].allowed = true;
+        apply_permission_update(&mut sink, &mut stored, blocked, Some(b)).unwrap();
         assert_eq!(sink.resets, 1);
-        apply_permission_update(&mut sink, &mut stored, vec![choice(b, false)]).unwrap();
+        let removed = vec![choice(b, false)];
+        apply_permission_update(&mut sink, &mut stored, removed, Some(b)).unwrap();
         assert_eq!(sink.resets, 2);
     }
 }
