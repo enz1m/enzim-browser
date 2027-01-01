@@ -66,7 +66,6 @@ impl Windows {
             .filter(|app| !app.browser.private)
             .flat_map(|app| app.browser.local_copy_urls())
             .chain(crate::browser::web_apps_ui::kept_local_copy_urls())
-            .filter(|url| url.starts_with("file:"))
             .collect()
     }
 

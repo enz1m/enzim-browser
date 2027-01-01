@@ -475,7 +475,9 @@ impl TabInfo {
     }
 
     pub(crate) fn local_copy_urls(&self) -> impl Iterator<Item = &String> {
-        std::iter::once(&self.url).chain(&self.local_documents)
+        std::iter::once(&self.url)
+            .chain(&self.local_documents)
+            .filter(|url| url.starts_with("file:"))
     }
 }
 pub(crate) struct SleepingTab {
@@ -1024,6 +1026,15 @@ impl Browser {
             .flat_map(TabInfo::local_copy_urls)
             .cloned()
             .collect()
+    }
+
+    /// Keeps a closed tab for reopening, the latest hundred of them.
+    fn remember_closed(&mut self, tab: TabInfo) {
+        const KEPT: usize = 100;
+        self.closed.push(tab);
+        if self.closed.len() > KEPT {
+            self.closed.remove(0);
+        }
     }
 
     pub(crate) fn note_local_documents(&mut self) {
@@ -1945,7 +1956,8 @@ impl App {
                     self.browser.forget_sound(self.browser.saved.tabs[i].key);
                     if self.browser.saved.tabs.len() == 1 {
                         if self.browser.saved.tabs[i].page_copy.take().is_none() {
-                            self.browser.closed.push(self.browser.saved.tabs[i].clone());
+                            self.browser
+                                .remember_closed(self.browser.saved.tabs[i].clone());
                         }
                         self.address.clear();
                         self.browser.query.clear();
@@ -1970,7 +1982,7 @@ impl App {
                         let tab = self.browser.saved.tabs.remove(i);
                         crate::page_ids::forget(tab.key);
                         if self.browser.web_app.is_none() && tab.page_copy.is_none() {
-                            self.browser.closed.push(tab);
+                            self.browser.remember_closed(tab);
                         }
                         if let Some(old) = self.browser.sleeping.remove(i) {
                             self.retain_download_host(old.host);
