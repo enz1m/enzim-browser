@@ -66,6 +66,7 @@ browser-errors = Ошибки
 browser-export-bookmarks = Экспорт закладок
 browser-file-could-not-be-opened = Не удалось открыть этот файл
 browser-file-could-not-be-opened-detail = Возможно, он перемещён или удалён, или Браузер больше не может его прочитать. Откройте его снова из Файлов.
+browser-file-beside-the-opened-one-detail = Браузер может прочитать только открытый вами файл, но не файлы рядом с ним. Откройте этот файл из Файлов.
 browser-filter-console-messages = Фильтрация сообщений консоли
 browser-filter-network-requests = Фильтровать сетевые запросы
 browser-find-an-enabled-extension = Найдите включенное расширение

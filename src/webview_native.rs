@@ -300,6 +300,11 @@ pub(crate) enum NativeWorkerError {
     Http {
         status: u16,
     },
+    // A server on this computer, such as the one for local files, has no
+    // document at this address.
+    LoopbackMissing {
+        url: String,
+    },
     // The site's certificate failed validation and the load was refused.
     Certificate {
         // The host as the engine keys its exception.
@@ -508,6 +513,7 @@ impl core::fmt::Display for NativeWorkerError {
                 "native page title exceeds {max_bytes} bytes; observed at least {observed_bytes}"
             ),
             Self::Http { status } => write!(f, "HTTP response {status} could not be displayed."),
+            Self::LoopbackMissing { url } => write!(f, "{url} does not exist."),
             Self::Certificate { host } => {
                 write!(f, "The certificate of {host} could not be verified.")
             }
@@ -3286,6 +3292,10 @@ mod real {
             if matches!(failure, NativeWorkerError::Http { status: 403 }) {
                 super::guard_failure(&self.session.destination_guard_events(), url)
                     .unwrap_or(failure)
+            } else if matches!(failure, NativeWorkerError::Http { status: 404 })
+                && url.starts_with("http://127.0.0.1:")
+            {
+                NativeWorkerError::LoopbackMissing { url: url.into() }
             } else {
                 failure
             }
@@ -4287,6 +4297,7 @@ mod real {
                 Some(_) if refused => Some(super::Behind::Page),
                 Some(
                     NativeWorkerError::Http { .. }
+                    | NativeWorkerError::LoopbackMissing { .. }
                     | NativeWorkerError::DestinationRefused { .. }
                     | NativeWorkerError::Command {
                         operation: "load page",

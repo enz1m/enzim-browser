@@ -66,6 +66,7 @@ browser-errors = Errors
 browser-export-bookmarks = Export bookmarks
 browser-file-could-not-be-opened = This file could not be opened
 browser-file-could-not-be-opened-detail = It may have been moved or deleted, or Browser can no longer read it. Open it again from Files.
+browser-file-beside-the-opened-one-detail = Browser can read only the file you opened, not the files beside it. Open this one from Files.
 browser-filter-console-messages = Filter console messages
 browser-filter-network-requests = Filter network requests
 browser-find-an-enabled-extension = Find an enabled extension

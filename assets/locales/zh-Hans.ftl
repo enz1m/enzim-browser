@@ -66,6 +66,7 @@ browser-errors = 错误
 browser-export-bookmarks = 导出书签
 browser-file-could-not-be-opened = 无法打开此文件
 browser-file-could-not-be-opened-detail = 它可能已被移动或删除，或者浏览器无法再读取它。请从“文件”中重新打开。
+browser-file-beside-the-opened-one-detail = 浏览器只能读取您打开的文件，无法读取它旁边的其他文件。请从“文件”中打开此文件。
 browser-filter-console-messages = 筛选控制台消息
 browser-filter-network-requests = 筛选网络请求
 browser-find-an-enabled-extension = 查找已启用的扩展

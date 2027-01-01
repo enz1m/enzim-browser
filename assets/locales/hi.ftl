@@ -66,6 +66,7 @@ browser-errors = त्रुटियाँ
 browser-export-bookmarks = बुकमार्क निर्यात करें
 browser-file-could-not-be-opened = यह फ़ाइल नहीं खुल सकी
 browser-file-could-not-be-opened-detail = हो सकता है इसे कहीं और ले जाया गया हो या हटा दिया गया हो, या ब्राउज़र अब इसे पढ़ नहीं सकता। इसे फ़ाइलें से फिर खोलें।
+browser-file-beside-the-opened-one-detail = ब्राउज़र केवल वही फ़ाइल पढ़ सकता है जिसे आपने खोला है, उसके साथ की फ़ाइलें नहीं। इसे फ़ाइलें से खोलें।
 browser-filter-console-messages = कंसोल संदेशों को फ़िल्टर करें
 browser-filter-network-requests = नेटवर्क अनुरोधों को फ़िल्टर करें
 browser-find-an-enabled-extension = एक सक्षम एक्सटेंशन ढूंढें

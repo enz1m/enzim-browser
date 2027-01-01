@@ -36,6 +36,7 @@ impl App {
         }
         let status = match self.webview.borrow().native_worker_error {
             Some(crate::webview_native::NativeWorkerError::Http { status }) => Some(status),
+            Some(crate::webview_native::NativeWorkerError::LoopbackMissing { .. }) => Some(404),
             _ => None,
         };
         let not_allowed = match &self.webview.borrow().native_worker_error {
@@ -59,7 +60,16 @@ impl App {
         let local_target = self
             .refused_local_address()
             .and_then(|url| local::origin(&url).map(|origin| (url, origin)));
-        let file_failed = error.starts_with(crate::desktop_files::OPEN_FAILED);
+        let missing_file = match &self.webview.borrow().native_worker_error {
+            Some(crate::webview_native::NativeWorkerError::LoopbackMissing { url }) => self
+                .local_files
+                .display_uri(url)
+                .and_then(|uri| crate::desktop_files::file_path(&uri)),
+            _ => None,
+        };
+        let no_file = missing_file.is_some();
+        let status = status.filter(|_| !no_file);
+        let file_failed = no_file || error.starts_with(crate::desktop_files::OPEN_FAILED);
         let (title, detail) = match status {
             Some(403) => (
                 "Access denied",
@@ -94,6 +104,16 @@ impl App {
                     "This page could not be opened",
                     "Browser no longer opens the page you went to in this tab's history.",
                 ),
+                // The document portal hides the files beside the one it lends.
+                None if missing_file
+                    .as_deref()
+                    .is_some_and(crate::local_copies::lent) =>
+                {
+                    (
+                        crate::i18n::tr("browser-file-could-not-be-opened"),
+                        crate::i18n::tr("browser-file-beside-the-opened-one-detail"),
+                    )
+                }
                 None if file_failed => (
                     crate::i18n::tr("browser-file-could-not-be-opened"),
                     crate::i18n::tr("browser-file-could-not-be-opened-detail"),
@@ -126,9 +146,11 @@ impl App {
                     "{origin} is on your local network. Browser opens it only when you allow it."
                 )
             } else if file_failed
-                && let Some(path) = crate::desktop_files::file_path(
-                    &self.browser.saved.tabs[self.browser.saved.active].url,
-                )
+                && let Some(path) = missing_file.or_else(|| {
+                    crate::desktop_files::file_path(
+                        &self.browser.saved.tabs[self.browser.saved.active].url,
+                    )
+                })
             {
                 format!("{}\n{detail}", path.display())
             } else {
@@ -161,7 +183,8 @@ impl App {
         }
         // After a refused back or forward step the tab still holds the page
         // in the address bar; the step itself cannot be tried again.
-        let retry = if behind.is_some() && !self.webview.borrow().uncommitted_failure() {
+        let retry = if behind.is_some() && (no_file || !self.webview.borrow().uncommitted_failure())
+        {
             return_button()
         } else if history.is_some() {
             enzui_widgets::button::enz_button(

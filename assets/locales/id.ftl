@@ -66,6 +66,7 @@ browser-errors = Kesalahan
 browser-export-bookmarks = Ekspor bookmark
 browser-file-could-not-be-opened = File ini tidak dapat dibuka
 browser-file-could-not-be-opened-detail = File mungkin sudah dipindahkan atau dihapus, atau Browser tidak dapat membacanya lagi. Buka lagi dari File.
+browser-file-beside-the-opened-one-detail = Browser hanya dapat membaca file yang Anda buka, bukan file lain di sampingnya. Buka file ini dari File.
 browser-filter-console-messages = Filter pesan konsol
 browser-filter-network-requests = Filter permintaan jaringan
 browser-find-an-enabled-extension = Temukan ekstensi yang diaktifkan

@@ -66,6 +66,7 @@ browser-errors = エラー
 browser-export-bookmarks = ブックマークをエクスポートする
 browser-file-could-not-be-opened = このファイルを開けませんでした
 browser-file-could-not-be-opened-detail = 移動または削除されたか、ブラウザで読み取れなくなった可能性があります。「ファイル」からもう一度開いてください。
+browser-file-beside-the-opened-one-detail = ブラウザで読み取れるのは開いたファイルだけで、同じ場所にあるほかのファイルは読み取れません。このファイルは「ファイル」から開いてください。
 browser-filter-console-messages = コンソールメッセージをフィルタリングする
 browser-filter-network-requests = ネットワークリクエストをフィルタリングする
 browser-find-an-enabled-extension = 有効な拡張機能を検索

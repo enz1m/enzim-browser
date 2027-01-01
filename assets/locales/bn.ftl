@@ -66,6 +66,7 @@ browser-errors = ত্রুটি
 browser-export-bookmarks = বুকমার্ক রপ্তানি করুন
 browser-file-could-not-be-opened = এই ফাইলটি খোলা যায়নি
 browser-file-could-not-be-opened-detail = এটি হয়তো সরানো বা মুছে ফেলা হয়েছে, অথবা ব্রাউজার আর এটি পড়তে পারছে না। ফাইল অ্যাপ থেকে আবার খুলুন।
+browser-file-beside-the-opened-one-detail = আপনি যে ফাইলটি খুলেছেন ব্রাউজার শুধু সেটিই পড়তে পারে, পাশের ফাইলগুলো নয়। এটি ফাইল অ্যাপ থেকে খুলুন।
 browser-filter-console-messages = কনসোল বার্তাগুলি ফিল্টার করুন
 browser-filter-network-requests = ফিল্টার নেটওয়ার্ক অনুরোধ
 browser-find-an-enabled-extension = একটি সক্রিয় এক্সটেনশন খুঁজুন
