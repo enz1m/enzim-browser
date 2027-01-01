@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.79
+
+- Browser tries a secure connection when a link or redirect uses blocked HTTP. If a downloaded PDF has moved or been deleted, Browser explains what happened instead of opening a broken tab.
+
 ## 0.1.78
 
 - After a crash, Browser brings back all your windows and tabs. If it stops again while opening them, you can load tabs one at a time.

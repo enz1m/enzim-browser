@@ -33,6 +33,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.79" date="2027-01-01">
+      <description><p>Browser tries a secure connection when a link or redirect uses blocked HTTP. If a downloaded PDF has moved or been deleted, Browser explains what happened instead of opening a broken tab.</p></description>
+    </release>
     <release version="0.1.78" date="2027-01-01">
       <description><p>After a crash, Browser brings back all your windows and tabs. If it stops again while opening them, you can load tabs one at a time. You can still go back to earlier pages in a tab after Browser puts it to sleep. When you close a window, finished downloads stay on the list and files you moved open from their new location. Blocking one site from using your camera or microphone leaves calls on other sites running.</p></description>
     </release>
