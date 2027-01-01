@@ -15,7 +15,7 @@
     "repository": "https://github.com/enz1m/enzim-winit.git"
   },
   "webkit": {
-    "revision": "e04b3ef4c9d59b407bcc7ce5fd4c49a3c8290146",
+    "revision": "df89077ecc863dc7477a0295bc9de7ee769d5a7a",
     "path": "../../enzim-webkit-rs",
     "repository": "https://github.com/enz1m/enzim-webkit-rs.git",
     "branch": "main"
@@ -30,7 +30,7 @@
     "source_pin_sha256": "c5feb693e45427969dd43398b58a842587c19225eb1a05ec8881be45f2486a18"
   },
   "flatpak_runtime": {
-    "source_commit": "ce64712719be0eac1f7f0d357e476fdf0016d564"
+    "source_commit": "f92221b24c35d46475cf6fb99f75a1934020da64"
   },
   "bundled_connectors": {
     "bitwarden": {

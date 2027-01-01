@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.77
+
+- While a site sees your screen, a line above the page names it and has Stop. Ending the share from the desktop stops it for the site at once. With the next desktop update you are asked only once before sharing.
+- Connections use post-quantum encryption with sites that offer it.
+- On computers without graphics acceleration, full-screen video shows its picture and pages with animated transitions no longer close.
+- Local pages open with a query in their address, and Back and Forward return to them. When a page links to a file beside it that Browser may not read, it says why.
+- Reopened and duplicated tabs keep their container. The PDF preview choice applies to every window.
+- The frosted frame really blurs what is behind it, with the next desktop update.
+
 ## 0.1.76
 
 - When you allow a site to use your location while location is turned off on the computer, Browser tells you where to turn it on.
