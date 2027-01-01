@@ -89,7 +89,7 @@ struct Active {
     entry: Entry,
     paths: Paths,
     session: crate::session_save::Session,
-    _lock: Option<std::fs::File>,
+    lock: Option<std::fs::File>,
 }
 static ACTIVE: OnceLock<Active> = OnceLock::new();
 static CHOOSER: OnceLock<bool> = OnceLock::new();
@@ -110,11 +110,16 @@ fn selected() -> &'static Active {
             cache: home("XDG_CACHE_HOME", ".cache").join("enzim-browser"),
         },
         session: Default::default(),
-        _lock: None,
+        lock: None,
     })
 }
 pub(crate) fn session() -> &'static crate::session_save::Session {
     &selected().session
+}
+/// Whether this process holds the profile's lock, so that no other one is
+/// using its files.
+pub(crate) fn owned() -> bool {
+    selected().lock.is_some()
 }
 pub(crate) fn finish_session_saves() {
     if let Some(active) = ACTIVE.get() {
@@ -205,7 +210,7 @@ pub(crate) fn activate(entry: Entry) -> Result<bool, String> {
             entry,
             paths,
             session: Default::default(),
-            _lock: Some(lock),
+            lock: Some(lock),
         })
         .map_err(|_| "A profile was already selected.".to_owned())?;
     *INSTANCE
@@ -706,7 +711,7 @@ fn activate_temporary(root: &std::path::Path) -> Result<(), String> {
                 cache: root.join("cache"),
             },
             session: Default::default(),
-            _lock: None,
+            lock: None,
         })
         .map_err(|_| "A profile was already selected.".to_owned())
 }

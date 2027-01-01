@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
@@ -7,6 +8,10 @@ use crate::browser::Saved;
 use tokio::sync::watch;
 
 pub(crate) struct Session {
+    /// The file holds data nobody could read or move; it is never written.
+    held: AtomicBool,
+    /// An unreadable file was moved aside, so the profile is not a new one.
+    moved_aside: AtomicBool,
     writer: Mutex<Option<Writer>>,
     errors: watch::Sender<Option<String>>,
 }
@@ -14,14 +19,91 @@ pub(crate) struct Session {
 impl Default for Session {
     fn default() -> Self {
         Self {
+            held: AtomicBool::new(false),
+            moved_aside: AtomicBool::new(false),
             writer: Mutex::default(),
             errors: watch::Sender::new(None),
         }
     }
 }
 
+/// What a profile's session file had to say.
+#[derive(Default)]
+pub(crate) struct Loaded {
+    pub(crate) saved: Option<Saved>,
+    /// The profile was used before, readable or not.
+    pub(crate) existed: bool,
+    /// What the person has to know about a file that could not be read.
+    pub(crate) notice: Option<String>,
+}
+
 impl Session {
+    /// The latest session, pending or on disk. A file that cannot be read is
+    /// moved aside before anything may replace it. `owner` says whether this
+    /// process holds the profile; another one leaves the file alone.
+    pub(crate) fn load(&self, path: &Path, owner: bool) -> Loaded {
+        if let Some(latest) = self.latest() {
+            return Loaded {
+                saved: Some(latest.as_ref().clone()),
+                existed: true,
+                notice: None,
+            };
+        }
+        let error = match std::fs::read(path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(saved) => {
+                    return Loaded {
+                        saved: Some(saved),
+                        existed: true,
+                        notice: None,
+                    };
+                }
+                Err(error) => error.to_string(),
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Loaded {
+                    existed: self.moved_aside.load(Ordering::Relaxed),
+                    ..Loaded::default()
+                };
+            }
+            Err(error) => error.to_string(),
+        };
+        eprintln!("Browser session could not be read: {error}");
+        let notice = if !owner || self.held.load(Ordering::Relaxed) {
+            self.held.store(true, Ordering::Relaxed);
+            None
+        } else {
+            Some(match move_aside(path) {
+                Ok(kept) => {
+                    self.moved_aside.store(true, Ordering::Relaxed);
+                    format!(
+                        "Your saved tabs, bookmarks and settings could not be read, so the \
+                         Browser started without them. The old file was kept as {}.",
+                        kept.display()
+                    )
+                }
+                Err(error) => {
+                    eprintln!("Browser session could not be moved aside: {error}");
+                    self.held.store(true, Ordering::Relaxed);
+                    format!(
+                        "Your saved tabs, bookmarks and settings could not be read. To protect \
+                         them, nothing new is saved. Check the file {} and start the Browser again.",
+                        path.display()
+                    )
+                }
+            })
+        };
+        Loaded {
+            saved: None,
+            existed: true,
+            notice,
+        }
+    }
+
     pub(crate) fn save(&self, path: &Path, snapshot: Saved) -> io::Result<()> {
+        if self.held.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let mut writer = lock(&self.writer);
         if writer.is_none() {
             let path = path.to_owned();
@@ -128,6 +210,16 @@ impl Drop for Writer {
             let _ = worker.join();
         }
     }
+}
+
+fn move_aside(path: &Path) -> io::Result<std::path::PathBuf> {
+    use rustix::fs::{CWD, RenameFlags};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let kept = path.with_file_name(format!("session-unreadable-{}.json", now.as_millis()));
+    rustix::fs::renameat_with(CWD, path, CWD, &kept, RenameFlags::NOREPLACE)?;
+    Ok(kept)
 }
 
 pub(super) fn publish(path: &Path, snapshot: &Saved) -> io::Result<()> {
@@ -291,6 +383,31 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_file(file).expect("remove session fixture");
         std::fs::remove_dir(path).expect("remove the session directory");
+    }
+
+    #[test]
+    fn an_unreadable_session_is_kept_and_told_once() {
+        let dir = std::env::temp_dir().join(format!("session-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).expect("create isolated session directory");
+        let file = dir.join("session.json");
+        let damaged = br#"{"bookmarks": 7}"#;
+        std::fs::write(&file, damaged).expect("write fixture");
+        let session = Session::default();
+        let first = session.load(&file, true);
+        assert!(first.saved.is_none() && first.existed && first.notice.is_some());
+        let second = session.load(&file, true);
+        assert!(second.existed && second.notice.is_none());
+        session.save(&file, Saved::default()).expect("save");
+        session.finish();
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .expect("session directory")
+            .flatten()
+            .filter(|entry| entry.path() != file)
+            .map(|entry| std::fs::read(entry.path()).expect("kept file"))
+            .collect();
+        assert_eq!(kept, [damaged.to_vec()]);
+        std::fs::remove_dir_all(dir).expect("remove the session directory");
     }
 
     #[test]

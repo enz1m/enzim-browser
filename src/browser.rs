@@ -802,19 +802,16 @@ impl Browser {
         )
     }
     pub(crate) fn load_with_privacy(private: bool) -> Self {
-        #[cfg(test)]
-        let mut saved = Saved::default();
-        #[cfg(not(test))]
-        let mut saved: Saved = crate::browser_profile::session()
-            .latest()
-            .map(|latest| latest.as_ref().clone())
-            .or_else(|| {
-                std::fs::read(state_path())
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            })
-            .unwrap_or_default();
-        saved.first_run(state_path().exists());
+        let loaded = if cfg!(test) {
+            crate::session_save::Loaded {
+                existed: state_path().exists(),
+                ..Default::default()
+            }
+        } else {
+            crate::browser_profile::session().load(&state_path(), crate::browser_profile::owned())
+        };
+        let mut saved = loaded.saved.unwrap_or_default();
+        saved.first_run(loaded.existed);
         #[cfg(not(test))]
         crate::downloads::set_folder(saved.download_folder.as_ref().map(std::path::PathBuf::from));
         let first_window = crate::downloads::note_unsaved(&saved.downloads);
@@ -865,6 +862,9 @@ impl Browser {
         let migration = history_store.migrate(&saved.history);
         let history_ready = migration.is_ok();
         let mut toasts = toasts::Toasts::default();
+        if let Some(notice) = loaded.notice {
+            toasts.error("session-unreadable", notice);
+        }
         if let Err(e) = migration {
             toasts.error("history", format!("History could not be opened: {e}"));
         }
