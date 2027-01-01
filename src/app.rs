@@ -694,7 +694,7 @@ impl App {
                 );
                 // The tab is going elsewhere: a refusal on the page it leaves
                 // must not send it back there.
-                webview.discard_local_refusal();
+                webview.discard_destination_refusal();
             }
             self.browser.input.anchor = None;
             self.browser.input.hovered_link = None;

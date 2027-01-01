@@ -312,11 +312,14 @@ impl WebViewService {
         self.failure_serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Forgets a local destination the page was refused, once it has been
+    /// Forgets a destination the page was refused, once it has been
     /// opened or the tab has gone elsewhere, so it is never acted on twice.
-    pub(crate) fn discard_local_refusal(&mut self) {
+    pub(crate) fn discard_destination_refusal(&mut self) {
         let refused = match &self.native_worker_error {
-            Some(crate::webview_native::NativeWorkerError::LocalRefused { .. }) => true,
+            Some(
+                crate::webview_native::NativeWorkerError::LocalRefused { .. }
+                | crate::webview_native::NativeWorkerError::DestinationRefused { .. },
+            ) => true,
             Some(crate::webview_native::NativeWorkerError::Command { detail, .. }) => {
                 detail.contains("destination REFUSED")
             }
@@ -1225,7 +1228,7 @@ impl WebViewService {
                         self.history_step = false;
                         // A new document leaves an earlier refusal behind.
                         if !refused_now {
-                            self.discard_local_refusal();
+                            self.discard_destination_refusal();
                         }
                     }
                     enzui_webkit::page::PageEvent::Load(

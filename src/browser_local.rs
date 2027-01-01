@@ -37,7 +37,7 @@ impl App {
 
     fn open_granted(&mut self, origin: String, target: String) -> Task<Message> {
         let container = self.browser.saved.tabs[self.browser.saved.active].container;
-        self.webview.borrow_mut().discard_local_refusal();
+        self.webview.borrow_mut().discard_destination_refusal();
         self.grant_local(container, origin);
         self.browser.address_suggestions_open = false;
         self.address = target;

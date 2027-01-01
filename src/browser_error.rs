@@ -39,21 +39,22 @@ impl App {
             Some(crate::webview_native::NativeWorkerError::LoopbackMissing { .. }) => Some(404),
             _ => None,
         };
+        let mut https = None;
         let not_allowed = match &self.webview.borrow().native_worker_error {
             Some(crate::webview_native::NativeWorkerError::DestinationRefused { url, why }) => {
-                Some(refusal_text(&host_of(url), *why))
+                if matches!(why, crate::webview_native::Refusal::Cleartext)
+                    && let Some((detail, retry)) = http_destination(url)
+                {
+                    https = Some(retry);
+                    Some(detail)
+                } else {
+                    Some(refusal_text(&host_of(url), *why))
+                }
             }
             _ => None,
         };
-        let cleartext = matches!(
-            &self.webview.borrow().native_worker_error,
-            Some(
-                crate::webview_native::NativeWorkerError::DestinationRefused {
-                    why: crate::webview_native::Refusal::Cleartext,
-                    ..
-                }
-            )
-        );
+        let show_http_hint =
+            not_allowed.is_none() && (error.contains("Cleartext") || error.contains("cleartext"));
         let behind = self.webview.borrow().behind();
         let form_failed = self.webview.borrow().form_failed();
         let history = self.webview.borrow().history_refusal();
@@ -236,10 +237,9 @@ impl App {
                 );
             }
             body = body.push(open);
-        } else if status.is_none()
-            && history.is_none()
-            && (cleartext || error.contains("Cleartext") || error.contains("cleartext"))
-        {
+        } else if let Some(url) = https {
+            body = body.push(action("Try HTTPS", "arrow-right", Command::Navigate(url)));
+        } else if status.is_none() && history.is_none() && show_http_hint {
             body = body.push(
                 text(crate::i18n::tr(
                     "browser-this-address-uses-http-try-its-https-address-if",
@@ -416,7 +416,19 @@ fn host_of(url: &str) -> String {
         .unwrap_or_else(|| url.to_owned())
 }
 
-// What the error page says about an address the destination policy refused.
+fn http_destination(address: &str) -> Option<(String, String)> {
+    let mut url = url::Url::parse(address).ok()?;
+    if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let target = &url[..url::Position::AfterPath];
+    let detail = format!(
+        "The site sent you to {target}. Browser blocked that address because it uses HTTP."
+    );
+    url.set_scheme("https").ok()?;
+    Some((detail, url.into()))
+}
+
 fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
     use crate::webview_native::Refusal;
     match why {
@@ -428,11 +440,7 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
                 "Browser could not find {host}. Check the address and your internet connection."
             )
         }
-        Refusal::Cleartext => {
-            format!(
-                "Browser does not open {host} because it does not use a secure (HTTPS) connection."
-            )
-        }
+        Refusal::Cleartext => format!("Browser blocked an HTTP address on {host}."),
         Refusal::Credentials => {
             "Browser does not open addresses that contain a user name or password.".to_owned()
         }
@@ -448,6 +456,28 @@ fn refusal_text(host: &str, why: crate::webview_native::Refusal) -> String {
 mod tests {
     use super::*;
     use crate::webview_native::{Behind, NativeWorkerError};
+
+    #[test]
+    fn trying_https_clears_the_previous_cleartext_refusal() {
+        let mut app = browser_tests::app();
+        app.address = "https://example.org/start".into();
+        let target = "http://example.org/help?page=2";
+        let why = crate::webview_native::Refusal::Cleartext;
+        {
+            let mut view = app.webview.borrow_mut();
+            view.native_error = Some("refused".into());
+            view.native_worker_error = Some(NativeWorkerError::DestinationRefused {
+                url: target.into(),
+                why,
+            });
+        }
+        let (detail, retry) = http_destination(target).expect("HTTP");
+        assert!(detail.contains("http://example.org/help"));
+        let _ = app.update(c(Command::Navigate(retry)));
+        assert_eq!(app.address, "https://example.org/help?page=2");
+        assert!(app.webview.borrow().native_error.is_none());
+        assert!(app.webview.borrow().native_worker_error.is_none());
+    }
 
     #[test]
     fn leaving_a_failed_form_uncovers_its_page_and_sends_nothing() {
