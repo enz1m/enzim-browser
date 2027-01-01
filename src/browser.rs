@@ -2215,18 +2215,19 @@ impl App {
             }
             Reopen => {
                 if let Some(tab) = self.browser.closed.pop() {
-                    self.new_tab(tab.url);
+                    self.new_tab_in_container(tab.url, tab.container);
                 }
             }
             Duplicate(i) => {
                 let tab = &self.browser.saved.tabs[i];
+                let container = tab.container;
                 let url = tab.url.clone();
                 let copy = tab.page_copy.clone();
                 if let Some(copy) = copy {
                     self.new_tab_in_container(url, copy.container);
                     self.browser.saved.tabs[self.browser.saved.active].page_copy = Some(copy);
                 } else {
-                    self.new_tab(url);
+                    self.new_tab_in_container(url, container);
                 }
                 self.browser.panel = crate::browser::Panel::None;
             }
@@ -5988,6 +5989,25 @@ mod dropped_file_tests {
         assert!(app.browser.toasts.revision() > rev_before);
 
         std::fs::remove_dir_all(&folder).expect("clean up");
+    }
+
+    #[test]
+    fn reopened_and_duplicated_tabs_keep_their_container() {
+        let mut app = browser_tests::app();
+        let mut work = app.browser.saved.tabs[0].clone();
+        work.key = next_tab_key();
+        work.url = "https://example.org/".into();
+        work.container = Some(2);
+        app.browser.saved.tabs[0].container = Some(1);
+        app.browser.saved.tabs.push(work);
+        app.browser.sleeping.push(None);
+        for command in [Command::Close(1), Command::Reopen] {
+            drop(app.browser_command(command));
+        }
+        assert_eq!(app.browser.saved.tabs[1].container, Some(2));
+        drop(app.browser_command(Command::Select(0)));
+        drop(app.browser_command(Command::Duplicate(1)));
+        assert_eq!(app.browser.saved.tabs[2].container, Some(2));
     }
 }
 
