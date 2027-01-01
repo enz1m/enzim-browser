@@ -4619,6 +4619,13 @@ mod real {
                     10000,
                 )
                 .map_err(|e| e.to_string())?;
+            // The title can arrive just after the load has finished.
+            let loaded = std::time::Instant::now();
+            while worker.session.page_title().unwrap().as_deref() != Some(expected.as_str())
+                && loaded.elapsed() < Duration::from_secs(2)
+            {
+                worker.session.pump(10);
+            }
             assert_eq!(
                 worker.session.page_title().unwrap().as_deref(),
                 Some(expected.as_str()),

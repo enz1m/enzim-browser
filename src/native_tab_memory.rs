@@ -268,15 +268,16 @@ impl Worker {
         if url.is_some() && url != page.uri() {
             return None;
         }
-        self.pending_restore = false;
         // Without its filters the page would load unprotected.
-        let result = if self.filter_mode.get().is_some() {
-            self.session.restore_discarded(&page)
-        } else {
-            Err(enzui_webkit::ffi::runtime::SessionError::BootstrapFailed(
-                "privacy protection is not ready",
-            ))
-        };
+        if self.filter_mode.get().is_none() {
+            if !self.pending_restore {
+                self.restore_when_protected(page.clone(), None);
+            }
+            self.unrestored = Some(page);
+            return Some(Ok(()));
+        }
+        self.pending_restore = false;
+        let result = self.session.restore_discarded(&page);
         if result.is_err() {
             self.unrestored = Some(page);
         }
@@ -336,7 +337,6 @@ impl Worker {
                 .set_preferred_dark(dark)
                 .map_err(|e| e.to_string())?;
         }
-        replacement.pending_restore = true;
         replacement.memory_id = self.memory_id;
         replacement.last_visible = self.last_visible;
         replacement.background_memory = std::mem::take(&mut self.background_memory);
@@ -347,14 +347,27 @@ impl Worker {
         replacement.web_app.clone_from(&self.web_app);
         replacement.set_extensions(self.extensions.clone())?;
         replacement.refresh_document_scripts(address);
-        let (mode, filters) = self.active_filters.clone();
         let page = page.clone();
         replacement.unrestored = Some(page.clone());
+        replacement.active_filters.clone_from(&self.active_filters);
+        replacement.restore_when_protected(page, retry_url);
+        *self = replacement;
+        Ok(())
+    }
+
+    /// Installs the tab's filters and then loads `page`, or `retry_url`.
+    fn restore_when_protected(
+        &mut self,
+        page: enzui_webkit::ffi::runtime::DiscardedPage,
+        retry_url: Option<String>,
+    ) {
+        self.pending_restore = true;
+        let (mode, filters) = self.active_filters.clone();
         let (job, mut reply) = crate::native_jobs::Job::new();
-        replacement.configure_filters(mode, filters, job);
-        let generation = replacement.filter_generation.get();
+        self.configure_filters(mode, filters, job);
+        let generation = self.filter_generation.get();
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        replacement.native_operations.push(Box::new(move |worker| {
+        self.native_operations.push(Box::new(move |worker| {
             use tokio::sync::oneshot::error::TryRecvError;
             if !worker.pending_restore {
                 return true;
@@ -401,8 +414,6 @@ impl Worker {
             }
             true
         }));
-        *self = replacement;
-        Ok(())
     }
 }
 
@@ -591,8 +602,15 @@ fn run_tab_memory_gate(scratch: PathBuf) -> Result<(), String> {
     }
     worker.set_visibility(worker.view, false);
     drop(worker.discard_tab());
-    // A protection level without lists cannot be installed.
-    worker.active_filters = (1, Vec::new());
+    // Protection cannot be prepared while a file is where its folder belongs.
+    let blocked = worker.filter_cache.clone();
+    let _ = std::fs::rename(&blocked, blocked.with_extension("aside"));
+    std::fs::write(&blocked, b"").map_err(|error| error.to_string())?;
+    let filter: Arc<crate::filters::Source> = Arc::new(
+        r#"[{"trigger":{"url-filter":"blocked-by-test"},"action":{"type":"block"}}]"#
+            .into(),
+    );
+    worker.active_filters = (1, vec![filter]);
     worker.restore_tab()?;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while worker.update(None, false).error.is_none() {
@@ -601,10 +619,9 @@ fn run_tab_memory_gate(scratch: PathBuf) -> Result<(), String> {
         }
         worker.session.pump(20);
     }
-    let (job, _) = crate::native_jobs::Job::new();
-    worker.configure_filters(0, Vec::new(), job);
+    std::fs::remove_file(&blocked).map_err(|error| error.to_string())?;
     worker
-        .restore_again(uri.as_deref())
+        .restore_again(None)
         .ok_or("A failed restore lost the page")?
         .map_err(|error| error.to_string())?;
     worker.set_visibility(worker.view, true);
