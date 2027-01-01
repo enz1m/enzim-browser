@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.78
+
+- After a crash, Browser brings back all your windows and tabs. If it stops again while opening them, you can load tabs one at a time.
+- You can still go back to earlier pages in a tab after Browser puts it to sleep.
+- When you close a window, finished downloads stay on the list and files you moved open from their new location.
+- Blocking one site from using your camera or microphone leaves calls on other sites running.
+
 ## 0.1.77
 
 - While a site sees your screen, a line above the page names it and has Stop. Ending the share from the desktop stops it for the site at once. With the next desktop update you are asked only once before sharing.
