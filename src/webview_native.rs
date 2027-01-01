@@ -607,6 +607,26 @@ pub(crate) struct NativeUpdate {
     pub(crate) behind: Option<Behind>,
 }
 
+#[cfg(feature = "wpe")]
+impl NativeUpdate {
+    fn failed(view: enzui_webkit::web::ViewId, operation: &'static str, detail: String) -> Self {
+        Self {
+            page_events: Vec::new(),
+            view,
+            report: None,
+            metadata: None,
+            frame: None,
+            gpu_frame: None,
+            tab_reply: None,
+            clipboard: None,
+            selection: None,
+            view_focused: None,
+            error: Some(NativeWorkerError::Command { operation, detail }),
+            behind: None,
+        }
+    }
+}
+
 pub(crate) struct SelectionText {
     pub(crate) text: String,
 }
@@ -2119,6 +2139,10 @@ mod real {
         preferred_dark: Option<bool>,
         preferred_system_font: Option<String>,
         pending_restore: bool,
+        /// A discarded page whose restore has not succeeded yet. It is the only
+        /// copy of the tab's history.
+        unrestored: Option<enzui_webkit::ffi::runtime::DiscardedPage>,
+        restore_error: Option<String>,
         profiles: std::rc::Rc<std::cell::RefCell<ProfileStore>>,
         display: std::rc::Rc<HeadlessDisplay>,
         router: ViewRouter,
@@ -2868,7 +2892,8 @@ mod real {
                 return false;
             }
             let now = std::time::Instant::now();
-            self.copy_poll_due.is_some_and(|due| now >= due)
+            self.restore_error.is_some()
+                || self.copy_poll_due.is_some_and(|due| now >= due)
                 || self.graphics_deadline().is_some_and(|due| now >= due)
                 || self.favicons.pending()
                 || !self.native_operations.is_empty()
@@ -3612,6 +3637,8 @@ mod real {
                 preferred_dark: None,
                 preferred_system_font: None,
                 pending_restore: false,
+                unrestored: None,
+                restore_error: None,
                 credential_private: profile.kind().is_ephemeral(),
                 defer_prepared_scripts,
                 credential_active,
@@ -4312,7 +4339,7 @@ mod real {
             } else {
                 None
             };
-            NativeUpdate {
+            let mut update = NativeUpdate {
                 page_events,
                 view: self.view,
                 report: self.session.native_ime_report(),
@@ -4333,7 +4360,11 @@ mod real {
                     .map(|selection| super::SelectionText {
                         text: selection.text,
                     }),
+            };
+            if let Some(error) = self.restore_error.take() {
+                super::add_command_error(&mut update, "restore page", error);
             }
+            update
         }
 
         fn clipboard(
@@ -5291,6 +5322,10 @@ mod real {
                 }
                 if let Err(error) = self.worker.restore_tab() {
                     eprintln!("Could not restore discarded tab: {error}");
+                    push_update(
+                        &self.updates,
+                        NativeUpdate::failed(self.worker.view, "restore page", error),
+                    );
                     return true;
                 }
             }
@@ -5451,6 +5486,9 @@ mod real {
                                 if worker.session.continue_refused_navigation(&url) {
                                     return Ok(());
                                 }
+                                if let Some(restored) = worker.restore_again(Some(&url)) {
+                                    return restored;
+                                }
                                 let frames = worker.session.acknowledged_frames();
                                 let result = worker.session.begin_load_uri_with_color_scheme(
                                     &url,
@@ -5508,12 +5546,16 @@ mod real {
                             }
                             super::BrowserAction::Back => worker.session.go_back(),
                             super::BrowserAction::Forward => worker.session.go_forward(),
-                            super::BrowserAction::Reload => worker.session.reload(false),
+                            super::BrowserAction::Reload => worker
+                                .restore_again(None)
+                                .unwrap_or_else(|| worker.session.reload(false)),
                             super::BrowserAction::TryClose => {
                                 worker.session.try_close();
                                 Ok(())
                             }
-                            super::BrowserAction::ReloadFresh => worker.session.reload(true),
+                            super::BrowserAction::ReloadFresh => worker
+                                .restore_again(None)
+                                .unwrap_or_else(|| worker.session.reload(true)),
                             super::BrowserAction::Mute(muted) => {
                                 worker.session.set_muted(muted);
                                 Ok(())
@@ -5828,23 +5870,7 @@ mod real {
                 Command::Recreate { router, view, size } => {
                     match worker.recreate(router, view, size) {
                         Ok(()) => worker.update(None, true),
-                        Err(error) => NativeUpdate {
-                            page_events: Vec::new(),
-                            view,
-                            report: None,
-                            metadata: None,
-                            frame: None,
-                            gpu_frame: None,
-                            tab_reply: None,
-                            view_focused: None,
-                            behind: None,
-                            error: Some(NativeWorkerError::Command {
-                                operation: "recreate",
-                                detail: error,
-                            }),
-                            clipboard: None,
-                            selection: None,
-                        },
+                        Err(error) => NativeUpdate::failed(view, "recreate", error),
                     }
                 }
                 Command::Input { event } => {

@@ -253,8 +253,34 @@ impl Worker {
         self.filter_installation = None;
         self.favicons.reset();
         if let Some(session) = self.session.live.take() {
-            self.session.discarded = Some(session.discard());
+            let blank = session.discard();
+            self.session.discarded = Some(self.unrestored.take().unwrap_or(blank));
         }
+    }
+
+    /// Brings back the page a failed restore left behind, when the tab is asked
+    /// for it again. Going to another address gives it up.
+    fn restore_again(
+        &mut self,
+        url: Option<&str>,
+    ) -> Option<Result<(), enzui_webkit::ffi::runtime::SessionError>> {
+        let page = self.unrestored.take()?;
+        if url.is_some() && url != page.uri() {
+            return None;
+        }
+        self.pending_restore = false;
+        // Without its filters the page would load unprotected.
+        let result = if self.filter_mode.get().is_some() {
+            self.session.restore_discarded(&page)
+        } else {
+            Err(enzui_webkit::ffi::runtime::SessionError::BootstrapFailed(
+                "privacy protection is not ready",
+            ))
+        };
+        if result.is_err() {
+            self.unrestored = Some(page);
+        }
+        Some(result)
     }
 
     fn restore_tab(&mut self) -> Result<(), String> {
@@ -323,36 +349,57 @@ impl Worker {
         replacement.refresh_document_scripts(address);
         let (mode, filters) = self.active_filters.clone();
         let page = page.clone();
+        replacement.unrestored = Some(page.clone());
         let (job, mut reply) = crate::native_jobs::Job::new();
         replacement.configure_filters(mode, filters, job);
+        let generation = replacement.filter_generation.get();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         replacement.native_operations.push(Box::new(move |worker| {
+            use tokio::sync::oneshot::error::TryRecvError;
             if !worker.pending_restore {
                 return true;
             }
-            match reply.try_recv() {
-                Ok(Ok(_)) => {
-                    worker.pending_restore = false;
+            let failure = match reply.try_recv() {
+                Ok(Ok(_)) => None,
+                Err(TryRecvError::Empty) => return false,
+                Ok(Err(_)) | Err(TryRecvError::Closed) if worker.filter_mode.get().is_some() => {
+                    None
+                }
+                // Newer filters replaced these; the page waits for them.
+                Ok(Err(_)) | Err(TryRecvError::Closed)
+                    if worker.filter_generation.get() != generation
+                        && std::time::Instant::now() < deadline =>
+                {
+                    return false;
+                }
+                Ok(Err(error)) => Some(error),
+                Err(TryRecvError::Closed) => Some("timed out".into()),
+            };
+            worker.pending_restore = false;
+            let result = match failure {
+                Some(error) => Err(format!("Privacy protection could not be prepared: {error}")),
+                None => {
                     worker.privacy.apply_for_site(
                         &worker.session,
                         retry_url.as_deref().or_else(|| page.uri()).unwrap_or_default(),
                         worker.developer_tools,
                     );
-                    let _ = if let Some(url) = &retry_url {
+                    if let Some(url) = &retry_url {
                         worker.session.begin_load_uri_with_color_scheme(
                             url,
                             super::navigation_color_scheme(url, worker.preferred_dark),
                         )
                     } else {
                         worker.session.restore_discarded(&page)
-                    };
-                    true
+                    }
+                    .map_err(|error| error.to_string())
                 }
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => false,
-                _ => {
-                    worker.pending_restore = false;
-                    true
-                }
+            };
+            match result {
+                Ok(()) => worker.unrestored = None,
+                Err(error) => worker.restore_error = Some(error),
             }
+            true
         }));
         *self = replacement;
         Ok(())
@@ -541,6 +588,32 @@ fn run_tab_memory_gate(scratch: PathBuf) -> Result<(), String> {
     }
     if worker.notifications_enabled {
         return Err("Restore lost the global notification block".into());
+    }
+    worker.set_visibility(worker.view, false);
+    drop(worker.discard_tab());
+    // A protection level without lists cannot be installed.
+    worker.active_filters = (1, Vec::new());
+    worker.restore_tab()?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while worker.update(None, false).error.is_none() {
+        if std::time::Instant::now() > deadline {
+            return Err("A failed restore was not reported".into());
+        }
+        worker.session.pump(20);
+    }
+    let (job, _) = crate::native_jobs::Job::new();
+    worker.configure_filters(0, Vec::new(), job);
+    worker
+        .restore_again(uri.as_deref())
+        .ok_or("A failed restore lost the page")?
+        .map_err(|error| error.to_string())?;
+    worker.set_visibility(worker.view, true);
+    while worker.session.current_uri().ok().flatten() != uri || worker.session.is_loading() {
+        if std::time::Instant::now() > deadline {
+            return Err("The page did not restore on the second try".into());
+        }
+        worker.session.pump(20);
+        worker.update(None, false);
     }
     metadata_eval(
         &worker,
