@@ -307,3 +307,4 @@ browser-profile-changed = Profil berubah. Buka kembali pemilih.
 browser-profile-invalid = Gunakan nama unik sepanjang 1–60 karakter.
 browser-profile-unavailable = Berkas profil tidak dapat dibuka.
 browser-profile-incomplete = Profil dihapus, tetapi beberapa berkas tidak dapat dihapus.
+browser-remove-container-data = Hapus kontainer { $name } dan data situsnya

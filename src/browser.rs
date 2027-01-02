@@ -131,7 +131,7 @@ pub(crate) enum ContainerCommand {
     Menu(enzui_widgets::menu_button::MenuButtonEvent),
     Save,
     DeleteRequest(u64),
-    DeleteConfirm,
+    DeleteConfirm(u64),
     StorageRemoved(u64, Result<(), String>),
 }
 #[derive(Clone, Debug)]

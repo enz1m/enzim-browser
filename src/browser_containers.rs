@@ -9,6 +9,14 @@ pub(crate) struct Cleanup {
 }
 
 impl App {
+    pub(crate) fn pending_container_removal(&self) -> Option<&crate::profiles::Container> {
+        if self.browser.panel != Panel::ContainerDelete {
+            return None;
+        }
+        let id = self.browser.container_edit?;
+        self.browser.saved.containers.iter().find(|c| c.id == id)
+    }
+
     pub(super) fn container_command(&mut self, command: ContainerCommand) -> Task<Message> {
         use ContainerCommand::*;
         let mut task = Task::none();
@@ -285,9 +293,8 @@ impl App {
                 }
             }
             StorageRemoved(id, result) => self.finish_container_removal(id, result),
-            DeleteConfirm => {
-                if let Some(id) = self.browser.container_edit
-                    && self.browser.panel == Panel::ContainerDelete
+            DeleteConfirm(id) => {
+                if self.pending_container_removal().is_some_and(|c| c.id == id)
                     && !self
                         .browser
                         .maintenance
@@ -615,6 +622,10 @@ impl App {
         .spacing(6)
         .width(Length::Fill);
         for entry in &self.browser.saved.containers {
+            let mut arguments = enzui_core::localization::Arguments::new();
+            arguments.set("name", entry.name.clone());
+            let remove =
+                crate::i18n::localizer().text_with("browser-remove-container-data", &arguments);
             let controls = row![
                 icon(
                     "plus",
@@ -628,7 +639,7 @@ impl App {
                 ),
                 icon(
                     "trash-2",
-                    "Remove container and site data",
+                    &remove,
                     c(Command::Container(ContainerCommand::DeleteRequest(
                         entry.id
                     ))),
@@ -836,16 +847,14 @@ impl App {
     }
     pub(super) fn container_editor(&self, delete: bool) -> Element<'_, Message> {
         let body: Element<'_, Message> = if delete {
-            let name = self
-                .browser
-                .container_edit
-                .and_then(|id| self.browser.saved.containers.iter().find(|c| c.id == id))
-                .map_or("this container", |c| c.name.as_str());
+            let Some(entry) = self.pending_container_removal() else {
+                return action("Cancel", "x", Command::Dismiss);
+            };
             column![
-                heading("trash-2","Remove container",name),
+                heading("trash-2","Remove container",&entry.name),
                 text("Its open tabs will close and its cookies and website storage will be removed. Web history can be managed separately in History.").size(ui_px(14.0)),
                 row![Space::new().width(Length::Fill),action("Cancel","x",Command::Dismiss),
-                    enzui_widgets::button::enz_button("Remove",c(Command::Container(ContainerCommand::DeleteConfirm))).icon("trash-2").kind(enzui_widgets::button::ButtonKind::Destructive).into_element()
+                    enzui_widgets::button::enz_button("Remove",c(Command::Container(ContainerCommand::DeleteConfirm(entry.id)))).icon("trash-2").kind(enzui_widgets::button::ButtonKind::Destructive).into_element()
                 ].spacing(10)
             ].spacing(20).into()
         } else {

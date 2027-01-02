@@ -307,3 +307,4 @@ browser-profile-changed = Профили изменились. Откройте 
 browser-profile-invalid = Введите уникальное имя длиной от 1 до 60 символов.
 browser-profile-unavailable = Не удалось открыть файлы профиля.
 browser-profile-incomplete = Профиль удалён, но некоторые файлы остались.
+browser-remove-container-data = Удалить контейнер «{ $name }» и его данные сайтов

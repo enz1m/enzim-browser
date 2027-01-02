@@ -307,3 +307,4 @@ browser-profile-changed = प्रोफ़ाइल बदल गई हैं
 browser-profile-invalid = १–६० अक्षरों का अलग नाम दें।
 browser-profile-unavailable = प्रोफ़ाइल की फ़ाइलें नहीं खुलीं।
 browser-profile-incomplete = प्रोफ़ाइल हटा दी गई लेकिन कुछ फ़ाइलें नहीं मिट सकीं।
+browser-remove-container-data = { $name } कंटेनर और उसका साइट डेटा हटाएँ

@@ -307,3 +307,4 @@ browser-profile-changed = 配置文件已更改。请重新打开选择器。
 browser-profile-invalid = 请输入 1 至 60 个字符的唯一名称。
 browser-profile-unavailable = 无法打开配置文件的数据。
 browser-profile-incomplete = 配置文件已移除，但部分文件未能删除。
+browser-remove-container-data = 移除容器“{ $name }”及其网站数据

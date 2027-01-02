@@ -307,3 +307,4 @@ browser-profile-changed = プロファイルが変更されました。選択画
 browser-profile-invalid = 他と異なる1～60文字の名前を入力してください。
 browser-profile-unavailable = プロファイルのファイルを開けませんでした。
 browser-profile-incomplete = プロファイルを削除しましたが、一部のファイルが残っています。
+browser-remove-container-data = コンテナ「{ $name }」とそのサイトデータを削除

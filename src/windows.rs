@@ -304,18 +304,19 @@ impl Windows {
                     && (!private || std::rc::Rc::ptr_eq(&app.browser.private_scope, &private_scope))
             };
             match command {
-                Command::Container(ContainerCommand::DeleteConfirm)
-                    if source.browser.panel == crate::browser::Panel::ContainerDelete =>
+                Command::Container(ContainerCommand::DeleteConfirm(target))
+                    if source
+                        .pending_container_removal()
+                        .is_some_and(|c| c.id == *target) =>
                 {
-                    if let Some(container) = source.browser.container_edit {
-                        if !private {
-                            closing_container = Some(container);
-                        }
-                        for (other, app) in &mut self.apps {
-                            if other != id && related(app) {
-                                close_container_tabs(app, container);
-                                app.retire_container_cookie_host(container);
-                            }
+                    let container = *target;
+                    if !private {
+                        closing_container = Some(container);
+                    }
+                    for (other, app) in &mut self.apps {
+                        if other != id && related(app) {
+                            close_container_tabs(app, container);
+                            app.retire_container_cookie_host(container);
                         }
                     }
                 }

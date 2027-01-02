@@ -307,3 +307,4 @@ browser-profile-changed = Profiles changed. Reopen the chooser.
 browser-profile-invalid = Use a unique name of 1–60 characters.
 browser-profile-unavailable = Couldn’t open this profile’s files.
 browser-profile-incomplete = The profile was removed, but some files couldn’t be erased.
+browser-remove-container-data = Remove container { $name } and its site data
