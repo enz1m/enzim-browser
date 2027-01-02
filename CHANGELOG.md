@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.80
+
+- Browser names the container you are about to remove and checks that it is still the one you chose.
+
 ## 0.1.79
 
 - Browser tries a secure connection when a link or redirect uses blocked HTTP. If a downloaded PDF has moved or been deleted, Browser explains what happened instead of opening a broken tab.
